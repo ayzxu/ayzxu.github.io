@@ -3370,3 +3370,67 @@
   display: block;
   white-space: nowrap;
 }
+
+/* --- Orbit -------------------------------------------------------------------
+   The canvases are one pixel per dither cell and scaled up hard; everything
+   that moves is written by Orbit.tsx each frame. */
+
+.orbit-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  image-rendering: pixelated;
+  transform-origin: 0 0;
+}
+
+.orbit-canvas--back {
+  z-index: 0;
+}
+
+.orbit-canvas--front {
+  z-index: 3;
+}
+
+.orbit {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  outline: none;
+}
+
+.orbit-body,
+.orbit-machine {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Invisible: the thing drawn under each button is all there is to see. The
+   keyboard still gets a ring, since it has no pointer to show where it is. */
+.orbit-body:focus,
+.orbit-machine:focus {
+  outline: none;
+}
+
+.orbit-body:focus-visible,
+.orbit-machine:focus-visible {
+  outline: 2px dotted #ffffff;
+  outline-offset: 2px;
+}
+
+.orbit-body[data-covered='true'] {
+  visibility: hidden;
+}
+
+.orbit-machine {
+  z-index: 1000;
+}

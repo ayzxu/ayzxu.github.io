@@ -3,15 +3,19 @@
 
 import { about, experience } from '../data/experience';
 import Thumb from '../components/Thumb';
+import { useSectionScroll, type SectionTarget } from '../hooks/useSectionScroll';
 
 type AboutWindowProps = {
   onOpenImage: (src: string, alt: string) => void;
+  /** The workplace to scroll to */
+  section?: SectionTarget;
 };
 
-export default function AboutWindow({ onOpenImage }: AboutWindowProps) {
+export default function AboutWindow({ onOpenImage, section }: AboutWindowProps) {
+  const firstRef = useSectionScroll(section);
   return (
     <>
-      <div className="win-h">About Me</div>
+      <div ref={firstRef} className="win-h">About Me</div>
 
       <div className="thumb-row">
         {about.portraits.map((img) => (
@@ -26,7 +30,7 @@ export default function AboutWindow({ onOpenImage }: AboutWindowProps) {
       <div className="win-sub">Experience</div>
 
       {experience.map((exp, i) => (
-        <div key={`${exp.org}-${exp.dates}`} className="win-block">
+        <div key={`${exp.org}-${exp.dates}`} data-section={exp.org} className="win-block">
           <div className="win-sub" style={{ fontSize: 8, marginTop: 12 }}>
             {exp.role}
           </div>

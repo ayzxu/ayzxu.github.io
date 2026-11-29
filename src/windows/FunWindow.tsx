@@ -8,9 +8,12 @@ import type { ChessboardOptions } from 'react-chessboard';
 import { funItems } from '../data/fun';
 import Thumb from '../components/Thumb';
 import { useChessGame } from '../components/useChessGame';
+import { useSectionScroll, type SectionTarget } from '../hooks/useSectionScroll';
 
 type FunWindowProps = {
   onOpenImage: (src: string, alt: string) => void;
+  /** The interest to scroll to */
+  section?: SectionTarget;
 };
 
 /* 50%-gray dither for the dark squares — pure 1-bit Macintosh texture */
@@ -21,7 +24,9 @@ const DITHER = {
   backgroundSize: '6px 6px',
 } as const;
 
-export default function FunWindow({ onOpenImage }: FunWindowProps) {
+export default function FunWindow({ onOpenImage, section }: FunWindowProps) {
+  const firstRef = useSectionScroll(section);
+
   const { ratings, latestGame, boardFen } = useChessGame();
 
   // Board is static (display only) and styled to match the 1-bit desktop
@@ -42,7 +47,12 @@ export default function FunWindow({ onOpenImage }: FunWindowProps) {
   return (
     <>
       {funItems.map((item, i) => (
-        <div key={item.title} className="win-block">
+        <div
+          key={item.title}
+          ref={i === 0 ? firstRef : undefined}
+          data-section={item.title}
+          className="win-block"
+        >
           <div className="win-sub">{item.title}</div>
 
           <div style={{ marginTop: 6 }}>

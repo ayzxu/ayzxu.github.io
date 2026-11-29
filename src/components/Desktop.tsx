@@ -117,12 +117,18 @@ type OpenWin = { id: WindowId; x: number; y: number };
 const OPEN_DELAY_MIN_MS = 150;
 const OPEN_DELAY_MAX_MS = 350;
 
+/** Something outside the desktop asking it to open a window. A new nonce is a
+    new request, even for the same window. */
+export type OpenRequest = { id: WindowId; section?: string; nonce: number };
+
 type DesktopProps = {
   /** Window to open on top at boot, derived from a deep-link route */
   initialWindow?: WindowId;
   /** False while the desktop is still only a picture on the startup screen:
       the camera is diving in (or pulling out) and nothing should start yet */
   live: boolean;
+  request: OpenRequest | null;
+  onOrbit: () => void;
   onShutDown: () => void;
 };
 
@@ -187,7 +193,13 @@ function readVisitedWindows(): Set<WindowId> {
   }
 }
 
-export default function Desktop({ initialWindow, live, onShutDown }: DesktopProps) {
+export default function Desktop({
+  initialWindow,
+  live,
+  request,
+  onOrbit,
+  onShutDown,
+}: DesktopProps) {
   const navigate = useNavigate();
   const viewport = useViewport();
   const compactIcons = isCompactIcons(viewport);
@@ -327,6 +339,19 @@ export default function Desktop({ initialWindow, live, onShutDown }: DesktopProp
     }, delay);
   };
 
+  /* Opened while the camera is still on its way in, so it's there on landing.
+     `section` scrolls that window, until it's closed. */
+  const [section, setSection] = useState<OpenRequest | null>(null);
+  const served = useRef(0);
+  useEffect(() => {
+    if (!request || request.nonce === served.current) return;
+    served.current = request.nonce;
+    setSection(request.section ? request : null);
+    openWindow(request.id);
+    // openWindow is rebuilt every render; only a new request should run this.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [request]);
+
   const openDropGuard = () => {
     // Classic Mac error beep as the "don't do that" dialog pops up.
     playBasso();
@@ -382,6 +407,7 @@ export default function Desktop({ initialWindow, live, onShutDown }: DesktopProp
 
   const closeWindow = (id: WindowId) => {
     if (openWins.some((w) => w.id === id)) playWindowClick(false);
+    if (id === section?.id) setSection(null);
     setOpenWins((wins) => wins.filter((w) => w.id !== id));
   };
 
@@ -399,7 +425,10 @@ export default function Desktop({ initialWindow, live, onShutDown }: DesktopProp
 
   /* iPhone mode: the home button returns to the icon grid — every "app"
      closes, like pressing home on an actual iPhone. */
-  const goHome = () => setOpenWins([]);
+  const goHome = () => {
+    setSection(null);
+    setOpenWins([]);
+  };
 
   const onOpenImage = (src: string, alt: string) => setLightbox({ src, alt });
 
@@ -423,6 +452,11 @@ export default function Desktop({ initialWindow, live, onShutDown }: DesktopProp
         onOpenWindow={openWindow}
         onCloseActive={closeActive}
         onShutDown={onShutDown}
+        onOrbit={() => {
+          // A replayed tour has had its turn; don't start it over on return
+          setTourNonce(0);
+          onOrbit();
+        }}
         onReplayTour={() => setTourNonce((n) => n + 1)}
         hasActiveWindow={openWins.length > 0}
       />
@@ -503,7 +537,7 @@ export default function Desktop({ initialWindow, live, onShutDown }: DesktopProp
             fullscreen={compactIcons && win.id !== 'dropguard'}
             onHome={goHome}
           >
-            {renderWindow(win.id, onOpenImage, openWindow, closeWindow, visited)}
+            {renderWindow(win.id, onOpenImage, openWindow, closeWindow, visited, section)}
           </MacWindow>
         );
       })}
@@ -559,6 +593,7 @@ function renderWindow(
   onOpenWindow: (id: WindowId) => void,
   onCloseWindow: (id: WindowId) => void,
   visited: Set<WindowId>,
+  section: OpenRequest | null,
 ): React.ReactNode {
   /* Dynamic document windows: project case studies and writing readers */
   const projectSlug = projectSlugFromWindowId(id);
@@ -584,9 +619,9 @@ function renderWindow(
     case 'projects':
       return <ProjectsWindow onOpenWindow={onOpenWindow} />;
     case 'fun':
-      return <FunWindow onOpenImage={onOpenImage} />;
+      return <FunWindow onOpenImage={onOpenImage} section={section?.id === id ? section : null} />;
     case 'about':
-      return <AboutWindow onOpenImage={onOpenImage} />;
+      return <AboutWindow onOpenImage={onOpenImage} section={section?.id === id ? section : null} />;
     case 'resume':
       return <ResumeWindow />;
     case 'chess':

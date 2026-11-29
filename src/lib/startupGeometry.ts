@@ -18,6 +18,8 @@ export type DeviceGeometry = {
   viewW: number;
   viewH: number;
   glass: { x: number; y: number; w: number; h: number };
+  /** The machine's outline, for framing it from a distance */
+  body: { x: number; y: number; w: number; h: number };
   /** Unlit margin between the glass edge and the raster, in scene units */
   rasterInset: number;
   /** A tube that switches on and off as a line (Mac), or a backlight that
@@ -31,6 +33,7 @@ export const MAC_GEOMETRY: DeviceGeometry = {
   viewW: 620,
   viewH: 650,
   glass: { x: 160, y: 91, w: 300, h: 204 },
+  body: { x: 103, y: 38, w: 414, h: 524 },
   rasterInset: 9,
   crt: true,
   // The coiled keyboard cord, from the RJ-11 port on the front of the base.
@@ -48,6 +51,7 @@ export const IPHONE_GEOMETRY: DeviceGeometry = {
   viewW: 400,
   viewH: 650,
   glass: { x: 89, y: 79, w: 222, h: 394 },
+  body: { x: 46, y: 17, w: 319, h: 560 },
   rasterInset: 2,
   crt: false,
   // A charging cable from the port on its bottom edge.
@@ -74,9 +78,71 @@ export type StartupLayout = {
   pxPerUnit: number;
   /** Vertical shift (px) that brings the glass centre to the viewport centre */
   landLift: number;
+  /** How the machine is framed, and how much room its orbits have, when the
+      camera stands back */
+  orbit: OrbitLayout;
   vw: number;
   vh: number;
 };
+
+export type OrbitLayout = {
+  /** The camera, standing back */
+  pose: CameraPose;
+  /** From the glass centre down to the machine's middle, in scene units */
+  bodyDrop: number;
+  /** Radii of the nearest and farthest orbits, and of the things on them */
+  inner: number;
+  outer: number;
+  size: number;
+  /** How far the orbits are tipped toward the viewer (radians): whatever
+      fills the frame top to bottom */
+  pitch: number;
+  /** CSS px per dither cell: finer on small screens, where things are small */
+  cell: number;
+};
+
+/** Share of the frame the machine takes up when the camera stands back */
+const ORBIT_MACHINE = { h: 0.39, w: 0.215 };
+/** Where the machine's middle sits, as a share of the frame's height: a little
+    high, leaving room below for the near side of the orbits */
+const ORBIT_CENTRE = 0.46;
+/** Clear space kept at the sides and the bottom (px) */
+const ORBIT_MARGIN = { x: 150, y: 48 };
+
+function orbitLayout(
+  device: DeviceGeometry,
+  { w, h }: Viewport,
+  pxPerUnit: number,
+  glassCenterY: number,
+): OrbitLayout {
+  const { glass, body } = device;
+  const k = Math.min((h * ORBIT_MACHINE.h) / body.h, (w * ORBIT_MACHINE.w) / body.w);
+  const bodyDrop = body.y + body.h / 2 - (glass.y + glass.h / 2);
+  const centreY = h * ORBIT_CENTRE;
+
+  const size = Math.max(88, 27 / k);
+  const inner = body.w / 2 + size * 1.3;
+  const roomX = Math.max(w / 2 - ORBIT_MARGIN.x, w * 0.43) / k;
+  const outer = Math.min(960, Math.max(inner * 1.3, roomX));
+  // The near side is magnified by perspective; tip the orbits until it just
+  // reaches the bottom margin.
+  const roomY = (h - centreY - ORBIT_MARGIN.y) / k / 1.35 - size;
+  const pitch = Math.asin(Math.min(0.9, Math.max(0.24, roomY / outer)));
+
+  return {
+    pose: {
+      logScale: Math.log(k / pxPerUnit),
+      lift: 0,
+      pan: (centreY - bodyDrop * k - glassCenterY) / h,
+    },
+    bodyDrop,
+    inner,
+    outer,
+    size,
+    pitch,
+    cell: Math.min(w, h) < 600 ? 1 : 2,
+  };
+}
 
 export function computeStartupLayout(
   device: DeviceGeometry,
@@ -107,15 +173,28 @@ export function computeStartupLayout(
     rasterScale: rasterW / w,
     pxPerUnit,
     landLift: h / 2 - glassCenterY,
+    orbit: orbitLayout(device, { w, h }, pxPerUnit, glassCenterY),
     vw: w,
     vh: h,
   };
 }
 
 /** Where the camera is: a zoom (as a natural log, so equal steps read as an
-    equal closing speed) and how far the glass centre has been lifted toward
-    the viewport centre (0 = at rest, 1 = landed). */
-export type CameraPose = { logScale: number; lift: number };
+    equal closing speed), how far the glass centre has been lifted toward the
+    viewport centre (0 = at rest, 1 = landed), and any shift down from there
+    (share of the viewport's height). */
+export type CameraPose = { logScale: number; lift: number; pan?: number };
+
+/** Where the glass centre is on screen, before the machine's float (px) */
+export function screenCentre(
+  pose: CameraPose,
+  layout: StartupLayout,
+): { x: number; y: number } {
+  return {
+    x: layout.vw / 2,
+    y: layout.glassCenterY + pose.lift * layout.landLift + (pose.pan ?? 0) * layout.vh,
+  };
+}
 
 /** How the machine floats: its height above its resting place (scene units,
     up is positive) and its roll about the glass centre (degrees). */
@@ -154,7 +233,7 @@ export function landedLogScale(layout: StartupLayout): number {
 /** CSS transform for the scene, which pivots on the glass centre */
 export function stageTransform(pose: CameraPose, layout: StartupLayout): string {
   const s = Math.exp(pose.logScale);
-  const ty = pose.lift * layout.landLift;
+  const ty = screenCentre(pose, layout).y - layout.glassCenterY;
   return `translate(0, ${ty.toFixed(2)}px) scale(${s.toFixed(5)})`;
 }
 
@@ -183,9 +262,9 @@ export function rasterTransform(
   const { vw, vh } = layout;
   // The glass centre on screen: camera lift, plus the float carried through
   // the camera's zoom. The roll pivots on it.
-  const cx = vw / 2;
-  const cy =
-    layout.glassCenterY + pose.lift * layout.landLift - hover.rise * layout.pxPerUnit * s;
+  const centre = screenCentre(pose, layout);
+  const cx = centre.x;
+  const cy = centre.y - hover.rise * layout.pxPerUnit * s;
   let t = `translate(${cx.toFixed(2)}px, ${cy.toFixed(2)}px)`;
   if (floating) t += ` rotate(${hover.roll.toFixed(4)}deg)`;
   t += ` scale(${z.toFixed(5)})`;

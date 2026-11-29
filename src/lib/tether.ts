@@ -43,11 +43,22 @@ function bezier(p0: Pt, p1: Pt, p2: Pt, p3: Pt, u: number): Pt {
     pulse of light travelling along it has to cover). `plug` is the port's
     current position; `sway` shifts the sag, so the slack swings behind the
     machine's motion. */
-export function tetherPath(t: Tether, plug: Pt, sway: Pt): { d: string; length: number } {
+export function tetherPath(
+  t: Tether,
+  plug: Pt,
+  sway: Pt,
+  /** How far down the frame goes (scene units): the cable is paid out until
+      it's past that, so its end never shows when the camera stands back */
+  frameBottom = 0,
+): { d: string; length: number } {
   const p0 = plug;
   const p1 = { x: plug.x, y: plug.y + t.drop };
   const p2 = { x: t.sag.x + sway.x, y: t.sag.y + sway.y };
-  const p3 = t.end;
+  const reach = Math.max(1, (frameBottom + 40 - t.sag.y) / (t.end.y - t.sag.y));
+  const p3 = {
+    x: t.sag.x + (t.end.x - t.sag.x) * reach,
+    y: t.sag.y + (t.end.y - t.sag.y) * reach,
+  };
 
   // The centreline, finely sampled, with its arc length.
   const N = 96;

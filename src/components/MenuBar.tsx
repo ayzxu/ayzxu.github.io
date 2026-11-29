@@ -21,6 +21,8 @@ type MenuBarProps = {
   onOpenWindow: (id: WindowId) => void;
   onCloseActive: () => void;
   onShutDown: () => void;
+  /** Stands the camera back, with everything in orbit */
+  onOrbit: () => void;
   /** Replays the AndyAI tutorial (ShadowUser / ShadowOrb) from the top */
   onReplayTour: () => void;
   hasActiveWindow: boolean;
@@ -30,6 +32,7 @@ export default function MenuBar({
   onOpenWindow,
   onCloseActive,
   onShutDown,
+  onOrbit,
   onReplayTour,
   hasActiveWindow,
 }: MenuBarProps) {
@@ -101,6 +104,7 @@ export default function MenuBar({
             onClick: onReplayTour,
           },
           { kind: 'sep' },
+          { kind: 'item', label: 'Orbit', onClick: onOrbit },
           { kind: 'item', label: 'Shut Down', onClick: onShutDown },
         ],
       },

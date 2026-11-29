@@ -47,7 +47,7 @@ export function jdFromMs(ms: number): number {
 /* --- Kepler's equation ------------------------------------------------------ */
 
 /** Solve E − e·sinE = M by Newton's method (radians). Robust for e < 0.99. */
-function solveKepler(M: number, e: number): number {
+export function solveKepler(M: number, e: number): number {
   // Normalise M to (−π, π] for a well-behaved starting guess.
   let m = M % (2 * Math.PI);
   if (m > Math.PI) m -= 2 * Math.PI;

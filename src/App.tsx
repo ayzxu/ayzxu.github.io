@@ -9,6 +9,12 @@
      shutdown → the camera pulls back out of the desktop to the machine, and
                 the tube collapses to a dot
      exterior → the machine floats powered off until it's clicked back on
+     orbit    → the camera stands back with the machine still on, and stays
+                there until something is picked or it's sent back in. Reached
+                from the Apple menu or /orbit
+
+   Whenever the camera is back, the things Andy does orbit the machine
+   (components/Orbit); as it dives they spiral into the screen.
 
    The picture on the tube *is* the desktop. It's mounted as the film starts,
    viewport-sized, and carried onto the glass by the same camera that moves
@@ -24,14 +30,15 @@
    jumps), and a hidden tab pauses it. Deep links and reduced-motion visitors
    start on the desktop. */
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import './App.css';
 import Macintosh from './components/Macintosh';
 import Iphone from './components/Iphone';
-import Desktop from './components/Desktop';
+import Desktop, { type OpenRequest } from './components/Desktop';
 import BootScreen from './components/BootScreen';
+import Orbit, { type OrbitHandle } from './components/Orbit';
 import { windowForRoute, type WindowId } from './components/windowConfig';
 import { getViewport, isCompactIcons, isPinchZoomed, type Viewport } from './lib/windowBounds';
 import { playStartupChime } from './lib/sounds';
@@ -42,6 +49,7 @@ import {
   hoverPoint,
   hoverTransform,
   rasterTransform,
+  screenCentre,
   stageTransform,
   type StartupLayout,
 } from './lib/startupGeometry';
@@ -52,10 +60,15 @@ import {
   introFrame,
   type IntroFrame,
   type IntroMode,
+  type OrbitMode,
 } from './lib/introTimeline';
 import { tetherPath } from './lib/tether';
+import type { OrbitBody } from './lib/orbitScene';
 
-type Phase = 'intro' | 'desktop' | 'shutdown' | 'exterior';
+type Phase = 'intro' | 'desktop' | 'shutdown' | 'exterior' | OrbitMode;
+
+const ORBIT_PATH = '/orbit';
+const inOrbit = (phase: Phase): phase is OrbitMode => phase.startsWith('orbit');
 
 const DESKTOP_PATHS = ['/projects', '/fun', '/about', '/resume', '/chess', '/writings', '/desktop'];
 
@@ -85,6 +98,7 @@ function prefersReducedMotion(): boolean {
 }
 
 function initialPhase(): Phase {
+  if (normalizedPath() === ORBIT_PATH) return 'orbit';
   if (DESKTOP_PATHS.includes(normalizedPath())) return 'desktop';
   return prefersReducedMotion() ? 'desktop' : 'intro';
 }
@@ -106,7 +120,9 @@ export default function App() {
   const [film, setFilm] = useState<'cold' | 'warm'>('cold');
   /** A cold start mounts the desktop once the title is up, so its wallpapers
       don't compete with the title's typeface for the network */
-  const [desktopMounted, setDesktopMounted] = useState(phase === 'desktop');
+  const [desktopMounted, setDesktopMounted] = useState(phase === 'desktop' || inOrbit(phase));
+  /** What was last picked from orbit, for the desktop to open */
+  const [request, setRequest] = useState<OpenRequest | null>(null);
 
   const rootRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -121,6 +137,7 @@ export default function App() {
   const caretRef = useRef<HTMLElement>(null);
   const machineRef = useRef<HTMLDivElement>(null);
   const cableRef = useRef<SVGSVGElement>(null);
+  const orbitRef = useRef<OrbitHandle>(null);
   const [rig] = useState(() => ({ machine: machineRef, cable: cableRef }));
   /** The float's clock: runs at 1× through every phase, never fast-forwards,
       so the bob carries on unbroken from film to exterior and back */
@@ -141,7 +158,8 @@ export default function App() {
      bogus URL still in the address bar — send it back to '/'. */
   useEffect(() => {
     const path = normalizedPath();
-    if (path !== '/' && !DESKTOP_PATHS.includes(path) && !windowForRoute(path)) {
+    const known = path === '/' || path === ORBIT_PATH || DESKTOP_PATHS.includes(path);
+    if (!known && !windowForRoute(path)) {
       navigate('/', { replace: true });
     }
   }, [navigate]);
@@ -170,7 +188,7 @@ export default function App() {
   useLayoutEffect(() => {
     if (phase === 'desktop') return;
     const mode: IntroMode =
-      phase === 'shutdown' ? 'shutdown' : phase === 'exterior' ? 'exterior' : film;
+      phase === 'shutdown' || phase === 'exterior' || inOrbit(phase) ? phase : film;
 
     /** Write one frame of the film to the DOM. Elements that aren't mounted
         (yet, or any more) are simply skipped. */
@@ -185,7 +203,12 @@ export default function App() {
       const cable = cableRef.current;
       if (cable) {
         const plug = hoverPoint(geometry.tether.port, f.hover, geometry);
-        const { d, length } = tetherPath(geometry.tether, plug, f.sway);
+        const zoom = lay.pxPerUnit * Math.exp(f.camera.logScale);
+        const frameBottom =
+          geometry.glass.y +
+          geometry.glass.h / 2 +
+          (lay.vh - screenCentre(f.camera, lay).y) / zoom;
+        const { d, length } = tetherPath(geometry.tether, plug, f.sway, frameBottom);
         const dash = length * PULSE_SHARE;
         const pulseOn = f.pulse.strength > 0.001;
         cable.querySelectorAll<SVGPathElement>('path[data-cable]').forEach((path) => {
@@ -230,6 +253,7 @@ export default function App() {
         cover.style.opacity = String(f.cover);
         cover.style.visibility = f.cover > 0 ? '' : 'hidden';
       }
+      orbitRef.current?.paint(f, lay, ambient.current);
       if (caretRef.current) caretRef.current.style.visibility = f.caret ? '' : 'hidden';
       if (typedRef.current && restRef.current && f.typed !== typedShown.current) {
         typedShown.current = f.typed;
@@ -238,7 +262,9 @@ export default function App() {
       }
     };
 
-    let t = mode === 'warm' ? WARM_START : 0;
+    // Reduced motion: the orbit moves are cuts, straight to their last frame.
+    const cut = inOrbit(phase) && prefersReducedMotion();
+    let t = cut ? Infinity : mode === 'warm' ? WARM_START : 0;
     let rate = 1;
     let targetRate = 1;
     let last: number | null = null;
@@ -258,7 +284,9 @@ export default function App() {
        be the new phase, never a half-updated mix of the two. */
     const finish = () => {
       finished = true;
-      if (mode === 'shutdown') {
+      if (mode === 'orbit-out') {
+        flushSync(() => setPhase('orbit'));
+      } else if (mode === 'shutdown') {
         flushSync(() => {
           setPhase('exterior');
           setDesktopMounted(false);
@@ -345,6 +373,20 @@ export default function App() {
 
   const live = phase === 'desktop';
 
+  const enterOrbit = () => {
+    setPhase('orbit-out');
+    navigate(ORBIT_PATH, { replace: true });
+  };
+  // Only from a standstill: a second press mid-dive mustn't restart it
+  const leaveOrbit = useCallback(
+    () => setPhase((p) => (p === 'orbit' ? 'orbit-in' : p)),
+    [],
+  );
+  const openFromOrbit = (body: OrbitBody) => {
+    setRequest((r) => ({ id: body.window, section: body.section, nonce: (r?.nonce ?? 0) + 1 }));
+    setPhase('orbit-in');
+  };
+
   return (
     <div
       ref={rootRef}
@@ -366,7 +408,9 @@ export default function App() {
               viewport's as the dive lands. */}
           <div
             ref={stageRef}
-            className={`startup-stage${phase === 'shutdown' ? '' : ' startup-stage--composited'}`}
+            className={`startup-stage${
+              phase === 'shutdown' || phase === 'orbit-out' ? '' : ' startup-stage--composited'
+            }`}
             style={{ transformOrigin: `50% ${layout.originYPct}%` }}
           >
             <Device
@@ -392,6 +436,8 @@ export default function App() {
             <Desktop
               initialWindow={initialWindow}
               live={live}
+              request={request}
+              onOrbit={enterOrbit}
               onShutDown={() => setPhase('shutdown')}
             />
           </div>
@@ -406,6 +452,18 @@ export default function App() {
           {!live && <div ref={glassRef} className="screen-glass" aria-hidden="true" />}
           {!live && <div ref={flashRef} className="screen-flash" aria-hidden="true" />}
         </div>
+      )}
+
+      {phase !== 'desktop' && (
+        <Orbit
+          ref={orbitRef}
+          geometry={geometry}
+          layout={layout}
+          active={phase === 'orbit'}
+          still={prefersReducedMotion()}
+          onPick={openFromOrbit}
+          onReturn={leaveOrbit}
+        />
       )}
 
       {phase === 'intro' && film === 'cold' && (
