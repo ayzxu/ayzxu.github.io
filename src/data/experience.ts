@@ -81,7 +81,7 @@ export const experience: ExperienceItem[] = [
     role: 'Member of Technical Staff',
     org: 'Mercor',
     location: 'San Francisco, CA',
-    dates: 'Aug 2026 - Present',
+    dates: 'Jul 2026 - Present',
     url: 'https://mercor.com',
     logo: mercorLogo,
     bullets: [
@@ -95,7 +95,7 @@ export const experience: ExperienceItem[] = [
     role: 'Forward Deployed Engineer',
     org: 'Endeavor AI',
     location: 'San Francisco, CA',
-    dates: 'Mar 2026 - Jul 2026',
+    dates: 'Mar 2026 - Jun 2026',
     url: 'https://www.endeavor.ai',
     logo: endeavorLogo,
     bullets: [
