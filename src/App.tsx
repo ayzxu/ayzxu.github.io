@@ -460,7 +460,7 @@ export default function App() {
           geometry={geometry}
           layout={layout}
           active={phase === 'orbit'}
-          still={prefersReducedMotion()}
+          steadyView={prefersReducedMotion()}
           onPick={openFromOrbit}
           onReturn={leaveOrbit}
         />

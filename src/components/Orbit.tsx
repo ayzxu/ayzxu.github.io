@@ -48,8 +48,9 @@ type OrbitProps = {
   layout: StartupLayout;
   /** True while the camera is standing still and things can be picked */
   active: boolean;
-  /** Reduced motion: things hold still, and nothing drifts */
-  still: boolean;
+  /** Reduced motion: the view neither drifts nor coasts. Things still orbit,
+      slowly, just as the machine still bobs. */
+  steadyView: boolean;
   onPick: (body: OrbitBody) => void;
   onReturn: () => void;
 };
@@ -106,7 +107,7 @@ function skyDots(pitch: number): Float32Array {
 }
 
 const Orbit = forwardRef<OrbitHandle, OrbitProps>(function Orbit(
-  { geometry, layout, active, still, onPick, onReturn },
+  { geometry, layout, active, steadyView, onPick, onReturn },
   ref,
 ) {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -195,11 +196,11 @@ const Orbit = forwardRef<OrbitHandle, OrbitProps>(function Orbit(
       const dt = v.last < 0 ? 0 : ambient - v.last;
       v.last = ambient;
       // Everything eases to a near stop under the pointer, so it can be caught
-      const wanted = still ? 0 : hotRef.current ? 0.04 : 1;
+      const wanted = hotRef.current ? 0.04 : 1;
       v.rate += (wanted - v.rate) * (1 - Math.exp(-dt / 140));
       v.clock += dt * v.rate;
       if (!drag.current) {
-        v.yaw += DRIFT * dt * v.rate + v.spin * dt;
+        v.yaw += (steadyView ? 0 : DRIFT * dt * v.rate) + v.spin * dt;
         v.spin *= Math.exp(-dt / 260);
       }
 
@@ -310,7 +311,7 @@ const Orbit = forwardRef<OrbitHandle, OrbitProps>(function Orbit(
     const v = view.current;
     v.yaw += dx * YAW_PER_PX;
     v.tip = Math.max(-PITCH_RANGE, Math.min(PITCH_RANGE, v.tip + dy * PITCH_PER_PX));
-    v.spin = still ? 0 : Math.max(-0.004, Math.min(0.004, (dx * YAW_PER_PX) / 16));
+    v.spin = steadyView ? 0 :Math.max(-0.004, Math.min(0.004, (dx * YAW_PER_PX) / 16));
     d.x = e.clientX;
     d.y = e.clientY;
   };
