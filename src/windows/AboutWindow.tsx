@@ -49,13 +49,11 @@ export default function AboutWindow({ onOpenImage, section }: AboutWindowProps) 
             — {exp.location} — {exp.dates}
           </div>
 
-          <div style={{ marginTop: 6 }}>
+          <ul className="win-bullets">
             {exp.bullets.map((b, j) => (
-              <p key={j} style={{ margin: '3px 0' }}>
-                • {b}
-              </p>
+              <li key={j}>{b}</li>
             ))}
-          </div>
+          </ul>
 
           {exp.images && exp.images.length > 0 && (
             <div className="thumb-row">

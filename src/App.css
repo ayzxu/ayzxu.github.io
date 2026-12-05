@@ -18,9 +18,16 @@
 
 .menu-title {
   display: flex;
+  align-items: stretch;
+  white-space: nowrap;
+}
+
+/* The title's focusable label fills it, so the keyboard ring outlines the
+   whole title */
+.menu-title-label {
+  display: flex;
   align-items: center;
   padding: 0 11px;
-  white-space: nowrap;
 }
 
 .menu-title:hover,
@@ -259,9 +266,21 @@
   background: #ffffff;
 }
 
-.menu-item:not(.disabled):hover {
+.menu-item:not(.disabled):hover,
+.menu-item:not(.disabled):focus {
   background: #000000;
   color: #ffffff;
+}
+
+/* Keyboard focus: the ring sits inside the 28px bar (and turns white on an
+   open, inverted title); a focused item is highlighted like a hovered one */
+.menu-title-label:focus-visible {
+  outline-color: currentColor;
+  outline-offset: -4px;
+}
+
+.menu-item:focus {
+  outline: none;
 }
 
 .menu-item.disabled {
@@ -402,7 +421,12 @@
   font-family: "VT323", monospace;
   font-size: 24px;
   line-height: 1.25;
-  padding: 20px 22px;
+  /* Full-bleed apps (Paint, AndyWrite, AndyMusic, MacTerminal) cancel this
+     padding with negative margins, so they read these variables instead of
+     hard-coding it. The padding shrinks on narrow screens (see below). */
+  --win-pad-y: 20px;
+  --win-pad-x: 22px;
+  padding: var(--win-pad-y) var(--win-pad-x);
   /* Momentum scroll on iOS; don't let body scroll chain to the page */
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
@@ -758,9 +782,32 @@
 .exp-logo {
   height: 22px;
   width: auto;
+  /* Tailwind's reset makes every img a block, which put the logo on a line
+     of its own above the org name */
+  display: inline-block;
   vertical-align: -5px;
   margin-right: 7px;
   filter: grayscale(1) contrast(1.05);
+}
+
+/* Bulleted lines (experience, project impact). Wrapped lines hang under the
+   text, not under the bullet. */
+.win-bullets {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+}
+
+.win-bullets li {
+  position: relative;
+  margin: 3px 0;
+  padding-left: 2ch;
+}
+
+.win-bullets li::before {
+  content: "•";
+  position: absolute;
+  left: 0;
 }
 
 /* 1-bit photo thumbnails — bordered, hand-cursor, click to enlarge */
@@ -905,7 +952,22 @@
 /* --- Responsive typography & media ----------------------------------------- */
 .window-body {
   font-size: clamp(18px, 2.4vw, 24px);
-  padding: clamp(12px, 2.5vw, 20px) clamp(14px, 2.8vw, 22px);
+  --win-pad-y: clamp(12px, 2.5vw, 20px);
+  --win-pad-x: clamp(14px, 2.8vw, 22px);
+}
+
+/* Full-bleed window content: cancel the body's padding, whatever it is */
+.paint-content,
+.write-content,
+.music-content,
+.terminal-content {
+  margin: calc(-1 * var(--win-pad-y)) calc(-1 * var(--win-pad-x));
+}
+
+.write-content,
+.music-content,
+.terminal-content {
+  height: calc(100% + 2 * var(--win-pad-y));
 }
 
 .win-h {
@@ -933,6 +995,14 @@
   width: clamp(120px, 26cqw, 320px);
   height: auto;
   aspect-ratio: 4 / 3;
+}
+
+/* Narrow windows (phones) fit two photos a row: let the pair fill it rather
+   than leave a ragged gap on the right. 10px is the .thumb-row gap. */
+@container (max-width: 460px) {
+  .thumb {
+    width: calc((100cqw - 10px) / 2);
+  }
 }
 
 .media-video {
@@ -1011,7 +1081,7 @@
 }
 
 @media (max-width: 480px) {
-  .menu-title {
+  .menu-title-label {
     padding: 0 7px;
   }
 
@@ -1732,9 +1802,9 @@
 }
 
 /* --- Paint window ---------------------------------------------------------- */
-/* Full-bleed: cancel the window body's padding so the canvas sits flush */
+/* Full-bleed: cancels the window body's padding (see .window-body) so the
+   canvas sits flush */
 .paint-content {
-  margin: -20px -22px;
   display: flex;
   flex-direction: column;
   outline: none;
@@ -1771,9 +1841,17 @@
   gap: 10px;
 }
 
+/* Paint fills its window. The canvas keeps its fixed bitmap shape, so any
+   spare height (phones, a window stretched tall) becomes the dithered desk
+   AndyWrite's page sits on, with the canvas centred on it. */
+.paint-content {
+  min-height: calc(100% + 2 * var(--win-pad-y));
+}
+
 .paint-main {
   display: flex;
   align-items: stretch;
+  flex: 1 0 auto;
 }
 
 .paint-tools {
@@ -1802,14 +1880,19 @@
 .paint-canvas-wrap {
   flex: 1;
   min-width: 0;
-  background: #ffffff;
+  background: repeating-conic-gradient(#000000 0% 25%, #ffffff 0% 100%);
+  background-size: 4px 4px;
   display: flex;
+  align-items: center;
 }
 
 .paint-canvas {
   display: block;
   width: 100%;
   height: auto;
+  /* Edges the canvas on the desk; where it fills the window this ring lies
+     on the frame's own black lines */
+  box-shadow: 0 0 0 1px #000000;
   image-rendering: pixelated;
   cursor: crosshair;
   touch-action: none;
@@ -2147,6 +2230,22 @@
   }
 }
 
+/* Game hints that name keys or right-click show only where there's a mouse
+   and keyboard (the D-pad's query); touch screens get their own wording. */
+.hint-touch {
+  display: none;
+}
+
+@media not all and (hover: hover) and (pointer: fine) {
+  .hint-keys {
+    display: none;
+  }
+
+  .hint-touch {
+    display: inline;
+  }
+}
+
 /* --- Screensaver ------------------------------------------------------------ */
 .screensaver {
   position: fixed;
@@ -2175,12 +2274,10 @@
 }
 
 /* --- AndyWrite window -------------------------------------------------------- */
-/* Full-bleed like Paint: cancel the window body's padding */
+/* Full-bleed like Paint (see .window-body) */
 .write-content {
-  margin: -20px -22px;
   display: flex;
   flex-direction: column;
-  height: calc(100% + 40px);
   min-height: 0;
 }
 
@@ -2572,11 +2669,10 @@
 
 /* --- AndyMusic window ----------------------------------------------------- */
 /* Full-bleed like Paint: cancel the window body's padding */
+/* Full-bleed like Paint (see .window-body) */
 .music-content {
-  margin: -20px -22px;
   display: flex;
   flex-direction: column;
-  height: calc(100% + 40px);
   min-height: 0;
 }
 
@@ -2809,6 +2905,11 @@
   margin-top: 2px;
 }
 
+.folder-doc-meta > span {
+  display: block;
+  white-space: nowrap;
+}
+
 /* --- Project case study ----------------------------------------------------- */
 .project-tags {
   display: flex;
@@ -2884,10 +2985,8 @@
 
 /* --- MacTerminal -------------------------------------------------------------- */
 .terminal-content {
-  /* cancel the window-body padding so the dark screen runs edge to edge,
+  /* full-bleed (see .window-body) so the dark screen runs edge to edge,
      matching how .write-content claims the full window */
-  margin: -20px -22px;
-  height: calc(100% + 40px);
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -3018,7 +3117,8 @@
 .shadow-window .window-body {
   overflow: hidden;
   font-size: 24px;
-  padding: 16px 18px;
+  --win-pad-y: 16px;
+  --win-pad-x: 18px;
 }
 
 /* The ghost "pressing" the close box — same inversion as a real :active */

@@ -40,13 +40,11 @@ export default function ProjectWindow({
         <>
           <hr className="mac-rule" />
           <div className="win-sub">Impact</div>
-          <div style={{ marginTop: 6 }}>
+          <ul className="win-bullets">
             {p.impact.map((line, i) => (
-              <p key={i} style={{ margin: '3px 0' }}>
-                • {line}
-              </p>
+              <li key={i}>{line}</li>
             ))}
-          </div>
+          </ul>
         </>
       )}
 

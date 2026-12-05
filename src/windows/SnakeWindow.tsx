@@ -239,25 +239,26 @@ export default function SnakeWindow() {
               {phase === 'over' ? 'Play Again' : 'Start'}
             </button>
             <p className="win-meta" style={{ margin: 0 }}>
-              Arrows / WASD to steer
+              <span className="hint-keys">Arrows / WASD to steer</span>
+              <span className="hint-touch">Steer with the pad below</span>
             </p>
           </div>
         )}
       </div>
 
       {/* touch D-pad */}
-      <div className="snake-dpad" aria-hidden onMouseDown={(e) => e.preventDefault()}>
-        <button type="button" className="mac-button" onClick={() => steer('up')}>
+      <div className="snake-dpad" onMouseDown={(e) => e.preventDefault()}>
+        <button type="button" className="mac-button" aria-label="Up" onClick={() => steer('up')}>
           ▲
         </button>
         <div className="snake-dpad-row">
-          <button type="button" className="mac-button" onClick={() => steer('left')}>
+          <button type="button" className="mac-button" aria-label="Left" onClick={() => steer('left')}>
             ◀
           </button>
-          <button type="button" className="mac-button" onClick={() => steer('down')}>
+          <button type="button" className="mac-button" aria-label="Down" onClick={() => steer('down')}>
             ▼
           </button>
-          <button type="button" className="mac-button" onClick={() => steer('right')}>
+          <button type="button" className="mac-button" aria-label="Right" onClick={() => steer('right')}>
             ▶
           </button>
         </div>

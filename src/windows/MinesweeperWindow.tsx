@@ -249,11 +249,19 @@ export default function MinesweeperWindow() {
           ⚑ Flag {flagMode ? 'On' : 'Off'}
         </button>
         <span className="win-meta">
-          {phase === 'won'
-            ? 'You win!'
-            : phase === 'lost'
-              ? 'Boom. Click the face (or press R).'
-              : 'Right-click or F for flags. R restarts.'}
+          {phase === 'won' ? (
+            'You win!'
+          ) : phase === 'lost' ? (
+            <>
+              <span className="hint-keys">Boom. Click the face (or press R).</span>
+              <span className="hint-touch">Boom. Tap the face to retry.</span>
+            </>
+          ) : (
+            <>
+              <span className="hint-keys">Right-click or F for flags. R restarts.</span>
+              <span className="hint-touch">Turn on ⚑ Flag to mark mines.</span>
+            </>
+          )}
         </span>
       </div>
     </div>

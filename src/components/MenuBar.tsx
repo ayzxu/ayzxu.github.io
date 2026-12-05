@@ -1,7 +1,7 @@
 /* MenuBar — the System 1 menu bar: Apple / File menus plus a live clock. The
    menus that do real work are Apple and File. */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AppleIcon, SpeakerOffIcon, SpeakerOnIcon } from './PixelIcons';
 import NewsTicker from './NewsTicker';
 import {
@@ -215,6 +215,133 @@ export default function MenuBar({
 
   const close = () => setOpenMenu(null);
 
+  /* --- Keyboard ------------------------------------------------------------
+     Tab reaches each menu title; Enter, Space or Down opens a menu on its
+     first item, Up on its last. In an open menu Up/Down move, Enter picks,
+     Escape backs out to the title, Left/Right step to the next menu. */
+  const titleRefs = useRef(new Map<string, HTMLSpanElement>());
+  const dropdownRef = useRef<HTMLDivElement>(null);
+  const pendingFocus = useRef<'first' | 'last' | null>(null);
+
+  const enabledItems = () => enabledMenuItems(dropdownRef.current);
+  const focusItem = (which: 'first' | 'last') =>
+    focusMenuItem(dropdownRef.current, which);
+
+  // A menu opened from the keyboard lands on an item once it has rendered
+  useEffect(() => {
+    if (!openMenu || !pendingFocus.current) return;
+    focusMenuItem(dropdownRef.current, pendingFocus.current);
+    pendingFocus.current = null;
+  }, [openMenu]);
+
+  // Escape closes a menu however it was opened
+  useEffect(() => {
+    if (!openMenu) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenMenu(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [openMenu]);
+
+  const openWithFocus = (key: string, which: 'first' | 'last') => {
+    if (openMenu === key) {
+      focusItem(which);
+      return;
+    }
+    pendingFocus.current = which;
+    setOpenMenu(key);
+  };
+
+  // Titles hidden on phones (display: none) have no offsetParent
+  const visibleTitleKeys = () =>
+    menus
+      .map((m) => m.key)
+      .filter((k) => titleRefs.current.get(k)?.offsetParent != null);
+
+  const stepTitle = (from: string, dir: 1 | -1, keepOpen: boolean) => {
+    const keys = visibleTitleKeys();
+    const next = keys[(keys.indexOf(from) + dir + keys.length) % keys.length];
+    if (!next) return;
+    titleRefs.current.get(next)?.focus();
+    const nextMenu = menus.find((m) => m.key === next);
+    if (keepOpen && nextMenu?.entries) openWithFocus(next, 'first');
+    else setOpenMenu(null);
+  };
+
+  const onTitleKeyDown = (
+    e: React.KeyboardEvent<HTMLSpanElement>,
+    menu: (typeof menus)[number],
+  ) => {
+    // Keys pressed inside the open dropdown bubble up here; they're its own
+    if (e.target !== e.currentTarget) return;
+    switch (e.key) {
+      case 'Enter':
+      case ' ':
+        e.preventDefault();
+        if (menu.action) {
+          setOpenMenu(null);
+          menu.action();
+        } else {
+          openWithFocus(menu.key, 'first');
+        }
+        break;
+      case 'ArrowDown':
+      case 'ArrowUp':
+        if (!menu.entries) return;
+        e.preventDefault();
+        openWithFocus(menu.key, e.key === 'ArrowDown' ? 'first' : 'last');
+        break;
+      case 'ArrowRight':
+      case 'ArrowLeft':
+        e.preventDefault();
+        stepTitle(menu.key, e.key === 'ArrowRight' ? 1 : -1, false);
+        break;
+    }
+  };
+
+  const onDropdownKeyDown = (e: React.KeyboardEvent, menuKey: string) => {
+    const items = enabledItems();
+    const i = items.indexOf(document.activeElement as HTMLElement);
+    switch (e.key) {
+      case 'ArrowDown':
+        e.preventDefault();
+        items[(i + 1) % items.length]?.focus();
+        break;
+      case 'ArrowUp':
+        e.preventDefault();
+        items[(i - 1 + items.length) % items.length]?.focus();
+        break;
+      case 'Home':
+        e.preventDefault();
+        focusItem('first');
+        break;
+      case 'End':
+        e.preventDefault();
+        focusItem('last');
+        break;
+      case 'Enter':
+      case ' ':
+        e.preventDefault();
+        items[i]?.click();
+        titleRefs.current.get(menuKey)?.focus();
+        break;
+      case 'Escape':
+        e.preventDefault();
+        close();
+        titleRefs.current.get(menuKey)?.focus();
+        break;
+      case 'ArrowRight':
+      case 'ArrowLeft':
+        e.preventDefault();
+        stepTitle(menuKey, e.key === 'ArrowRight' ? 1 : -1, true);
+        break;
+      case 'Tab':
+        close();
+        break;
+    }
+  };
+
   return (
     <>
       {/* Transparent catcher closes any open menu on an outside click */}
@@ -248,16 +375,42 @@ export default function MenuBar({
               openMenu && setOpenMenu(menu.action ? null : menu.key)
             }
           >
-            {menu.label}
+            {/* The focusable part is the label alone: a button's contents are
+                hidden from screen readers, and the dropdown lives in here */}
+            <span
+              ref={(el) => {
+                if (el) titleRefs.current.set(menu.key, el);
+                else titleRefs.current.delete(menu.key);
+              }}
+              className="menu-title-label"
+              role="button"
+              tabIndex={0}
+              aria-label={menu.key === 'apple' ? 'Apple menu' : undefined}
+              aria-haspopup={menu.entries ? 'menu' : undefined}
+              aria-expanded={menu.entries ? openMenu === menu.key : undefined}
+              onKeyDown={(e) => onTitleKeyDown(e, menu)}
+            >
+              {menu.label}
+            </span>
 
             {openMenu === menu.key && menu.entries && (
-              <div className="menu-dropdown" style={{ left: 0 }}>
+              <div
+                ref={dropdownRef}
+                className="menu-dropdown"
+                role="menu"
+                aria-label={menu.key === 'apple' ? 'Apple' : menu.key}
+                style={{ left: 0 }}
+                onKeyDown={(e) => onDropdownKeyDown(e, menu.key)}
+              >
                 {menu.entries.map((entry, i) =>
                   entry.kind === 'sep' ? (
-                    <div key={i} className="menu-separator" />
+                    <div key={i} className="menu-separator" role="separator" />
                   ) : (
                     <div
                       key={i}
+                      role="menuitem"
+                      tabIndex={-1}
+                      aria-disabled={entry.disabled || undefined}
                       className={`menu-item${
                         entry.disabled ? ' disabled' : ''
                       }`}
@@ -336,6 +489,20 @@ export default function MenuBar({
       </div>
     </>
   );
+}
+
+/* The items of an open dropdown that can be picked */
+function enabledMenuItems(dropdown: HTMLElement | null): HTMLElement[] {
+  return Array.from(
+    dropdown?.querySelectorAll<HTMLElement>(
+      '[role="menuitem"]:not([aria-disabled="true"])',
+    ) ?? [],
+  );
+}
+
+function focusMenuItem(dropdown: HTMLElement | null, which: 'first' | 'last') {
+  const items = enabledMenuItems(dropdown);
+  items[which === 'first' ? 0 : items.length - 1]?.focus();
 }
 
 /* "10:30 PM" — classic 12-hour clock */

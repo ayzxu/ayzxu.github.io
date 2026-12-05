@@ -49,6 +49,13 @@ export type WindowMeta = {
   h: number;
 };
 
+function hasFinePointer(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    !!window.matchMedia?.('(hover: hover) and (pointer: fine)').matches
+  );
+}
+
 /* Default content sizes. The folder windows open noticeably larger than
    Read Me so they have room to display thumbnails / document icons. */
 export const WINDOW_META: Record<StaticWindowId, WindowMeta> = {
@@ -59,9 +66,12 @@ export const WINDOW_META: Record<StaticWindowId, WindowMeta> = {
   resume: { title: 'Résumé', w: 800, h: 720 },
   chess: { title: 'Andy Chess Bot', w: 720, h: 640 },
   news: { title: 'News', w: 780, h: 700 },
-  paint: { title: 'Paint', w: 700, h: 560 },
+  // Fits the fixed-shape canvas plus its toolbar (a few px spare, so font
+  // metrics can't tip it into a scrollbar)
+  paint: { title: 'Paint', w: 700, h: 540 },
   andywrite: { title: 'AndyWrite', w: 760, h: 640 },
-  writings: { title: 'Writings', w: 640, h: 420 },
+  // Tall enough for two rows of essays without a few-pixel scrollbar
+  writings: { title: 'Writings', w: 640, h: 440 },
   music: { title: 'AndyMusic', w: 780, h: 620 },
   apps: { title: 'Apps', w: 560, h: 320 },
   achievements: { title: 'Achievements', w: 560, h: 600 },
@@ -69,7 +79,9 @@ export const WINDOW_META: Record<StaticWindowId, WindowMeta> = {
   calc: { title: 'Calculator', w: 252, h: 356 },
   games: { title: 'Games', w: 470, h: 320 },
   minesweeper: { title: 'Minesweeper', w: 400, h: 510 },
-  snake: { title: 'Snake', w: 440, h: 560 },
+  // The touch D-pad under the board is hidden where there's a mouse (same
+  // media query as .snake-dpad), so the window drops the room it needs there.
+  snake: { title: 'Snake', w: 440, h: hasFinePointer() ? 430 : 560 },
   asteroids: { title: 'Asteroids', w: 720, h: 700 },
   terminal: { title: 'MacTerminal', w: 680, h: 520 },
   aboutmac: { title: 'About This Macintosh', w: 475, h: 300 },

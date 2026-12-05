@@ -29,8 +29,11 @@ export default function WritingsWindow({ onOpenWindow }: WritingsWindowProps) {
               <AndyWriteIcon className="folder-app-glyph" />
             </span>
             <span className="folder-app-label">{w.title}</span>
+            {/* Date and read time get a line each: as one line it broke
+                inside "4 min read" */}
             <span className="folder-doc-meta">
-              {w.date} · {w.readTime}
+              <span>{w.date}</span>
+              <span>{w.readTime}</span>
             </span>
           </button>
         ))}
