@@ -6,8 +6,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { findPreview } from '../lib/itunesPreview';
 import { loadTopTracks, type TopTrack } from '../lib/topTracks';
-import { setNowPlaying } from '../lib/nowPlaying';
-import { unlockAchievement } from '../lib/achievements';
 
 type Track = TopTrack;
 
@@ -185,10 +183,6 @@ export default function MusicWindow() {
     setState('loading');
     setElapsed(0);
     setDuration(0);
-    // Mirror the visitor's pick up to the menu-bar now-playing indicator the
-    // moment they start it — before the preview even resolves.
-    setNowPlaying({ title: track.title, artist: track.artist });
-
     const info = await findPreview(track.title, track.artist);
     if (seq !== playSeq.current) return; // user moved on meanwhile
 
@@ -219,7 +213,6 @@ export default function MusicWindow() {
       // raced the network and could finish (or be cancelled) before sound.
       fadeIn(a);
       setState('playing');
-      unlockAchievement('music-play');
     } catch {
       // Rejected play() (aborted load / autoplay policy) — the element was
       // pre-muted above, so restore the volume and recover instead of

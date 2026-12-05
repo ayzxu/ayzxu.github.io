@@ -7,7 +7,7 @@ import { projects } from '../data/projects';
 import { writings } from '../data/writings';
 import { experience, intro, socials } from '../data/experience';
 import { funItems } from '../data/fun';
-import { unlockAchievement } from '../lib/achievements';
+import { getSettings, settingsTitle } from '../lib/settings';
 import {
   projectWindowId,
   writingWindowId,
@@ -37,22 +37,20 @@ const OPENABLE: Partial<Record<string, StaticWindowId>> = {
   about: 'about',
   resume: 'resume',
   chess: 'chess',
-  news: 'news',
   paint: 'paint',
   andywrite: 'andywrite',
   writings: 'writings',
   music: 'music',
-  achievements: 'achievements',
   calc: 'calc',
   calculator: 'calc',
-  games: 'games',
-  minesweeper: 'minesweeper',
-  snake: 'snake',
   puzzle: 'puzzle',
   apps: 'apps',
   asteroids: 'asteroids',
   terminal: 'terminal',
   macterminal: 'terminal',
+  settings: 'settings',
+  campus: 'campus',
+  cmu: 'campus',
   trash: 'trash',
 };
 
@@ -73,15 +71,16 @@ const HELP: string[] = [
 /* Mirrors the desktop icons (DESKTOP_ICONS in Desktop.tsx); folders end in / */
 const DESKTOP_LISTING = [
   'Read Me        Projects/      Fun/           About Me/',
-  'Resume         Andy Chess     Writings/      AndyMusic',
-  'Achievements   Games/         Apps/          MacTerminal',
-  'Asteroids      Trash',
+  'Resume         Andy Chess     Writings/      Apps/',
+  'Trash',
 ];
 
 /* `ls <folder>` for the folders that hold apps or plain entries */
 const FOLDER_LISTINGS: Record<string, () => string[]> = {
-  games: () => ['Minesweeper    Snake          Puzzle'],
-  apps: () => ['Calculator     Paint          AndyWrite      News'],
+  apps: () => [
+    'AndyMusic      AndyWrite      Asteroids      Campus',
+    'MacTerminal    Paint          Settings',
+  ],
   fun: () => funItems.map((f) => f.title),
   about: () => experience.map((e) => `${e.org.padEnd(18)} ${e.role} (${e.dates})`),
 };
@@ -155,7 +154,9 @@ export default function TerminalWindow({
         const project = projects.find((p) => p.slug === arg);
         const writing = writings.find((w) => w.slug === arg);
         if (app) {
-          out.push({ text: `Opening ${WINDOW_META[app].title}…` });
+          const title =
+            app === 'settings' ? settingsTitle(getSettings().theme) : WINDOW_META[app].title;
+          out.push({ text: `Opening ${title}…` });
           onOpenWindow(app);
         } else if (project) {
           out.push({ text: `Opening ${project.title}…` });
@@ -225,9 +226,8 @@ export default function TerminalWindow({
             { text: 'Deleting / …' },
             { text: 'Deleting /System … just kidding.' },
             { text: 'This Macintosh has survived since 1984; you are not' },
-            { text: 'taking it down today. Achievement unlocked.' },
+            { text: 'taking it down today.' },
           );
-          unlockAchievement('terminal-hack');
         } else {
           out.push({
             text: 'guest is not in the sudoers file. This incident will be reported.',

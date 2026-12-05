@@ -1,9 +1,9 @@
-/* Screensaver — after 4 minutes without input, the screen goes black and a
-   1-bit happy Mac drifts and bounces DVD-logo style. Any input wakes it. */
+/* Screensaver — after a few minutes without input (4 by default; Settings
+   can change it or turn it off), the screen goes black and a 1-bit happy Mac
+   drifts and bounces DVD-logo style. Any input wakes it. */
 
 import { useEffect, useRef, useState } from 'react';
-
-const IDLE_MS = 4 * 60 * 1000;
+import { getSettings, subscribeSettings } from '../lib/settings';
 const SPEED = 80; // px per second
 
 const WAKE_EVENTS: (keyof WindowEventMap)[] = [
@@ -25,7 +25,10 @@ export default function Screensaver() {
   useEffect(() => {
     const arm = () => {
       if (idleTimer.current !== null) window.clearTimeout(idleTimer.current);
-      idleTimer.current = window.setTimeout(() => setActive(true), IDLE_MS);
+      idleTimer.current = null;
+      const minutes = getSettings().screensaverMinutes;
+      if (minutes === 0) return; // "Never"
+      idleTimer.current = window.setTimeout(() => setActive(true), minutes * 60 * 1000);
     };
 
     const onInput = () => {
@@ -34,6 +37,8 @@ export default function Screensaver() {
     };
 
     arm();
+    // A new delay in Settings starts counting from now
+    const unsubscribe = subscribeSettings(arm);
     for (const ev of WAKE_EVENTS) {
       window.addEventListener(ev, onInput, { passive: true });
     }
@@ -45,6 +50,7 @@ export default function Screensaver() {
 
     return () => {
       if (idleTimer.current !== null) window.clearTimeout(idleTimer.current);
+      unsubscribe();
       for (const ev of WAKE_EVENTS) window.removeEventListener(ev, onInput);
       document.removeEventListener('visibilitychange', onVisibility);
     };

@@ -6,10 +6,16 @@
 
    On compact (phone) viewports the desktop runs in "iPhone mode": windows
    render as fullscreen standalone apps — no dragging, no resizing, no close
-   box — with a home button at the top right that returns to the icon grid. */
+   box — with a home button at the top right that returns to the icon grid.
 
+   The modern theme swaps the close box for the red, yellow and green window
+   controls (see WindowControls): red closes, green zooms, yellow is drawn
+   but inert. Its phone layout puts a "Home" back button at the top left. */
+
+import { useEffect, useRef, useState } from 'react';
 import { useWindowGeometry, type Point } from './useWindowGeometry';
 import { MENU_TOP, type Size, type Viewport } from '../lib/windowBounds';
+import { useSettings } from '../lib/settings';
 
 type MacWindowProps = {
   title: string;
@@ -30,6 +36,9 @@ type MacWindowProps = {
   children: React.ReactNode;
 };
 
+/** How long the modern zoom glides between frames (matches --m-dur) */
+const ZOOM_ANIM_MS = 260;
+
 export default function MacWindow({
   title,
   initial,
@@ -45,17 +54,32 @@ export default function MacWindow({
   onHome,
   children,
 }: MacWindowProps) {
-  const { pos, size, onDragStart, onResizeStart } = useWindowGeometry(
-    initial,
-    { w: width, h: height },
-    maxSize,
-    viewport,
-  );
+  const { pos, size, zoomed, onDragStart, onResizeStart, toggleZoom } =
+    useWindowGeometry(initial, { w: width, h: height }, maxSize, viewport);
+  const modern = useSettings().theme === 'modern';
+
+  // The zoom glides only while this is set (a CSS transition on the frame);
+  // dragging and resizing must track the pointer exactly.
+  const [zooming, setZooming] = useState(false);
+  const zoomTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(zoomTimer.current), []);
+
+  const zoom = () => {
+    onFocus();
+    setZooming(true);
+    toggleZoom();
+    window.clearTimeout(zoomTimer.current);
+    zoomTimer.current = window.setTimeout(() => setZooming(false), ZOOM_ANIM_MS);
+  };
 
   const stackZ = `calc(var(--z-windows) + ${z})`;
 
   /* --- fullscreen "standalone app" (iPhone mode) ------------------------- */
   if (fullscreen) {
+    const goHome = (e: React.MouseEvent) => {
+      e.stopPropagation();
+      (onHome ?? onClose)();
+    };
     return (
       <div
         className="mac-window mac-window--full"
@@ -70,26 +94,58 @@ export default function MacWindow({
         }}
         onPointerDown={onFocus}
       >
-        <div className={`title-bar${active ? ' active' : ''}`}>
-          {/* balances the home button so the title stays centred */}
-          <div className="home-box-balance" />
-          <div className="title-bar-text">
-            <span>{title}</span>
+        {modern ? (
+          /* A navigation bar: back to the home screen on the left */
+          <div className={`title-bar${active ? ' active' : ''}`}>
+            <button
+              type="button"
+              className="close-box home-box"
+              onPointerDown={(e) => e.stopPropagation()}
+              onMouseDown={(e) => e.stopPropagation()}
+              onClick={goHome}
+            >
+              <svg
+                className="home-box-chevron"
+                viewBox="0 0 12 20"
+                width="12"
+                height="20"
+                aria-hidden
+              >
+                <path
+                  d="M10 2 2 10l8 8"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.6"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              <span className="home-box-label">Home</span>
+            </button>
+            <div className="title-bar-text">
+              <span>{title}</span>
+            </div>
+            <div className="home-box-balance" />
           </div>
-          <button
-            type="button"
-            className="close-box home-box"
-            aria-label="Home"
-            onPointerDown={(e) => e.stopPropagation()}
-            onMouseDown={(e) => e.stopPropagation()}
-            onClick={(e) => {
-              e.stopPropagation();
-              (onHome ?? onClose)();
-            }}
-          >
-            <span className="home-box-label">HOME</span>
-          </button>
-        </div>
+        ) : (
+          <div className={`title-bar${active ? ' active' : ''}`}>
+            {/* balances the home button so the title stays centred */}
+            <div className="home-box-balance" />
+            <div className="title-bar-text">
+              <span>{title}</span>
+            </div>
+            <button
+              type="button"
+              className="close-box home-box"
+              aria-label="Home"
+              onPointerDown={(e) => e.stopPropagation()}
+              onMouseDown={(e) => e.stopPropagation()}
+              onClick={goHome}
+            >
+              <span className="home-box-label">HOME</span>
+            </button>
+          </div>
+        )}
 
         <div className="window-body mac-scroll">{children}</div>
       </div>
@@ -99,7 +155,7 @@ export default function MacWindow({
   /* --- classic draggable window ------------------------------------------ */
   return (
     <div
-      className="mac-window"
+      className={`mac-window${zooming ? ' mac-window--zooming' : ''}`}
       // Non-modal dialogs: screen readers announce each window by its title.
       role="dialog"
       aria-label={title}
@@ -109,26 +165,45 @@ export default function MacWindow({
       <div
         className={`title-bar${active ? ' active' : ''}`}
         onPointerDown={onDragStart}
+        // A Mac zooms a window when its title bar is double-clicked
+        onDoubleClick={
+          modern
+            ? (e) => {
+                if ((e.target as HTMLElement).closest('button')) return;
+                zoom();
+              }
+            : undefined
+        }
       >
-        <button
-          type="button"
-          className="close-box"
-          aria-label={`Close ${title}`}
-          // A real <button> fires `click` reliably on tap across every mobile
-          // browser (unlike a <div>, and unlike pointer-capture which iOS Safari
-          // drops for touch). The button itself is a generously sized, invisible
-          // tap target; the small classic close box is the inner glyph — so it's
-          // easy to hit without changing the look. stopPropagation on pointer/
-          // mouse down keeps the title-bar drag + focus from kicking in.
-          onPointerDown={(e) => e.stopPropagation()}
-          onMouseDown={(e) => e.stopPropagation()}
-          onClick={(e) => {
-            e.stopPropagation();
-            onClose();
-          }}
-        >
-          <span className="close-box-glyph" />
-        </button>
+        {modern ? (
+          <WindowControls
+            closeLabel={`Close ${title}`}
+            onClose={onClose}
+            zoomLabel={`Zoom ${title}`}
+            zoomed={zoomed}
+            onZoom={zoom}
+          />
+        ) : (
+          <button
+            type="button"
+            className="close-box"
+            aria-label={`Close ${title}`}
+            // A real <button> fires `click` reliably on tap across every mobile
+            // browser (unlike a <div>, and unlike pointer-capture which iOS Safari
+            // drops for touch). The button itself is a generously sized, invisible
+            // tap target; the small classic close box is the inner glyph — so it's
+            // easy to hit without changing the look. stopPropagation on pointer/
+            // mouse down keeps the title-bar drag + focus from kicking in.
+            onPointerDown={(e) => e.stopPropagation()}
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              onClose();
+            }}
+          >
+            <span className="close-box-glyph" />
+          </button>
+        )}
         <div className="title-bar-text">
           <span>{title}</span>
         </div>
@@ -153,6 +228,80 @@ export default function MacWindow({
         onPointerDown={onResizeStart('se')}
         aria-hidden
       />
+    </div>
+  );
+}
+
+type WindowControlsProps = {
+  closeLabel: string;
+  onClose: () => void;
+  /** Without these the green light is drawn but inert, like the yellow one */
+  zoomLabel?: string;
+  zoomed?: boolean;
+  onZoom?: () => void;
+};
+
+/* The modern theme's red, yellow and green window controls. The close light
+   keeps the classic .close-box classes, so it sits where the tour expects a
+   close box. Their glyphs show while the pointer is over the group or one
+   has keyboard focus. */
+export function WindowControls({
+  closeLabel,
+  onClose,
+  zoomLabel,
+  zoomed = false,
+  onZoom,
+}: WindowControlsProps) {
+  const stop = (e: React.SyntheticEvent) => e.stopPropagation();
+  return (
+    <div className="window-controls">
+      <button
+        type="button"
+        className="close-box"
+        aria-label={closeLabel}
+        onPointerDown={stop}
+        onMouseDown={stop}
+        onClick={(e) => {
+          e.stopPropagation();
+          onClose();
+        }}
+      >
+        <span className="close-box-glyph">
+          <svg className="window-control-glyph" viewBox="0 0 12 12" aria-hidden>
+            <path
+              d="M3.8 3.8l4.4 4.4M8.2 3.8 3.8 8.2"
+              stroke="currentColor"
+              strokeWidth="1.3"
+              strokeLinecap="round"
+            />
+          </svg>
+        </span>
+      </button>
+      {/* Minimize: drawn so the trio reads right, but windows here don't
+          minimize, so it is decoration, not a button */}
+      <span className="window-control window-control--minimize" aria-hidden />
+      {onZoom ? (
+        <button
+          type="button"
+          className="window-control window-control--zoom"
+          aria-label={zoomLabel}
+          aria-pressed={zoomed}
+          onPointerDown={stop}
+          onMouseDown={stop}
+          onClick={(e) => {
+            e.stopPropagation();
+            onZoom();
+          }}
+        >
+          <span className="window-control-dot">
+            <svg className="window-control-glyph" viewBox="0 0 12 12" aria-hidden>
+              <path d="M3.4 3.4h4.1L3.4 7.5zM8.6 8.6H4.5l4.1-4.1z" fill="currentColor" />
+            </svg>
+          </span>
+        </button>
+      ) : (
+        <span className="window-control window-control--zoom-off" aria-hidden />
+      )}
     </div>
   );
 }

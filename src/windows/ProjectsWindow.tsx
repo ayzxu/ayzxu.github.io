@@ -4,13 +4,16 @@
 
 import { projects } from '../data/projects';
 import { DocumentIcon } from '../components/PixelIcons';
+import { ModernIcon } from '../components/ModernIcons';
 import { projectWindowId, type WindowId } from '../components/windowConfig';
+import { useSettings } from '../lib/settings';
 
 type ProjectsWindowProps = {
   onOpenWindow: (id: WindowId) => void;
 };
 
 export default function ProjectsWindow({ onOpenWindow }: ProjectsWindowProps) {
+  const { theme } = useSettings();
   return (
     <>
       <p className="win-meta" style={{ marginTop: 0 }}>
@@ -26,7 +29,11 @@ export default function ProjectsWindow({ onOpenWindow }: ProjectsWindowProps) {
             title={`Open ${p.title}`}
           >
             <span className="folder-app-icon">
-              <DocumentIcon className="folder-app-glyph" />
+              {theme === 'modern' ? (
+                <ModernIcon id="document" className="folder-app-glyph" />
+              ) : (
+                <DocumentIcon className="folder-app-glyph" />
+              )}
             </span>
             <span className="folder-app-label">{p.title}</span>
             <span className="folder-doc-meta">{p.date}</span>

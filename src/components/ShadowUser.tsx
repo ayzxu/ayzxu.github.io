@@ -173,7 +173,7 @@ export default function ShadowUser({
 
     /* --- choreography waypoints (icon layer coords unless noted) --------- */
     const a = icons.chess; // top of the left icon column
-    const bottomIcon = icons.terminal; // bottom of that column — big sweep
+    const bottomIcon = icons.apps; // bottom of that column — big sweep
     const mStart = { x: Math.max(4, a.x - 12), y: Math.max(4, a.y - 10) };
     const mEnd = { x: bottomIcon.x + ICON_W + 8, y: bottomIcon.y + ICON_H + 2 };
     const chessCenter = { x: a.x + ICON_W / 2, y: a.y + ICON_H / 2 };

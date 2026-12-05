@@ -1,0 +1,274 @@
+/* Modern theme — desktop. See modern-tokens.css for the tokens and the split.
+   Every rule is scoped under :root[data-theme="modern"].
+
+   The photo is the desktop: shown in its real colors, with labels that carry
+   their own shadow so they read on a bright lawn and on a night sky alike.
+   Icons sit quietly on it; the Dock is the one piece of glass at rest. */
+
+:root[data-theme="modern"] {
+  /* Label shadow: a hairline of shade hugging the letterforms, a contact
+     shadow under them, and a soft halo that darkens a bright photo (sky,
+     white stone) just behind the text */
+  --m-desktop-label-shadow: 0 0 1.5px rgba(0, 0, 0, 0.7),
+    0 1px 2px rgba(0, 0, 0, 0.55), 0 0 8px rgba(0, 0, 0, 0.38);
+  /* Dock icon size: the artwork's own margin leaves the tile at 84% of this */
+  --m-desktop-dock-icon: clamp(48px, 4.4vw, 56px);
+  --m-desktop-dock-glass: rgba(255, 255, 255, 0.34);
+}
+
+/* --- Wallpaper ----------------------------------------------------------- */
+
+/* Shows for a moment before the first photo arrives */
+:root[data-theme="modern"] .mac-desktop-surface {
+  background-color: #2b2e35;
+}
+
+/* The photo as taken: no wash, no grayscale; the crossfade stays */
+:root[data-theme="modern"] .mac-desktop-bg {
+  background-image: var(--desktop-bg);
+  background-position: var(--desktop-bg-focus, center);
+  filter: none;
+  transform: none;
+}
+
+/* --- Desktop icons ------------------------------------------------------- */
+/* The 108×88 hit box is unchanged (iconLayout.ts); inside it: a 66px art
+   well (60px artwork) and a one-line 12px label. */
+
+:root[data-theme="modern"] .desktop-icon {
+  cursor: default;
+}
+
+:root[data-theme="modern"] .desktop-icon .icon-art {
+  width: 66px;
+  height: 66px;
+  padding: 3px;
+  border-radius: 10px;
+}
+
+:root[data-theme="modern"] .desktop-icon .icon-label {
+  margin-top: 3px;
+  max-width: 104px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: transparent;
+  color: #ffffff;
+  font-family: var(--m-font);
+  font-size: var(--m-text-footnote);
+  font-weight: 500;
+  line-height: 17px;
+  letter-spacing: 0;
+  text-shadow: var(--m-desktop-label-shadow);
+  overflow-wrap: anywhere;
+}
+
+/* Selected: a translucent well behind the art, the name in an accent pill */
+:root[data-theme="modern"] .desktop-icon.selected .icon-art {
+  filter: none;
+  background: rgba(0, 0, 0, 0.22);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.24);
+}
+
+:root[data-theme="modern"] .desktop-icon.selected .icon-label {
+  background: var(--m-accent);
+  color: var(--m-on-accent);
+  text-shadow: none;
+}
+
+/* Keyboard focus: the system ring around the art well, not the hit box */
+:root[data-theme="modern"] .desktop-icon:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+:root[data-theme="modern"] .desktop-icon:focus-visible .icon-label {
+  outline: none;
+}
+
+:root[data-theme="modern"] .desktop-icon:focus-visible .icon-art {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.24), var(--m-focus-ring);
+}
+
+/* Icons being dragged ride over the windows, a little see-through */
+:root[data-theme="modern"] .desktop-icon-drag-layer .desktop-icon {
+  opacity: 0.8;
+}
+
+/* --- Selection marquee --------------------------------------------------- */
+
+:root[data-theme="modern"] .selection-marquee {
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  border-radius: 3px;
+  background: rgba(150, 150, 160, 0.26);
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.28);
+}
+
+/* --- Phone home screen --------------------------------------------------- */
+/* The artwork is the tile: no plate behind it, a 59px squircle at 70px, the
+   name under it in white. A press dims the icon, as on iOS. */
+
+:root[data-theme="modern"] .desktop-icons-layer--ios .icon-art {
+  width: 70px;
+  height: 70px;
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  background: none;
+  box-shadow: none;
+}
+
+:root[data-theme="modern"] .desktop-icons-layer--ios .icon-label {
+  margin-top: 1px;
+  border: 0;
+  font-size: var(--m-text-footnote);
+}
+
+:root[data-theme="modern"] .desktop-icons-layer--ios .desktop-icon.selected .icon-art {
+  background: none;
+  box-shadow: none;
+  filter: brightness(0.78);
+}
+
+:root[data-theme="modern"] .desktop-icons-layer--ios .desktop-icon.selected .icon-art > * {
+  filter: none;
+}
+
+:root[data-theme="modern"] .desktop-icons-layer--ios .desktop-icon.selected .icon-label {
+  background: transparent;
+  color: #ffffff;
+  text-shadow: var(--m-desktop-label-shadow);
+}
+
+:root[data-theme="modern"] .desktop-icons-layer--ios .desktop-icon:focus-visible .icon-art {
+  box-shadow: var(--m-focus-ring);
+}
+
+/* --- Dock ---------------------------------------------------------------- */
+
+/* Centred by auto margins between 8px insets, so it may use the full width */
+:root[data-theme="modern"] .m-dock {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  z-index: var(--z-dock);
+  width: fit-content;
+  margin-inline: auto;
+}
+
+:root[data-theme="modern"] .m-dock-shelf {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  margin: 0;
+  padding: 3px 6px 2px;
+  list-style: none;
+  border-radius: 20px;
+}
+
+/* The glass sits on a layer of its own so the shelf isn't a backdrop root:
+   the tooltips above it then blur the photo, not an empty box */
+:root[data-theme="modern"] .m-dock-shelf::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--m-desktop-dock-glass);
+  -webkit-backdrop-filter: var(--m-glass-blur);
+  backdrop-filter: var(--m-glass-blur);
+  box-shadow: inset 0 0 0 0.5px var(--m-glass-edge), 0 0 0 0.5px rgba(0, 0, 0, 0.16),
+    0 12px 32px -10px rgba(0, 0, 0, 0.38);
+}
+
+:root[data-theme="modern"] .m-dock-item {
+  display: flex;
+  min-width: 0;
+}
+
+:root[data-theme="modern"] .m-dock-btn {
+  position: relative;
+  display: block;
+  min-width: 0;
+  margin: 0;
+  padding: 0 1px 6px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: default;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Icons give way, rather than the Dock overflowing, if many apps are open
+   on a narrow screen */
+:root[data-theme="modern"] .m-dock-icon {
+  display: block;
+  width: var(--m-desktop-dock-icon);
+  max-width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+}
+
+/* Pressed: the icon darkens, as a Mac's does; nothing moves */
+:root[data-theme="modern"] .m-dock-btn:active .m-dock-icon {
+  filter: brightness(0.7);
+}
+
+:root[data-theme="modern"] .m-dock-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--m-focus-ring);
+}
+
+/* Open window */
+:root[data-theme="modern"] .m-dock-dot {
+  position: absolute;
+  left: 50%;
+  bottom: 1px;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.62);
+}
+
+:root[data-theme="modern"] .m-dock-divider {
+  align-self: stretch;
+  width: 1px;
+  margin: 9px 7px 10px;
+  background: rgba(0, 0, 0, 0.18);
+}
+
+/* Name above the icon, on hover and on keyboard focus */
+:root[data-theme="modern"] .m-dock-tip {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 10px);
+  padding: 4px 10px;
+  border-radius: var(--m-radius-control);
+  background: var(--m-glass-strong);
+  -webkit-backdrop-filter: var(--m-glass-blur);
+  backdrop-filter: var(--m-glass-blur);
+  box-shadow: var(--m-shadow-popover);
+  color: var(--m-label);
+  font-family: var(--m-font);
+  font-size: var(--m-text-body);
+  font-weight: 500;
+  line-height: 16px;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateX(-50%);
+  transition: opacity var(--m-dur-fast) var(--m-ease);
+}
+
+:root[data-theme="modern"] .m-dock-btn:hover .m-dock-tip,
+:root[data-theme="modern"] .m-dock-btn:focus-visible .m-dock-tip {
+  opacity: 1;
+}
+
+/* One name at a time: keyboard focus outranks the pointer */
+:root[data-theme="modern"] .m-dock-shelf:has(:focus-visible) .m-dock-btn:not(:focus-visible):hover .m-dock-tip {
+  opacity: 0;
+}

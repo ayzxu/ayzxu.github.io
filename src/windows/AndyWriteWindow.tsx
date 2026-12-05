@@ -10,7 +10,6 @@ import {
   exportTxt,
   extractDocument,
 } from '../lib/writeExport';
-import { unlockAchievement } from '../lib/achievements';
 
 /* Classic Mac font names → web stacks that actually render */
 const FONTS: { name: string; stack: string }[] = [
@@ -88,7 +87,6 @@ export default function AndyWriteWindow() {
       else if (format === 'html') exportHtml(root.innerHTML, name);
       else if (format === 'docx') await exportDocx(paras, name);
       else await exportPdf(paras, name);
-      unlockAchievement('write-export');
     } finally {
       setSaving(false);
     }

@@ -249,12 +249,12 @@ export const writings: Writing[] = [
       {
         type: 'p',
         text:
-          'The hourglass cursor shows for a random beat before a window opens, ' +
-          'because instant would feel wrong on a 128K Mac. The error dialog ' +
-          'plays the classic Basso beep. There\'s an achievement system, since ' +
-          'if I\'m going to make people play Minesweeper on my résumé site, they ' +
-          'should get something for winning. Together, small things like these ' +
-          'are most of what makes it feel like using an old computer.',
+          'The first time a window opens, the hourglass cursor shows for a ' +
+          'random beat, because instant would feel wrong on a 128K Mac. The ' +
+          'error dialog plays the classic Basso beep. Calculator and Puzzle ' +
+          'live in the Apple menu, where System 1 kept its desk accessories. ' +
+          'Together, small things like these are most of what makes it feel ' +
+          'like using an old computer.',
       },
     ],
   },

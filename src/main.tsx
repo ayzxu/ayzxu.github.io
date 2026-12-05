@@ -9,7 +9,19 @@ import '@fontsource/vt323'
 import '@fontsource-variable/geist'
 
 import './index.css'
+// Applies the saved theme to <html> before the first paint
+import './lib/settings'
+import { installGlassLight } from './lib/glassLight'
 import App from './App'
+// The modern look, layered over the classic stylesheets (Settings → Appearance)
+import './theme/modern-tokens.css'
+import './theme/modern-chrome.css'
+import './theme/modern-desktop.css'
+import './theme/modern-content.css'
+import './theme/modern-glass.css'
+
+// The light on Liquid Glass follows the pointer (modern theme only)
+installGlassLight()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

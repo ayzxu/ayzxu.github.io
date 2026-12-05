@@ -22,7 +22,7 @@ import {
   type Reaction,
 } from '../chess/andyMood';
 import AndySprite from '../components/AndySprite';
-import { unlockAchievement } from '../lib/achievements';
+import { useSettings } from '../lib/settings';
 import {
   buildResultCard,
   downloadCard,
@@ -40,9 +40,59 @@ const DITHER = {
   backgroundSize: '4px 4px',
 } as const;
 
+/* The board's paint for each look (Settings → Appearance). Classic is 1-bit:
+   the dither on dark squares, black marks layered over it. Modern is a calm
+   blue-gray two-tone with soft, translucent marks in the accent. */
+type BoardPaint = {
+  light: React.CSSProperties;
+  dark: React.CSSProperties;
+  /** Merged onto the selected piece's square */
+  selected: React.CSSProperties;
+  /** Dot on each legal destination (a background layer) */
+  moveDot: string;
+  /** Mark on a queued premove's two squares (a background layer) */
+  premoveMark: string;
+  /** Coordinates; classic keeps the library's defaults */
+  lightNotation?: React.CSSProperties;
+  darkNotation?: React.CSSProperties;
+  dropSquare?: React.CSSProperties;
+};
+
+const CLASSIC_PAINT: BoardPaint = {
+  light: { backgroundColor: '#ffffff' },
+  dark: DITHER,
+  selected: { boxShadow: 'inset 0 0 0 3px #000000' },
+  moveDot: 'radial-gradient(circle, #000000 22%, rgba(0,0,0,0) 24%)',
+  premoveMark: 'repeating-linear-gradient(45deg, rgba(0,0,0,0.55) 0 2px, rgba(0,0,0,0) 2px 6px)',
+};
+
+const MODERN_LIGHT = '#dee3e6';
+const MODERN_DARK = '#8ca2ad';
+
+const MODERN_PAINT: BoardPaint = {
+  light: { backgroundColor: MODERN_LIGHT },
+  dark: { backgroundColor: MODERN_DARK },
+  // A tint that fills the square without hiding a premove mark under it
+  selected: { boxShadow: 'inset 0 0 0 999px rgba(0, 122, 255, 0.34)' },
+  moveDot: 'radial-gradient(circle, rgba(29,29,31,0.24) 18%, rgba(29,29,31,0) 20%)',
+  premoveMark: 'linear-gradient(rgba(0, 98, 204, 0.3), rgba(0, 98, 204, 0.3))',
+  lightNotation: { color: '#5c717c', fontWeight: 600 },
+  darkNotation: { color: '#f4f6f7', fontWeight: 600 },
+  dropSquare: { boxShadow: 'inset 0 0 0 3px rgba(0, 122, 255, 0.7)' },
+};
+
 /** True for the board's dark squares (a1 is dark). */
 function isDarkSquare(sq: Square): boolean {
   return (sq.charCodeAt(0) - 97 + (Number(sq[1]) - 1)) % 2 === 0;
+}
+
+/** A mark layered over a square's own paint (over the dither on classic's
+    dark squares, so the texture shows underneath). */
+function markSquare(sq: Square, layer: string, paint: BoardPaint): React.CSSProperties {
+  const base = isDarkSquare(sq) ? paint.dark : paint.light;
+  return base.backgroundImage
+    ? { backgroundImage: `${layer}, ${base.backgroundImage}`, backgroundSize: `auto, ${base.backgroundSize}` }
+    : { backgroundImage: layer };
 }
 
 /* --- Premoves ---------------------------------------------------------------
@@ -117,12 +167,10 @@ function premoveFen(fen: string, pm: Premove | null): string {
   return g.fen();
 }
 
-/** 1-bit premove marking: a diagonal hatch, kept over the dither on dark squares */
-function premoveSquareStyle(sq: Square): React.CSSProperties {
-  const hatch = 'repeating-linear-gradient(45deg, rgba(0,0,0,0.55) 0 2px, rgba(0,0,0,0) 2px 6px)';
-  return isDarkSquare(sq)
-    ? { backgroundImage: `${hatch}, ${DITHER.backgroundImage}`, backgroundSize: `auto, ${DITHER.backgroundSize}` }
-    : { backgroundImage: hatch };
+/** Premove marking: classic's diagonal hatch (kept over the dither on dark
+    squares), or modern's accent tint */
+function premoveSquareStyle(sq: Square, paint: BoardPaint): React.CSSProperties {
+  return markSquare(sq, paint.premoveMark, paint);
 }
 
 type UserColor = 'white' | 'black';
@@ -203,6 +251,7 @@ export default function ChessWindow() {
   const gameRef = useRef(new Chess());
   const gameIdRef = useRef(0); // bumped on New Game to void in-flight bot moves
   const { requestMove, requestAnalysis, thinking, analyzing } = useAndyBot();
+  const paint = useSettings().theme === 'modern' ? MODERN_PAINT : CLASSIC_PAINT;
 
   const [userColor, setUserColor] = useState<UserColor>('white');
   const [fen, setFen] = useState(START_FEN);
@@ -242,7 +291,6 @@ export default function ChessWindow() {
       const outcome = outcomeOf(g, userColor);
       setStatus({ kind: 'over', text: resultText(g, userColor), outcome });
       setReaction({ mood: 'idle', line: say(END_LINE[outcome]) });
-      if (outcome === 'user') unlockAchievement('chess-win');
     }
   }, [userColor]);
 
@@ -460,34 +508,26 @@ export default function ChessWindow() {
     [selected, status.kind, premoving, myColor, setPremoveIfPlausible, userColor, tryUserMove],
   );
 
-  /* Highlight the selected square and its legal destinations, 1-bit style.
-     On dark squares the dot is layered over the dither so the texture is
-     preserved underneath. */
+  /* Highlight the selected square and its legal destinations in the look's
+     paint. On classic's dark squares the dot is layered over the dither so
+     the texture is preserved underneath. */
   const squareStyles = useMemo<Record<string, React.CSSProperties>>(() => {
     const styles: Record<string, React.CSSProperties> = {};
     if (premove) {
-      styles[premove.from] = premoveSquareStyle(premove.from);
-      styles[premove.to] = premoveSquareStyle(premove.to);
+      styles[premove.from] = premoveSquareStyle(premove.from, paint);
+      styles[premove.to] = premoveSquareStyle(premove.to, paint);
     }
     if (!selected) return styles;
-    styles[selected] = { ...styles[selected], boxShadow: 'inset 0 0 0 3px #000000' };
+    styles[selected] = { ...styles[selected], ...paint.selected };
     const moves = gameRef.current.moves({ square: selected, verbose: true });
     for (const m of moves) {
-      styles[m.to] = isDarkSquare(m.to)
-        ? {
-            backgroundImage: `radial-gradient(circle, #000000 22%, rgba(0,0,0,0) 24%), ${DITHER.backgroundImage}`,
-            backgroundSize: `auto, ${DITHER.backgroundSize}`,
-          }
-        : {
-            backgroundImage:
-              'radial-gradient(circle, #000000 22%, rgba(0,0,0,0) 24%)',
-          };
+      styles[m.to] = markSquare(m.to, paint.moveDot, paint);
     }
     return styles;
     // `fen` isn't read directly but must stay: it forces the legal-move dots to
     // recompute whenever the position changes (gameRef.current isn't reactive).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected, fen, premove]);
+  }, [selected, fen, premove, paint]);
 
   const options: ChessboardOptions = useMemo(
     () => ({
@@ -500,13 +540,16 @@ export default function ChessWindow() {
       allowDrawingArrows: false,
       showNotation: true,
       animationDurationInMs: 150,
-      darkSquareStyle: DITHER,
-      lightSquareStyle: { backgroundColor: '#ffffff' },
+      darkSquareStyle: paint.dark,
+      lightSquareStyle: paint.light,
+      darkSquareNotationStyle: paint.darkNotation,
+      lightSquareNotationStyle: paint.lightNotation,
+      dropSquareStyle: paint.dropSquare,
       squareStyles,
       onPieceDrop,
       onSquareClick,
     }),
-    [fen, premove, userColor, status.kind, squareStyles, onPieceDrop, onSquareClick, canDragPiece, onSquareRightClick],
+    [fen, premove, userColor, status.kind, squareStyles, onPieceDrop, onSquareClick, canDragPiece, onSquareRightClick, paint],
   );
 
   /* Andy has moved: play the queued premove straight away, if it's legal now. */

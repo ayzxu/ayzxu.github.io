@@ -68,13 +68,8 @@ export const about = {
   background:
     'I grew up in the Bay Area, California, and attended Lynbrook High School. ' +
     'I graduated from Carnegie Mellon University in May 2026 with a degree in ' +
-    'Business and a minor in Computer Science, with a passion for building AI ' +
-    'products and constant improvement. I also scootered around campus, so ' +
-    'there\u2019s that.',
-  closing:
-    "I'm always looking for opportunities to combine my technical skills with " +
-    'my business acumen to create impactful products! Contact me if you\u2019d ' +
-    'like to chat or collaborate.',
+    'Business and a minor in Computer Science. I also scootered around campus, ' +
+    'so there\u2019s that.',
 };
 
 export const experience: ExperienceItem[] = [

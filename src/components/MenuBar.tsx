@@ -3,14 +3,14 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { AppleIcon, SpeakerOffIcon, SpeakerOnIcon } from './PixelIcons';
-import NewsTicker from './NewsTicker';
 import {
   getSfxVolume,
   isSfxMuted,
   setSfxMuted,
   setSfxVolume,
+  subscribeSfx,
 } from '../lib/sounds';
-import { getNowPlaying, subscribe } from '../lib/nowPlaying';
+import { getSettings, settingsTitle, useSettings } from '../lib/settings';
 import type { WindowId } from './windowConfig';
 
 type MenuEntry =
@@ -37,15 +37,25 @@ export default function MenuBar({
   hasActiveWindow,
 }: MenuBarProps) {
   const [openMenu, setOpenMenu] = useState<string | null>(null);
-  const [clock, setClock] = useState(formatClock);
+  const settings = useSettings();
+  const modern = settings.theme === 'modern';
+  const [clock, setClock] = useState(() => formatClock(getSettings().clock24h));
+  // The modern look shows the date beside the time, as a Mac does
+  const [date, setDate] = useState(formatDate);
   const [muted, setMuted] = useState(isSfxMuted);
   const [volume, setVolume] = useState(getSfxVolume);
   const [volumeOpen, setVolumeOpen] = useState(false);
-  const [nowPlaying, setNowPlayingState] = useState(getNowPlaying);
 
-  // Track the menu-bar now-playing song: seeded from the top 10, then switched
-  // to whatever the visitor plays in AndyMusic.
-  useEffect(() => subscribe(setNowPlayingState), []);
+
+  // Volume and mute can also change in Settings
+  useEffect(
+    () =>
+      subscribeSfx(() => {
+        setMuted(isSfxMuted());
+        setVolume(getSfxVolume());
+      }),
+    [],
+  );
 
   const toggleMute = () => {
     const next = !muted;
@@ -66,9 +76,14 @@ export default function MenuBar({
   // Live clock — checked every second so the minute flips promptly; React
   // bails out of re-rendering while the formatted string is unchanged.
   useEffect(() => {
-    const id = window.setInterval(() => setClock(formatClock()), 1000);
+    const tick = () => {
+      setClock(formatClock(getSettings().clock24h));
+      setDate(formatDate());
+    };
+    tick(); // a new 12/24-hour choice shows at once
+    const id = window.setInterval(tick, 1000);
     return () => window.clearInterval(id);
-  }, []);
+  }, [settings.clock24h]);
 
   // Each menu is keyed by title; "apple" uses the icon instead of text.
   // desktopOnly menus are hidden on phone-sized screens (see .menu-title--desktop-only).
@@ -85,13 +100,30 @@ export default function MenuBar({
     [
       {
         key: 'apple',
-        label: <AppleIcon className="h-3.5 w-3.5" />,
+        label: modern ? (
+          <ModernAppleGlyph />
+        ) : (
+          <AppleIcon className="h-3.5 w-3.5" />
+        ),
         entries: [
           {
             kind: 'item',
             label: 'About This Macintosh',
             onClick: () => onOpenWindow('aboutmac'),
           },
+          {
+            kind: 'item',
+            // A desk accessory in 1984; System Settings… on a modern Mac
+            label:
+              settings.theme === 'modern'
+                ? `${settingsTitle('modern')}…`
+                : settingsTitle('classic'),
+            onClick: () => onOpenWindow('settings'),
+          },
+          { kind: 'sep' },
+          // System 1's desk accessories lived here, not on the desktop
+          { kind: 'item', label: 'Calculator', onClick: () => onOpenWindow('calc') },
+          { kind: 'item', label: 'Puzzle', onClick: () => onOpenWindow('puzzle') },
           { kind: 'sep' },
           {
             kind: 'item',
@@ -113,81 +145,11 @@ export default function MenuBar({
         label: 'File',
         desktopOnly: true,
         entries: [
-          {
-            kind: 'item',
-            label: 'Open Projects',
-            onClick: () => onOpenWindow('projects'),
-          },
-          {
-            kind: 'item',
-            label: 'Open Fun',
-            onClick: () => onOpenWindow('fun'),
-          },
-          {
-            kind: 'item',
-            label: 'Open About Me',
-            onClick: () => onOpenWindow('about'),
-          },
-          {
-            kind: 'item',
-            label: 'Open Résumé',
-            onClick: () => onOpenWindow('resume'),
-          },
-          {
-            kind: 'item',
-            label: 'Open Andy Chess',
-            onClick: () => onOpenWindow('chess'),
-          },
-          {
-            kind: 'item',
-            label: 'Open News',
-            onClick: () => onOpenWindow('news'),
-          },
-          {
-            kind: 'item',
-            label: 'Open Paint',
-            onClick: () => onOpenWindow('paint'),
-          },
-          {
-            kind: 'item',
-            label: 'Open AndyWrite',
-            onClick: () => onOpenWindow('andywrite'),
-          },
-          {
-            kind: 'item',
-            label: 'Open Writings',
-            onClick: () => onOpenWindow('writings'),
-          },
-          {
-            kind: 'item',
-            label: 'Open AndyMusic',
-            onClick: () => onOpenWindow('music'),
-          },
-          {
-            kind: 'item',
-            label: 'Open Achievements',
-            onClick: () => onOpenWindow('achievements'),
-          },
-          {
-            kind: 'item',
-            label: 'Open Games',
-            onClick: () => onOpenWindow('games'),
-          },
-          {
-            kind: 'item',
-            label: 'Open Calculator',
-            onClick: () => onOpenWindow('calc'),
-          },
-          {
-            kind: 'item',
-            label: 'Open MacTerminal',
-            onClick: () => onOpenWindow('terminal'),
-          },
-          {
-            kind: 'item',
-            label: 'Open Asteroids',
-            onClick: () => onOpenWindow('asteroids'),
-          },
+          { kind: 'item', label: 'Open Projects', onClick: () => onOpenWindow('projects') },
+          { kind: 'item', label: 'Open Writings', onClick: () => onOpenWindow('writings') },
+          { kind: 'item', label: 'Open About Me', onClick: () => onOpenWindow('about') },
+          { kind: 'item', label: 'Open Fun', onClick: () => onOpenWindow('fun') },
+          { kind: 'item', label: 'Open Apps', onClick: () => onOpenWindow('apps') },
           { kind: 'sep' },
           {
             kind: 'item',
@@ -430,23 +392,6 @@ export default function MenuBar({
           </div>
         ))}
 
-        <NewsTicker onOpenNews={() => onOpenWindow('news')} />
-
-        <button
-          type="button"
-          className="menu-now-playing menu-title--desktop-only"
-          onClick={() => onOpenWindow('music')}
-          title={`Now playing: ${nowPlaying.title} — ${nowPlaying.artist}`}
-          aria-label={`Now playing ${nowPlaying.title} by ${nowPlaying.artist} — open AndyMusic`}
-        >
-          <span className="menu-now-playing-note" aria-hidden>
-            ♪
-          </span>
-          <span className="menu-now-playing-text">
-            {nowPlaying.title} — {nowPlaying.artist}
-          </span>
-        </button>
-
         <div
           className="menu-sfx-wrap"
           onMouseEnter={() => setVolumeOpen(true)}
@@ -459,7 +404,9 @@ export default function MenuBar({
             title={muted ? 'Unmute sound effects' : 'Mute sound effects'}
             aria-label={muted ? 'Unmute sound effects' : 'Mute sound effects'}
           >
-            {muted || volume === 0 ? (
+            {modern ? (
+              <ModernSpeakerGlyph off={muted || volume === 0} />
+            ) : muted || volume === 0 ? (
               <SpeakerOffIcon className="h-3.5 w-3.5" />
             ) : (
               <SpeakerOnIcon className="h-3.5 w-3.5" />
@@ -477,15 +424,22 @@ export default function MenuBar({
                 value={Math.round(volume * 100)}
                 onChange={(e) => changeVolume(Number(e.target.value) / 100)}
                 aria-label="Sound effects volume"
+                // The modern slider fills its track up to the thumb
+                style={
+                  { '--m-chrome-fill': `${Math.round(volume * 100)}%` } as React.CSSProperties
+                }
               />
               <div className="menu-volume-label">
-                {muted ? 'MUTE' : `${Math.round(volume * 100)}%`}
+                {muted ? (modern ? 'Muted' : 'MUTE') : `${Math.round(volume * 100)}%`}
               </div>
             </div>
           )}
         </div>
 
-        <div className="menu-clock">{clock}</div>
+        <div className="menu-clock">
+          {modern && <span className="menu-clock-date">{date}</span>}
+          {clock}
+        </div>
       </div>
     </>
   );
@@ -505,10 +459,57 @@ function focusMenuItem(dropdown: HTMLElement | null, which: 'first' | 'last') {
   items[which === 'first' ? 0 : items.length - 1]?.focus();
 }
 
-/* "10:30 PM" — classic 12-hour clock */
-function formatClock(): string {
+/* "Sat Dec 5" — the modern menu bar's date, in the visitor's locale */
+function formatDate(): string {
+  return new Date()
+    .toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })
+    .replace(/,/g, '');
+}
+
+/* "10:30 PM" (classic 12-hour) or "22:30" */
+function formatClock(h24: boolean): string {
   return new Date().toLocaleTimeString([], {
-    hour: 'numeric',
+    hour: h24 ? '2-digit' : 'numeric',
     minute: '2-digit',
+    hour12: !h24,
   });
+}
+
+/* --- Modern glyphs ---------------------------------------------------------
+   Smooth vector stand-ins for the pixel icons, drawn for this site. */
+
+function ModernAppleGlyph() {
+  return (
+    <svg className="menu-glyph menu-glyph--apple" viewBox="0 0 14 17" aria-hidden>
+      <path
+        fill="currentColor"
+        d="M9.6.5c.1 1.3-.4 2.5-1.3 3.3-.8.8-1.9 1.2-2.8 1.1-.1-1.2.4-2.4 1.2-3.2C7.6.9 8.7.5 9.6.5z"
+      />
+      <path
+        fill="currentColor"
+        d="M7 5.2C6.2 4.6 5.2 4.3 4.2 4.3 2 4.3.5 6.2.5 9c0 3.5 2.1 7.5 3.9 7.5.9 0 1.4-.5 2.6-.5s1.6.5 2.6.5c1.6 0 3-2.3 3.7-4.1-1.5-.7-2.4-2-2.4-3.5 0-1.3.7-2.3 1.7-3-.8-1.1-2-1.6-3-1.6s-1.8.4-2.6.9z"
+      />
+    </svg>
+  );
+}
+
+function ModernSpeakerGlyph({ off }: { off: boolean }) {
+  return (
+    <svg className="menu-glyph menu-glyph--speaker" viewBox="0 0 20 16" aria-hidden>
+      <path
+        fill="currentColor"
+        d="M2.5 5.4h2.6L8.8 2.3c.6-.5 1.4-.1 1.4.7v10c0 .8-.8 1.2-1.4.7l-3.7-3.1H2.5c-.6 0-1-.4-1-1V6.4c0-.6.4-1 1-1z"
+      />
+      <g fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+        {off ? (
+          <path d="m13.4 5.6 4.2 4.8m0-4.8-4.2 4.8" />
+        ) : (
+          <>
+            <path d="M12.9 5.4c.7.7 1.1 1.6 1.1 2.6s-.4 1.9-1.1 2.6" />
+            <path d="M15.2 3.3c1.2 1.2 1.9 2.9 1.9 4.7s-.7 3.5-1.9 4.7" />
+          </>
+        )}
+      </g>
+    </svg>
+  );
 }

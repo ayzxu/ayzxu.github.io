@@ -11,18 +11,14 @@ type ReadMeWindowProps = {
   visited: Set<WindowId>;
 };
 
-/* The grand tour, roughly best-first. Clicking a row opens the app. */
+/* The work worth seeing, best first. Clicking a row opens it. */
 const TOUR: { id: WindowId; label: string }[] = [
   { id: 'projects', label: 'Browse my Projects' },
   { id: 'chess', label: 'Lose to Andy Chess Bot' },
-  { id: 'paint', label: 'Doodle something in Paint' },
-  { id: 'games', label: 'Play Games' },
-  { id: 'asteroids', label: 'Peep some Asteroids' },
-  { id: 'news', label: "Skim today's News" },
+  { id: 'asteroids', label: "Track today's Asteroids" },
+  { id: 'campus', label: 'Walk around Carnegie Mellon' },
   { id: 'writings', label: 'Read an essay in Writings' },
-  { id: 'terminal', label: 'Poke around the MacTerminal' },
   { id: 'resume', label: 'Read my Résumé' },
-  { id: 'achievements', label: 'Check your Achievements' },
 ];
 
 export default function ReadMeWindow({ onOpenWindow, visited }: ReadMeWindowProps) {

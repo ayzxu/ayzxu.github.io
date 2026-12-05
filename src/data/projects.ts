@@ -7,7 +7,6 @@ import squatformFeedback from '../assets/projectpics/squatform/feedback.png';
 import spoilerblockExtension from '../assets/projectpics/spoilerblock/extension.png';
 import spoilerblockRedacted from '../assets/projectpics/spoilerblock/redacted.png';
 import spoilerblockFurtherRedaction from '../assets/projectpics/spoilerblock/furtherredaction.webp';
-import threeglWorld from '../assets/projectpics/threegl/world.webp';
 import chessaiGameplay from '../assets/projectpics/chessai/gameplay.png';
 
 import type { WindowId } from '../components/windowConfig';
@@ -56,6 +55,26 @@ export const projects: Project[] = [
     images: [{ src: chessaiGameplay, alt: 'Chess AI Gameplay' }],
   },
   {
+    slug: 'asteroids',
+    title: 'Asteroids – Near-Earth Object Tracker',
+    date: 'Jun 2026',
+    year: 2026,
+    techStack: ['TypeScript', 'WebGL2', 'NASA NeoWs API', 'JPL Small-Body Database'],
+    impact: [
+      "Today's close approaches to Earth from NASA's NeoWs feed, closest first",
+      "Real paths from JPL orbital elements, propagated by solving Kepler's equation",
+      'Rendered in WebGL2 and dithered to one bit by a Bayer shader',
+    ],
+    description:
+      'A live map of the asteroids passing Earth today. It pulls NASA\'s Near ' +
+      'Earth Object feed, fetches each rock\'s orbital elements from JPL, and ' +
+      'draws its real path over the 48 hours either side of its closest ' +
+      'approach, with a time bar to scrub through the flyby. No server, no paid ' +
+      'API.',
+    openApp: 'asteroids',
+    openAppLabel: 'Open Asteroids',
+  },
+  {
     slug: 'squat-form',
     title: 'Squat Form Analyzer',
     date: 'Nov 2025',
@@ -93,17 +112,24 @@ export const projects: Project[] = [
     ],
   },
   {
-    slug: 'threegl-planet',
-    title: 'ThreeGL Planet \u2013 WebGL Game World',
-    date: 'Sep 2025',
-    year: 2025,
-    techStack: ['React', 'Three.js', 'WebGL', 'GLTF', 'Draco/KTX2'],
-    impact: ['Asset pipeline with GLTF + Draco/KTX2 compression for fast loads'],
+    slug: 'campus',
+    title: 'Carnegie Mellon, Open World',
+    date: 'Dec 2026',
+    year: 2026,
+    techStack: ['Three.js', 'React Three Fiber', 'OpenStreetMap', 'WebGL'],
+    impact: [
+      '1,135 buildings, 2,000 roads and paths and 1,900 trees from OpenStreetMap, on the real hills',
+      'Walk it in first person or take the flyover, and paint the Fence',
+      "Follows the desktop's look: full colour, or dithered to one bit",
+    ],
     description:
-      'Browser-based 3D game world built with React, Three.js, and WebGL. ' +
-      'Features an asset pipeline with GLTF + Draco/KTX2 compression.',
-    link: 'https://github.com/ayzxu/threegl-planet',
-    images: [{ src: threeglWorld, alt: '3D Game World Screenshot' }],
+      "Carnegie Mellon's campus as a world you can walk around, built in Three.js. " +
+      "A build script turns OpenStreetMap's buildings, roads and trees and AWS " +
+      'elevation tiles into one compact file. The app stands every building on the ' +
+      "ground under it, gives CMU's buildings their real heights by hand, and draws " +
+      'their windows at the right floor spacing.',
+    openApp: 'campus',
+    openAppLabel: 'Walk around campus',
   },
 ];
 

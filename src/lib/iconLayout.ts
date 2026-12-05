@@ -19,18 +19,10 @@ const RIGHT_ICON_IDS = [
   'resume',
 ] as const;
 
-/** Applications — left-justified. First 5 fill the leftmost column.
-    Calculator, Paint, AndyWrite and News live inside the 'apps' folder
-    rather than on the desktop, to keep the icon spread uncluttered. */
-const LEFT_ICON_IDS = [
-  'chess',
-  'music',
-  'apps',
-  'terminal',
-  'asteroids',
-  'games',
-  'achievements',
-] as const;
+/** Applications — left-justified, one column: the chess bot and the Apps
+    folder, which holds every other app (AndyMusic, AndyWrite, Asteroids,
+    MacTerminal, Paint, Settings) so the desktop stays uncluttered. */
+const LEFT_ICON_IDS = ['chess', 'apps'] as const;
 
 /* Combined order also drives the compact (iOS home-screen) grid. */
 export const DESKTOP_ICON_IDS = [
@@ -47,7 +39,6 @@ const ICON_DROP_TARGETS: DesktopIconId[] = [
   'writings',
   'fun',
   'about',
-  'games',
   'apps',
 ];
 

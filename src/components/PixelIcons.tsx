@@ -164,44 +164,6 @@ export function PaintIcon({ className }: IconProps) {
   );
 }
 
-/* Pocket calculator — the Calculator desk accessory icon */
-export function CalcIcon({ className }: IconProps) {
-  return (
-    <svg viewBox="0 0 32 32" className={className} shapeRendering="crispEdges">
-      {/* body */}
-      <rect
-        x="7"
-        y="2"
-        width="18"
-        height="28"
-        fill="#ffffff"
-        stroke="#000000"
-        strokeWidth="2"
-      />
-      {/* display */}
-      <rect
-        x="10"
-        y="5"
-        width="12"
-        height="5"
-        fill="#000000"
-      />
-      {/* keys — 3×4 grid */}
-      <g fill="#000000">
-        <rect x="10" y="13" width="3" height="3" />
-        <rect x="15" y="13" width="3" height="3" />
-        <rect x="20" y="13" width="2" height="3" />
-        <rect x="10" y="18" width="3" height="3" />
-        <rect x="15" y="18" width="3" height="3" />
-        <rect x="20" y="18" width="2" height="3" />
-        <rect x="10" y="23" width="3" height="3" />
-        <rect x="15" y="23" width="3" height="3" />
-        <rect x="20" y="23" width="2" height="3" />
-      </g>
-    </svg>
-  );
-}
-
 /* Lined page with a fountain-pen nib — the AndyWrite icon */
 export function AndyWriteIcon({ className }: IconProps) {
   return (
@@ -250,152 +212,6 @@ export function MusicIcon({ className }: IconProps) {
   );
 }
 
-/* 4×4 tile frame with one missing corner — the Puzzle icon */
-export function PuzzleIcon({ className }: IconProps) {
-  return (
-    <svg viewBox="0 0 32 32" className={className} shapeRendering="crispEdges">
-      {/* frame */}
-      <rect
-        x="3"
-        y="3"
-        width="26"
-        height="26"
-        fill="#ffffff"
-        stroke="#000000"
-        strokeWidth="2"
-      />
-      {/* grid lines */}
-      <g stroke="#000000" strokeWidth="1.5">
-        <line x1="10" y1="4" x2="10" y2="28" />
-        <line x1="16" y1="4" x2="16" y2="28" />
-        <line x1="22" y1="4" x2="22" y2="22" />
-        <line x1="4" y1="10" x2="28" y2="10" />
-        <line x1="4" y1="16" x2="28" y2="16" />
-        <line x1="4" y1="22" x2="28" y2="22" />
-      </g>
-      {/* the gap: bottom-right cell filled black */}
-      <rect x="23" y="23" width="5" height="5" fill="#000000" />
-    </svg>
-  );
-}
-
-/* Loving cup on a plinth — the Achievements icon */
-export function TrophyIcon({ className }: IconProps) {
-  return (
-    <svg viewBox="0 0 32 32" className={className} shapeRendering="crispEdges">
-      {/* cup bowl */}
-      <path
-        d="M9 4 H23 V12 Q23 18 16 18 Q9 18 9 12 Z"
-        fill="#ffffff"
-        stroke="#000000"
-        strokeWidth="2"
-      />
-      {/* handles */}
-      <path
-        d="M9 6 H4 Q4 13 9 13"
-        fill="none"
-        stroke="#000000"
-        strokeWidth="2"
-      />
-      <path
-        d="M23 6 H28 Q28 13 23 13"
-        fill="none"
-        stroke="#000000"
-        strokeWidth="2"
-      />
-      {/* star on the bowl */}
-      <rect x="15" y="8" width="2" height="2" fill="#000000" />
-      <rect x="13" y="10" width="6" height="2" fill="#000000" />
-      {/* stem + base */}
-      <rect x="14" y="18" width="4" height="5" fill="#000000" />
-      <rect x="9" y="23" width="14" height="3" fill="#ffffff" stroke="#000000" strokeWidth="2" />
-      <rect x="7" y="27" width="18" height="3" fill="#000000" />
-    </svg>
-  );
-}
-
-/* Round bomb with a fuse — the Minesweeper icon */
-export function MineIcon({ className }: IconProps) {
-  return (
-    <svg viewBox="0 0 32 32" className={className} shapeRendering="crispEdges">
-      {/* spikes */}
-      <g stroke="#000000" strokeWidth="2">
-        <line x1="16" y1="6" x2="16" y2="28" />
-        <line x1="5" y1="17" x2="27" y2="17" />
-        <line x1="8" y1="9" x2="24" y2="25" />
-        <line x1="24" y1="9" x2="8" y2="25" />
-      </g>
-      {/* body */}
-      <circle cx="16" cy="17" r="8" fill="#000000" />
-      {/* glint */}
-      <rect x="13" y="14" width="3" height="3" fill="#ffffff" />
-      {/* fuse */}
-      <path d="M20 9 Q24 5 28 7" fill="none" stroke="#000000" strokeWidth="2" />
-    </svg>
-  );
-}
-
-/* Coiled snake — the Snake icon */
-export function SnakeIcon({ className }: IconProps) {
-  return (
-    <svg viewBox="0 0 32 32" className={className} shapeRendering="crispEdges">
-      {/* blocky snake path, drawn as the classic grid segments */}
-      <g fill="#000000">
-        <rect x="4" y="22" width="16" height="4" />
-        <rect x="16" y="14" width="4" height="12" />
-        <rect x="8" y="14" width="12" height="4" />
-        <rect x="8" y="6" width="4" height="12" />
-        <rect x="8" y="6" width="14" height="4" />
-      </g>
-      {/* head + eye */}
-      <rect x="22" y="4" width="6" height="8" fill="#000000" />
-      <rect x="25" y="6" width="2" height="2" fill="#ffffff" />
-      {/* apple */}
-      <rect x="26" y="24" width="4" height="4" fill="#000000" />
-      <rect x="27" y="22" width="2" height="2" fill="#000000" />
-    </svg>
-  );
-}
-
-/* Newspaper — the News reader icon */
-export function NewsIcon({ className }: IconProps) {
-  return (
-    <svg viewBox="0 0 32 32" className={className} shapeRendering="crispEdges">
-      {/* folded paper */}
-      <path
-        d="M4 5 H24 V27 H4 Z"
-        fill="#ffffff"
-        stroke="#000000"
-        strokeWidth="2"
-      />
-      {/* rolled right edge */}
-      <path
-        d="M24 9 H28 V25 Q28 27 26 27 H24"
-        fill="#ffffff"
-        stroke="#000000"
-        strokeWidth="2"
-      />
-      {/* masthead */}
-      <rect x="7" y="8" width="14" height="3" fill="#000000" />
-      {/* photo block + column lines */}
-      <rect
-        x="7"
-        y="14"
-        width="6"
-        height="6"
-        fill="#ffffff"
-        stroke="#000000"
-        strokeWidth="2"
-      />
-      <g stroke="#000000" strokeWidth="2">
-        <line x1="16" y1="15" x2="21" y2="15" />
-        <line x1="16" y1="19" x2="21" y2="19" />
-        <line x1="7" y1="23" x2="21" y2="23" />
-      </g>
-    </svg>
-  );
-}
-
 /* Asteroids — a planet ringed by an orbit with a tumbling rock on it */
 export function AsteroidsIcon({ className }: IconProps) {
   return (
@@ -425,6 +241,60 @@ export function AsteroidsIcon({ className }: IconProps) {
       <rect x="17" y="17" width="2" height="2" fill="#000000" />
       {/* the asteroid riding the orbit */}
       <rect x="25" y="9" width="4" height="4" fill="#000000" />
+    </svg>
+  );
+}
+
+/* Campus — a hall with a domed rotunda and a flag, in Hamerschlag's spirit */
+export function CampusIcon({ className }: IconProps) {
+  return (
+    <svg viewBox="0 0 32 32" className={className} shapeRendering="crispEdges">
+      <rect x="2" y="27" width="28" height="2" fill="#000000" />
+      <rect x="4" y="16" width="24" height="11" fill="#ffffff" stroke="#000000" strokeWidth="2" />
+      <rect x="12" y="10" width="8" height="6" fill="#ffffff" stroke="#000000" strokeWidth="2" />
+      <path d="M12 10 H20 V8 H18 V6 H14 V8 H12 Z" fill="#000000" />
+      <rect x="15" y="1" width="2" height="5" fill="#000000" />
+      <rect x="17" y="1" width="5" height="3" fill="#000000" />
+      <g fill="#000000">
+        <rect x="7" y="19" width="2" height="6" />
+        <rect x="11" y="19" width="2" height="6" />
+        <rect x="15" y="19" width="2" height="6" />
+        <rect x="19" y="19" width="2" height="6" />
+        <rect x="23" y="19" width="2" height="6" />
+      </g>
+    </svg>
+  );
+}
+
+/* Control Panel — the System 1 desk accessory: a panel of slider controls */
+export function SettingsIcon({ className }: IconProps) {
+  return (
+    <svg viewBox="0 0 32 32" className={className} shapeRendering="crispEdges">
+      <rect
+        x="3"
+        y="4"
+        width="26"
+        height="24"
+        fill="#ffffff"
+        stroke="#000000"
+        strokeWidth="2"
+      />
+      {/* title strip */}
+      <rect x="3" y="4" width="26" height="5" fill="#000000" />
+      {/* three slider tracks with their knobs at different settings */}
+      <g fill="#000000">
+        <rect x="7" y="13" width="18" height="2" />
+        <rect x="7" y="18" width="18" height="2" />
+        <rect x="7" y="23" width="18" height="2" />
+        <rect x="18" y="11" width="4" height="6" />
+        <rect x="9" y="16" width="4" height="6" />
+        <rect x="14" y="21" width="4" height="6" />
+      </g>
+      <g fill="#ffffff">
+        <rect x="19" y="12" width="2" height="4" />
+        <rect x="10" y="17" width="2" height="4" />
+        <rect x="15" y="22" width="2" height="4" />
+      </g>
     </svg>
   );
 }

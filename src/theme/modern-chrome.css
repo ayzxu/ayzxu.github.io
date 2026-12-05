@@ -1,0 +1,901 @@
+/* Modern theme — chrome. See modern-tokens.css for the tokens and the split.
+   Every rule is scoped under :root[data-theme="modern"].
+
+   The menu bar, popovers, notifications and the tour's bubbles are glass
+   over the desktop photo; windows are opaque white sheets with a glass title
+   bar. Everything else stays quiet: one blue, one radius scale, one shadow
+   scale. */
+
+:root[data-theme="modern"] {
+  /* Filled accent controls (menu highlight, default button, cursor tag).
+     A shade deeper than --m-accent so 13px white text clears 4.5:1 (5.4:1). */
+  --m-chrome-accent-fill: var(--m-accent-text);
+  --m-chrome-accent-fill-pressed: #0052ad;
+  /* The dark glyphs drawn on the window controls */
+  --m-chrome-close-glyph: #7d0e08;
+  --m-chrome-zoom-glyph: #0a5c16;
+  /* A light hairline that catches the edge of glass */
+  --m-chrome-glass-rim: inset 0 0 0 0.5px var(--m-glass-edge);
+}
+
+/* --- Menu bar -------------------------------------------------------------
+   Height stays 28px + a 1px rule: window geometry assumes MENU_TOP = 29.
+   The glass is drawn on a layer behind the bar rather than on the bar
+   itself: an element with backdrop-filter would stop the dropdowns inside
+   it from blurring the desktop beneath them. */
+
+:root[data-theme="modern"] .menu-bar {
+  background: transparent;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+  padding: 0 6px;
+  font-family: var(--m-font);
+  font-size: var(--m-text-body);
+  font-weight: 500;
+  color: var(--m-label);
+  letter-spacing: -0.01em;
+}
+
+:root[data-theme="modern"] .menu-bar::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--m-glass);
+  -webkit-backdrop-filter: var(--m-glass-blur);
+  backdrop-filter: var(--m-glass-blur);
+  pointer-events: none;
+}
+
+/* Titles: a rounded highlight inside the bar, never an inverted block */
+:root[data-theme="modern"] .menu-title:hover,
+:root[data-theme="modern"] .menu-title.open {
+  background: none;
+  color: inherit;
+}
+
+:root[data-theme="modern"] .menu-title-label {
+  align-self: center;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: var(--m-radius-small);
+  transition: background-color var(--m-dur-fast) var(--m-ease);
+}
+
+:root[data-theme="modern"] .menu-title:hover .menu-title-label {
+  background: var(--m-fill);
+}
+
+:root[data-theme="modern"] .menu-title.open .menu-title-label {
+  background: var(--m-fill-strong);
+}
+
+:root[data-theme="modern"] .menu-glyph {
+  display: block;
+  flex: none;
+}
+
+:root[data-theme="modern"] .menu-glyph--apple {
+  width: 14px;
+  height: 17px;
+  /* optical centring: the leaf makes the glyph look low */
+  margin-top: -2px;
+}
+
+:root[data-theme="modern"] .menu-glyph--note {
+  width: 11px;
+  height: 13px;
+}
+
+:root[data-theme="modern"] .menu-glyph--speaker {
+  width: 19px;
+  height: 15px;
+}
+
+/* Keyboard focus: the ring hugs the rounded label, inside the bar */
+:root[data-theme="modern"] .menu-title-label:focus-visible {
+  outline: none;
+  box-shadow: var(--m-focus-ring);
+}
+
+/* Dropdown menus: glass popovers just under the bar */
+:root[data-theme="modern"] .menu-dropdown {
+  top: 30px;
+  min-width: 228px;
+  padding: 5px;
+  background: var(--m-glass-strong);
+  -webkit-backdrop-filter: var(--m-glass-blur);
+  backdrop-filter: var(--m-glass-blur);
+  border: 0;
+  border-radius: var(--m-radius-panel);
+  box-shadow: var(--m-chrome-glass-rim), var(--m-shadow-popover);
+  color: var(--m-label);
+  font-weight: 400;
+  letter-spacing: normal;
+}
+
+:root[data-theme="modern"] .menu-item {
+  display: flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 12px 0 10px;
+  border-radius: var(--m-radius-small);
+  background: none;
+  color: var(--m-label);
+  font-family: var(--m-font);
+  font-size: var(--m-text-body);
+  line-height: 1;
+  cursor: default;
+}
+
+/* Pointer and keyboard land on the same highlight */
+:root[data-theme="modern"] .menu-item:not(.disabled):hover,
+:root[data-theme="modern"] .menu-item:not(.disabled):focus {
+  background: var(--m-chrome-accent-fill);
+  color: var(--m-on-accent);
+  box-shadow: none;
+}
+
+:root[data-theme="modern"] .menu-item.disabled {
+  color: var(--m-label-3);
+}
+
+:root[data-theme="modern"] .menu-separator {
+  height: 1px;
+  margin: 5px 10px;
+  background: var(--m-separator);
+  opacity: 1;
+}
+
+/* Mute and clock: compact status items on the right */
+:root[data-theme="modern"] .menu-sfx {
+  align-self: stretch;
+  border-block: 3px solid transparent;
+  background-clip: padding-box;
+  border-radius: calc(var(--m-radius-small) + 3px);
+  color: var(--m-label);
+  opacity: 1;
+  transition: background-color var(--m-dur-fast) var(--m-ease);
+}
+
+:root[data-theme="modern"] .menu-sfx {
+  padding: 0 6px;
+}
+
+:root[data-theme="modern"] .menu-sfx:hover,
+:root[data-theme="modern"] .menu-sfx-wrap:hover .menu-sfx {
+  background: var(--m-fill);
+  color: var(--m-label);
+}
+
+:root[data-theme="modern"] .menu-clock {
+  gap: 7px;
+  padding: 0 8px 0 7px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Volume: a small popover under the speaker */
+:root[data-theme="modern"] .menu-volume-panel {
+  top: calc(100% + 5px);
+  right: -4px;
+  gap: 8px;
+  padding: 12px 14px 10px;
+  background: var(--m-glass-strong);
+  -webkit-backdrop-filter: var(--m-glass-blur);
+  backdrop-filter: var(--m-glass-blur);
+  border: 0;
+  border-radius: var(--m-radius-panel);
+  box-shadow: var(--m-chrome-glass-rim), var(--m-shadow-popover);
+}
+
+/* Bridges the gap to the bar, so moving onto the panel keeps it open */
+:root[data-theme="modern"] .menu-volume-panel::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  height: 6px;
+}
+
+:root[data-theme="modern"] .menu-volume-label {
+  font-family: var(--m-font);
+  font-size: var(--m-text-footnote);
+  font-weight: 400;
+  color: var(--m-label-2);
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- Sliders --------------------------------------------------------------
+   A rounded track that fills with blue up to a white knob. The menu bar
+   slider sets --m-chrome-fill to its value. */
+
+:root[data-theme="modern"] .menu-volume-slider {
+  width: 140px;
+  height: 24px;
+  --m-chrome-fill: 50%;
+}
+
+:root[data-theme="modern"] .menu-volume-slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: var(--m-radius-pill);
+  background: linear-gradient(
+    90deg,
+    var(--m-accent) var(--m-chrome-fill),
+    var(--m-fill-strong) var(--m-chrome-fill)
+  );
+}
+
+:root[data-theme="modern"] .menu-volume-slider::-webkit-slider-thumb {
+  width: 18px;
+  height: 18px;
+  margin-top: -7px;
+  border: 0;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.2), 0 1px 3px rgba(0, 0, 0, 0.22);
+}
+
+:root[data-theme="modern"] .menu-volume-slider::-moz-range-track {
+  height: 4px;
+  border-radius: var(--m-radius-pill);
+  background: var(--m-fill-strong);
+}
+
+:root[data-theme="modern"] .menu-volume-slider::-moz-range-progress {
+  height: 4px;
+  border-radius: var(--m-radius-pill);
+  background: var(--m-accent);
+}
+
+:root[data-theme="modern"] .menu-volume-slider::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.2), 0 1px 3px rgba(0, 0, 0, 0.22);
+}
+
+/* The focus ring goes on the knob */
+:root[data-theme="modern"] .menu-volume-slider:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+:root[data-theme="modern"] .menu-volume-slider:focus-visible::-webkit-slider-thumb {
+  box-shadow: var(--m-focus-ring), 0 1px 3px rgba(0, 0, 0, 0.22);
+}
+
+:root[data-theme="modern"] .menu-volume-slider:focus-visible::-moz-range-thumb {
+  box-shadow: var(--m-focus-ring), 0 1px 3px rgba(0, 0, 0, 0.22);
+}
+
+/* Native ranges and checkboxes elsewhere pick up the accent */
+:where(:root[data-theme="modern"]) :where(input[type="range"], input[type="checkbox"], input[type="radio"], progress) {
+  accent-color: var(--m-accent);
+}
+
+/* --- Windows --------------------------------------------------------------
+   The frame itself is transparent: the title bar is glass (it tints with
+   whatever is behind the window) and the body is an opaque white sheet. */
+
+:root[data-theme="modern"] .mac-window {
+  background: transparent;
+  border: 0;
+  border-radius: var(--m-radius-window);
+  box-shadow: var(--m-shadow-window-inactive);
+  transition: box-shadow var(--m-dur) var(--m-ease);
+}
+
+:root[data-theme="modern"] .mac-window:has(> .title-bar.active) {
+  box-shadow: var(--m-shadow-window);
+}
+
+/* The green button's zoom glides between the two frames */
+:root[data-theme="modern"] .mac-window--zooming {
+  transition:
+    left var(--m-dur) var(--m-ease),
+    top var(--m-dur) var(--m-ease),
+    width var(--m-dur) var(--m-ease),
+    height var(--m-dur) var(--m-ease),
+    box-shadow var(--m-dur) var(--m-ease);
+}
+
+:root[data-theme="modern"] .title-bar {
+  position: relative;
+  height: 29px;
+  flex: none;
+  padding: 0;
+  border-bottom: 1px solid var(--m-separator);
+  border-radius: var(--m-radius-window) var(--m-radius-window) 0 0;
+  background: var(--m-window-alt);
+}
+
+/* The frontmost window's title bar is glass */
+:root[data-theme="modern"] .title-bar.active {
+  background: var(--m-glass-strong);
+  -webkit-backdrop-filter: var(--m-glass-blur);
+  backdrop-filter: var(--m-glass-blur);
+  box-shadow: var(--m-chrome-glass-rim);
+}
+
+/* Title: centred on the whole bar, clear of the controls on either side */
+:root[data-theme="modern"] .title-bar-text {
+  position: absolute;
+  inset: 0 78px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  font-family: var(--m-font);
+  font-size: var(--m-text-body);
+  font-weight: 600;
+  color: var(--m-label-2);
+  pointer-events: none;
+}
+
+:root[data-theme="modern"] .title-bar.active .title-bar-text {
+  color: var(--m-label);
+}
+
+:root[data-theme="modern"] .title-bar-text span {
+  background: none;
+  padding: 0;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Window controls. Dots are 12px, 20px apart, the first centred 20px in and
+   14px down (where the tour reaches for a close box). The red and green
+   buttons are 24px targets; the yellow one between them is decoration. */
+:root[data-theme="modern"] .window-controls {
+  position: absolute;
+  left: 8px;
+  top: 2px;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  height: 24px;
+}
+
+:root[data-theme="modern"] .close-box:not(.home-box),
+:root[data-theme="modern"] .window-control--zoom {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: default;
+  -webkit-appearance: none;
+  appearance: none;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* A close box outside the control group (the tour's demo window) */
+:root[data-theme="modern"] .title-bar > .close-box:not(.home-box) {
+  position: absolute;
+  left: 8px;
+  top: 2px;
+  z-index: 4;
+}
+
+:root[data-theme="modern"] .close-box-glyph,
+:root[data-theme="modern"] .window-control-dot,
+:root[data-theme="modern"] .window-control--minimize,
+:root[data-theme="modern"] .window-control--zoom-off {
+  position: relative;
+  display: block;
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border: 0;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.16);
+}
+
+:root[data-theme="modern"] .close-box-glyph {
+  background: var(--m-close);
+  color: var(--m-chrome-close-glyph);
+}
+
+:root[data-theme="modern"] .window-control--minimize {
+  margin: 0 2px;
+  background: var(--m-minimize);
+}
+
+:root[data-theme="modern"] .window-control-dot {
+  background: var(--m-zoom);
+  color: var(--m-chrome-zoom-glyph);
+}
+
+/* Without a zoom action, the green light is drawn where the button sits */
+:root[data-theme="modern"] .window-control--zoom-off {
+  margin: 0 6px;
+  background: var(--m-zoom);
+}
+
+/* The classic X is drawn with pseudo-elements; the modern one is an SVG */
+:root[data-theme="modern"] .close-box-glyph::before,
+:root[data-theme="modern"] .close-box-glyph::after {
+  content: none;
+}
+
+:root[data-theme="modern"] .window-control-glyph {
+  position: absolute;
+  inset: 0;
+  width: 12px;
+  height: 12px;
+  opacity: 0;
+  transition: opacity var(--m-dur-fast) var(--m-ease);
+}
+
+:root[data-theme="modern"] .window-controls:hover .window-control-glyph,
+:root[data-theme="modern"] .window-controls:has(:focus-visible) .window-control-glyph {
+  opacity: 1;
+}
+
+/* Pressed: the light darkens a shade */
+:root[data-theme="modern"] .close-box:active .close-box-glyph,
+:root[data-theme="modern"] .window-control--zoom:active .window-control-dot,
+:root[data-theme="modern"] .shadow-close-armed .close-box-glyph {
+  background-image: linear-gradient(rgba(0, 0, 0, 0.22), rgba(0, 0, 0, 0.22));
+}
+
+/* Keyboard focus rings the light, not its larger target */
+:root[data-theme="modern"] .close-box:focus-visible,
+:root[data-theme="modern"] .window-control--zoom:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+:root[data-theme="modern"] .close-box:focus-visible .close-box-glyph,
+:root[data-theme="modern"] .window-control--zoom:focus-visible .window-control-dot {
+  box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.16), var(--m-focus-ring);
+}
+
+/* Windows in the background go gray, until the pointer reaches the lights */
+:root[data-theme="modern"] .title-bar:not(.active) .window-controls:not(:hover, :has(:focus-visible)) :is(.close-box-glyph, .window-control-dot, .window-control--minimize, .window-control--zoom-off) {
+  background: var(--m-control-inactive);
+}
+
+/* The tour's demo window has no control group: its close dot draws the
+   other two as offset copies of itself */
+:root[data-theme="modern"] .shadow-window .close-box-glyph {
+  box-shadow:
+    inset 0 0 0 0.5px rgba(0, 0, 0, 0.16),
+    20px 0 0 0 var(--m-minimize),
+    40px 0 0 0 var(--m-zoom);
+}
+
+/* Fingers get bigger targets on tablets (phones use the fullscreen layout).
+   The lights stay put; the targets spill above the bar and meet between
+   the red and green, where the yellow is inert. */
+@media (pointer: coarse) {
+  :root[data-theme="modern"] .close-box:not(.home-box),
+  :root[data-theme="modern"] .window-control--zoom {
+    width: 40px;
+    height: 44px;
+    margin: -10px -8px;
+  }
+
+  :root[data-theme="modern"] .title-bar > .close-box:not(.home-box) {
+    left: 0;
+    top: -8px;
+    margin: 0;
+  }
+}
+
+/* Body: the white sheet. Full-bleed apps cancel the padding through these
+   variables, so they are what change here. */
+:root[data-theme="modern"] .window-body {
+  background: var(--m-window);
+  color: var(--m-label);
+  border-radius: 0 0 var(--m-radius-window) var(--m-radius-window);
+  font-family: var(--m-font);
+  font-size: var(--m-text-body);
+  line-height: 1.45;
+  --win-pad-y: 16px;
+  --win-pad-x: 20px;
+}
+
+@media (max-width: 519px) {
+  :root[data-theme="modern"] .window-body {
+    --win-pad-y: 14px;
+    --win-pad-x: 16px;
+  }
+}
+
+/* Resizing: the size box is invisible, every edge and corner still grabs */
+:root[data-theme="modern"] .resize-handle {
+  background: none;
+  border: 0;
+}
+
+/* Scrollbars: thin and rounded, on a clear track */
+:root[data-theme="modern"] .mac-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(0, 0, 0, 0.3) transparent;
+}
+
+:root[data-theme="modern"] .mac-scroll::-webkit-scrollbar {
+  width: 11px;
+  height: 11px;
+}
+
+:root[data-theme="modern"] .mac-scroll::-webkit-scrollbar-track,
+:root[data-theme="modern"] .mac-scroll::-webkit-scrollbar-corner {
+  background: transparent;
+  border: 0;
+}
+
+:root[data-theme="modern"] .mac-scroll::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.3);
+  background-clip: padding-box;
+  border: 3px solid transparent;
+  border-radius: var(--m-radius-pill);
+}
+
+:root[data-theme="modern"] .mac-scroll::-webkit-scrollbar-thumb:active {
+  background-color: rgba(0, 0, 0, 0.45);
+}
+
+/* --- Phone: fullscreen apps -----------------------------------------------
+   A navigation bar: the title centred at 17px and a "Home" back button on
+   the left, a full 44px tall. */
+
+:root[data-theme="modern"] .mac-window--full {
+  border-radius: 0;
+  box-shadow: none;
+  background: var(--m-window);
+}
+
+:root[data-theme="modern"] .mac-window--full .title-bar {
+  display: flex;
+  align-items: center;
+  height: 45px;
+  border-radius: 0;
+  background: var(--m-glass-strong);
+  -webkit-backdrop-filter: var(--m-glass-blur);
+  backdrop-filter: var(--m-glass-blur);
+  box-shadow: none;
+}
+
+:root[data-theme="modern"] .mac-window--full .title-bar-text {
+  inset: 0 96px;
+  font-size: var(--m-text-title2);
+  color: var(--m-label);
+}
+
+:root[data-theme="modern"] .mac-window--full .window-body {
+  border-radius: 0;
+}
+
+:root[data-theme="modern"] .home-box {
+  position: relative;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: auto;
+  height: 44px;
+  margin: 0;
+  padding: 0 12px 0 10px;
+  border-radius: var(--m-radius-control);
+  color: var(--m-accent-text);
+  cursor: pointer;
+}
+
+:root[data-theme="modern"] .home-box-chevron {
+  display: block;
+  width: 11px;
+  height: 19px;
+  flex: none;
+}
+
+:root[data-theme="modern"] .home-box-label {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font-family: var(--m-font);
+  font-size: var(--m-text-title2);
+  font-weight: 400;
+  line-height: 1;
+}
+
+:root[data-theme="modern"] .home-box:active .home-box-label,
+:root[data-theme="modern"] .home-box:active .home-box-chevron {
+  background: none;
+  color: inherit;
+  opacity: 0.45;
+}
+
+:root[data-theme="modern"] .home-box:focus-visible {
+  outline: none;
+  box-shadow: inset var(--m-focus-ring);
+}
+
+:root[data-theme="modern"] .home-box-balance {
+  width: 84px;
+  margin-left: auto;
+}
+
+/* --- Buttons --------------------------------------------------------------
+   Push buttons: white, a hairline and a soft lift; the default one is
+   filled blue. */
+
+:root[data-theme="modern"] .mac-button {
+  min-height: 28px;
+  padding: 4px 14px;
+  font-family: var(--m-font);
+  font-size: var(--m-text-body);
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--m-label);
+  background: var(--m-control);
+  border: 0;
+  border-radius: var(--m-radius-control);
+  box-shadow: var(--m-shadow-control);
+  cursor: default;
+  transition: background-color var(--m-dur-fast) var(--m-ease);
+}
+
+:root[data-theme="modern"] .mac-button:hover:not(:disabled) {
+  background: #f7f7f9;
+  box-shadow: var(--m-shadow-control);
+}
+
+:root[data-theme="modern"] .mac-button:active:not(:disabled) {
+  background: #e9e9ed;
+  color: var(--m-label);
+}
+
+:root[data-theme="modern"] .mac-button.default {
+  background: var(--m-chrome-accent-fill);
+  color: var(--m-on-accent);
+  box-shadow: 0 0 0 0.5px rgba(0, 60, 140, 0.4), 0 1px 2px rgba(0, 60, 140, 0.3);
+}
+
+:root[data-theme="modern"] .mac-button.default:hover:not(:disabled) {
+  background: #0a6ddd;
+  box-shadow: 0 0 0 0.5px rgba(0, 60, 140, 0.4), 0 1px 2px rgba(0, 60, 140, 0.3);
+}
+
+:root[data-theme="modern"] .mac-button.default:active:not(:disabled) {
+  background: var(--m-chrome-accent-fill-pressed);
+  color: var(--m-on-accent);
+}
+
+:root[data-theme="modern"] .mac-button:disabled {
+  opacity: 0.45;
+}
+
+:root[data-theme="modern"] .mac-button:focus-visible {
+  outline: none;
+  box-shadow: var(--m-focus-ring), var(--m-shadow-control);
+}
+
+@media (pointer: coarse) {
+  :root[data-theme="modern"] .mac-button {
+    min-height: 44px;
+  }
+}
+
+/* --- Fields ---------------------------------------------------------------
+   Text fields and pop-up menus that a window hasn't styled itself. Zero
+   specificity, so any component's own rules win. */
+
+:where(:root[data-theme="modern"]) :where(input:is(:not([type]), [type="text"], [type="search"], [type="email"], [type="url"], [type="number"], [type="password"]), textarea, select):where(:not(.terminal-input)) {
+  font-family: var(--m-font);
+  font-size: var(--m-text-body);
+  color: var(--m-label);
+  background-color: var(--m-control);
+  border: 0;
+  border-radius: var(--m-radius-small);
+  box-shadow: inset 0 0 0 1px var(--m-control-border), inset 0 1px 1px rgba(0, 0, 0, 0.04);
+  padding: 4px 8px;
+  min-height: 24px;
+  caret-color: var(--m-accent);
+}
+
+:where(:root[data-theme="modern"]) :where(select) {
+  box-shadow: var(--m-shadow-control);
+}
+
+:where(:root[data-theme="modern"]) :where(input, textarea, select)::placeholder {
+  color: var(--m-label-3);
+}
+
+/* --- Focus ----------------------------------------------------------------
+   The classic dotted 1-bit outline becomes a soft blue ring. Same zero
+   specificity as the classic rule, so components can still opt out. */
+
+:where(:root[data-theme="modern"]) :where(button, a[href], input, select, textarea, summary, [role="button"], [tabindex]):focus-visible {
+  outline: none;
+  box-shadow: var(--m-focus-ring);
+}
+
+:root[data-theme="modern"] ::selection {
+  background: var(--m-selection);
+  color: inherit;
+}
+
+/* --- Lightbox: a Quick Look panel -----------------------------------------
+   The desktop dims and softens behind it; the photo fills the panel under a
+   glass title bar. */
+
+:root[data-theme="modern"] .lightbox-backdrop {
+  background: rgba(0, 0, 0, 0.32);
+  -webkit-backdrop-filter: blur(8px) saturate(120%);
+  backdrop-filter: blur(8px) saturate(120%);
+  animation: m-chrome-fade-in var(--m-dur) var(--m-ease);
+}
+
+:root[data-theme="modern"] .lightbox-window {
+  box-shadow: var(--m-shadow-window);
+  animation: m-chrome-pop-in var(--m-dur) var(--m-ease);
+}
+
+:root[data-theme="modern"] .lightbox-window .window-body {
+  background: #000000;
+}
+
+:root[data-theme="modern"] .lightbox-image {
+  border: 0;
+}
+
+/* --- Dialogs ----------------------------------------------------------------
+   The System Notice is a small window; its message sits centred and bold,
+   like an alert's. */
+
+:root[data-theme="modern"] .mac-window[aria-label="System Notice"] .window-body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  font-weight: 600;
+}
+
+/* --- AndyAI tour ------------------------------------------------------------ */
+
+/* Demo window: same chrome as a real one, body at the system size */
+:root[data-theme="modern"] .shadow-window .window-body {
+  font-size: var(--m-text-body);
+  --win-pad-y: 14px;
+  --win-pad-x: 18px;
+}
+
+/* Name tag: a small blue label riding the cursor */
+:root[data-theme="modern"] .shadow-cursor-tag {
+  left: 16px;
+  top: 20px;
+  padding: 3px 7px;
+  font-family: var(--m-font);
+  font-size: var(--m-text-caption);
+  font-weight: 600;
+  line-height: 1.2;
+  background: var(--m-chrome-accent-fill);
+  color: var(--m-on-accent);
+  border: 0;
+  border-radius: 2px var(--m-radius-small) var(--m-radius-small) var(--m-radius-small);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+}
+
+/* Captions: glass bubbles */
+:root[data-theme="modern"] .shadow-caption {
+  padding: 8px 13px;
+  font-family: var(--m-font);
+  font-size: var(--m-text-title3);
+  font-weight: 500;
+  line-height: 1.3;
+  background: var(--m-glass-strong);
+  -webkit-backdrop-filter: var(--m-glass-blur);
+  backdrop-filter: var(--m-glass-blur);
+  color: var(--m-label);
+  border: 0;
+  border-radius: var(--m-radius-panel);
+  box-shadow: var(--m-chrome-glass-rim), var(--m-shadow-popover);
+  animation-duration: var(--m-dur-fast);
+}
+
+:root[data-theme="modern"] .shadow-caption--wrap {
+  font-size: var(--m-text-title3);
+  line-height: 1.35;
+}
+
+/* Skip: a glass pill at the bottom of the screen */
+:root[data-theme="modern"] .shadow-skip,
+:root[data-theme="modern"] .shadow-skip:hover:not(:disabled) {
+  min-height: 32px;
+  padding: 6px 16px;
+  border-radius: var(--m-radius-pill);
+  background: var(--m-glass-strong);
+  -webkit-backdrop-filter: var(--m-glass-blur);
+  backdrop-filter: var(--m-glass-blur);
+  box-shadow: var(--m-chrome-glass-rim), var(--m-shadow-popover);
+}
+
+:root[data-theme="modern"] .shadow-skip:active:not(:disabled) {
+  background: rgba(235, 235, 240, 0.92);
+}
+
+:root[data-theme="modern"] .shadow-skip:focus-visible {
+  box-shadow: var(--m-focus-ring), var(--m-shadow-popover);
+}
+
+@media (pointer: coarse) {
+  :root[data-theme="modern"] .shadow-skip {
+    min-height: 44px;
+  }
+}
+
+/* Clear of the Dock, which is there whenever the desktop isn't in its phone
+   layout (isCompactIcons in windowBounds.ts) */
+@media (min-width: 768px) and (min-height: 520px) {
+  :root[data-theme="modern"] .shadow-hud {
+    bottom: 86px;
+  }
+}
+
+/* --- Small screens ------------------------------------------------------- */
+
+@media (max-width: 480px) {
+  :root[data-theme="modern"] .menu-title-label {
+    padding: 0 8px;
+  }
+
+  :root[data-theme="modern"] .menu-clock {
+    font-size: var(--m-text-body);
+    padding: 0 8px 0 4px;
+  }
+
+  /* Room for the time alone */
+  :root[data-theme="modern"] .menu-clock-date {
+    display: none;
+  }
+
+  :root[data-theme="modern"] .menu-dropdown {
+    min-width: min(228px, 92vw);
+  }
+}
+
+/* --- Motion ---------------------------------------------------------------
+   Only ever in answer to the visitor; every duration is zero under reduced
+   motion (see the tokens). */
+
+@keyframes m-chrome-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes m-chrome-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+
+@keyframes m-chrome-toast-in {
+  from {
+    opacity: 0;
+    transform: translateX(calc(100% + 24px));
+  }
+}
+
+@keyframes m-chrome-toast-out {
+  to {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+}

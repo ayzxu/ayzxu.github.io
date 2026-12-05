@@ -1,0 +1,2578 @@
+/* Modern theme — content. See modern-tokens.css for the tokens and the split.
+   Every rule is scoped under :root[data-theme="modern"].
+
+   What sits inside each window, restyled as the app's present-day Mac
+   counterpart: the Read Me as a welcome note, Finder icon views, a
+   Pages-like writer and reader, a Music-like player, Terminal, Calculator,
+   System Settings. Reading windows (Read Me, About, Fun, projects, essays)
+   set text at 15–16px with a measure under 75 characters; app windows use
+   the 13px UI size. Canvases stay 1-bit and are framed, not recolored. */
+
+:root[data-theme="modern"] {
+  /* Reading text */
+  --m-content-read: 15px;
+  --m-content-read-lh: 1.55;
+  /* Under 75 characters a line at the reading size */
+  --m-content-measure: 32em;
+  --m-content-serif: "New York", ui-serif, "Iowan Old Style", Georgia,
+    "Times New Roman", serif;
+
+  /* Grouped lists and tables */
+  --m-content-row-alt: #f5f5f7;
+  --m-content-group-edge: 0 0 0 0.5px rgba(0, 0, 0, 0.12);
+
+  /* The bubble Andy talks in: a received-message gray */
+  --m-content-bubble: #e9e9eb;
+
+  /* Terminal, after the Pro profile: the one dark surface */
+  --m-content-term-bg: #1e1e1f;
+  --m-content-term-fg: #e6e6e6;
+  --m-content-term-dim: #a8a8ad; /* 7.6:1 on the terminal */
+  --m-content-term-err: #ff8a80; /* 7.4:1 on the terminal */
+
+  /* Raised tiles (the Puzzle's) */
+  --m-content-tile: #d8d8de;
+
+  /* Glyphs drawn as masks, so they take the text color (never emoji) */
+  --m-content-i-play: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M4.5 2.9v10.2c0 .7.7 1.1 1.3.8l8.1-5.1a.9.9 0 0 0 0-1.6L5.8 2.1c-.6-.3-1.3.1-1.3.8z'/></svg>");
+  --m-content-i-pause: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect x='3.5' y='2.5' width='3' height='11' rx='1'/><rect x='9.5' y='2.5' width='3' height='11' rx='1'/></svg>");
+  --m-content-i-skip: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 16'><path d='M2 3.4v9.2c0 .6.7 1 1.2.6L9 8.6a.8.8 0 0 0 0-1.2L3.2 2.8C2.7 2.4 2 2.8 2 3.4zM10.5 3.4v9.2c0 .6.7 1 1.2.6l5.8-4.6a.8.8 0 0 0 0-1.2l-5.8-4.6c-.5-.4-1.2 0-1.2.6z'/></svg>");
+  --m-content-i-speaker: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M1.5 6h2.6L7.6 3v10L4.1 10H1.5z'/><path d='M10.2 5.5a3.4 3.4 0 0 1 0 5M12.4 3.6a6 6 0 0 1 0 8.8' fill='none' stroke='black' stroke-width='1.4' stroke-linecap='round'/></svg>");
+  --m-content-i-chevron: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M3.5 10.5 8 6l4.5 4.5' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/></svg>");
+  --m-content-i-align-left: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect x='2' y='3' width='12' height='1.5' rx='.75'/><rect x='2' y='6.2' width='8' height='1.5' rx='.75'/><rect x='2' y='9.4' width='12' height='1.5' rx='.75'/><rect x='2' y='12.6' width='8' height='1.5' rx='.75'/></svg>");
+  --m-content-i-align-center: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect x='2' y='3' width='12' height='1.5' rx='.75'/><rect x='4' y='6.2' width='8' height='1.5' rx='.75'/><rect x='2' y='9.4' width='12' height='1.5' rx='.75'/><rect x='4' y='12.6' width='8' height='1.5' rx='.75'/></svg>");
+  --m-content-i-align-right: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect x='2' y='3' width='12' height='1.5' rx='.75'/><rect x='6' y='6.2' width='8' height='1.5' rx='.75'/><rect x='2' y='9.4' width='12' height='1.5' rx='.75'/><rect x='6' y='12.6' width='8' height='1.5' rx='.75'/></svg>");
+  /* Painted directly (not a mask), so their colors are spelled out */
+  --m-content-i-check: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M4.4 8.3 6.9 10.7 11.6 5.6' fill='none' stroke='white' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'/></svg>");
+  --m-content-i-popup: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 12'><path d='M1.6 4.4 4 2l2.4 2.4M1.6 7.6 4 10l2.4-2.4' fill='none' stroke='%235e5e63' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'/></svg>");
+}
+
+/* ==========================================================================
+   Base: system type inside every window
+   ========================================================================== */
+
+/* Reading size by default; app windows step down to the 13px UI size on
+   their own roots below. (The body box itself — background, padding,
+   scrollbars — belongs to the chrome.) */
+:root[data-theme="modern"] .window-body {
+  font-family: var(--m-font);
+  font-size: var(--m-content-read);
+  line-height: var(--m-content-read-lh);
+  color: var(--m-label);
+  font-variant-ligatures: common-ligatures;
+}
+
+/* Focus: the chrome's soft blue ring (a box-shadow) covers everything in a
+   window. Controls drawn here with a shadow of their own restate it below;
+   game surfaces that take the keyboard keep classic's ringless focus. */
+:root[data-theme="modern"] :is(.calc-content, .puzzle-content, .paint-content):focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+/* App windows: the 13px UI size */
+:root[data-theme="modern"] :is(.settings, .calc-content, .music-content, .write-content, .paint-content, .puzzle-content, .asteroids-content, .chess-app, .resume-root, .trash-root) {
+  font-family: var(--m-font);
+  font-size: var(--m-text-body);
+  line-height: 1.4;
+}
+
+/* --- Headings, meta, rules ------------------------------------------------ */
+
+:root[data-theme="modern"] .window-body .win-h {
+  font-family: var(--m-font-display);
+  font-size: var(--m-text-large);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.012em;
+  margin: 0 0 6px;
+}
+
+:root[data-theme="modern"] .window-body .win-sub {
+  font-family: var(--m-font-display);
+  font-size: var(--m-text-title2);
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.005em;
+}
+
+:root[data-theme="modern"] .window-body .win-meta {
+  font-family: var(--m-font);
+  font-size: var(--m-text-body);
+  line-height: 1.45;
+  color: var(--m-label-2);
+  opacity: 1;
+}
+
+:root[data-theme="modern"] .window-body .mac-rule {
+  height: 1px;
+  background: var(--m-separator);
+  margin: 22px 0;
+}
+
+/* Links: the accent, underlined on hover */
+:root[data-theme="modern"] .window-body a {
+  color: var(--m-accent-text);
+  text-decoration: none;
+  border-radius: 3px;
+}
+
+:root[data-theme="modern"] .window-body a:hover {
+  background: none;
+  color: var(--m-accent-text);
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+/* Bulleted lines: a small dot, wrapped lines hang under the text */
+:root[data-theme="modern"] .window-body .win-bullets {
+  margin: 8px 0 0;
+  max-width: var(--m-content-measure);
+}
+
+:root[data-theme="modern"] .window-body .win-bullets li {
+  margin: 0 0 6px;
+  padding-left: 18px;
+}
+
+:root[data-theme="modern"] .window-body .win-bullets li::before {
+  content: "";
+  top: 0.68em;
+  left: 4px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--m-label-3);
+}
+
+/* Running text keeps to a readable measure */
+:root[data-theme="modern"] .window-body > p,
+:root[data-theme="modern"] .window-body .win-block p,
+:root[data-theme="modern"] .readme-intro p,
+:root[data-theme="modern"] .chess-howto p {
+  max-width: var(--m-content-measure);
+}
+
+/* --- Photos ----------------------------------------------------------------- */
+
+:root[data-theme="modern"] .thumb-row {
+  gap: 12px;
+  margin-top: 14px;
+}
+
+:root[data-theme="modern"] .thumb-button {
+  border-radius: var(--m-radius-panel);
+  cursor: zoom-in !important;
+}
+
+:root[data-theme="modern"] .thumb {
+  border: 0;
+  border-radius: var(--m-radius-panel);
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.12);
+  background: var(--m-fill);
+}
+
+/* The zoom-in pointer says it all; no outline on hover */
+:root[data-theme="modern"] .thumb:hover {
+  outline: none;
+}
+
+@container (max-width: 460px) {
+  :root[data-theme="modern"] .thumb {
+    width: calc((100cqw - 12px) / 2);
+  }
+}
+
+:root[data-theme="modern"] .media-video {
+  border: 0;
+  border-radius: var(--m-radius-panel);
+  background: #000000;
+}
+
+/* Lazy images wait on a quiet gray instead of the marching dither */
+:root[data-theme="modern"] .img-loading {
+  background: var(--m-fill);
+  animation: none;
+}
+
+/* ==========================================================================
+   Read Me — a welcome note with a checklist, Reminders-style
+   ========================================================================== */
+
+:root[data-theme="modern"] .readme-content {
+  font-size: var(--m-content-read);
+  line-height: var(--m-content-read-lh);
+}
+
+/* Photo first, then the greeting */
+:root[data-theme="modern"] .readme-intro {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+:root[data-theme="modern"] .readme-content .win-h {
+  font-size: 28px;
+  text-align: left;
+  margin: 16px 0 8px;
+}
+
+/* A round contact photo */
+:root[data-theme="modern"] .readme-portrait {
+  order: -1;
+  width: 88px;
+  height: 88px;
+  aspect-ratio: 1;
+  margin: 4px 0 0;
+  border: 0;
+  border-radius: 50%;
+  object-fit: cover;
+  object-position: 50% 28%;
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.12);
+}
+
+:root[data-theme="modern"] .readme-intro p {
+  margin: 0;
+  color: var(--m-label);
+}
+
+@container (min-width: 600px) {
+  :root[data-theme="modern"] .readme-columns {
+    gap: 32px;
+  }
+
+  :root[data-theme="modern"] .readme-tour-pane {
+    border-left: 1px solid var(--m-separator);
+    padding-left: 28px;
+  }
+}
+
+:root[data-theme="modern"] .readme-tour-pane .win-sub {
+  font-size: var(--m-text-title3);
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+:root[data-theme="modern"] .readme-tour-count {
+  opacity: 1;
+  font-weight: 400;
+  font-size: var(--m-text-body);
+  color: var(--m-label-2);
+  font-variant-numeric: tabular-nums;
+}
+
+:root[data-theme="modern"] .readme-tour {
+  margin-top: 8px;
+}
+
+:root[data-theme="modern"] .tour-item {
+  position: relative;
+  gap: 12px;
+  min-height: 36px;
+  padding: 6px 8px;
+  margin: 0 -8px;
+  border-radius: var(--m-radius-control);
+  font-size: var(--m-text-callout);
+  line-height: 1.35;
+  color: var(--m-label);
+  cursor: pointer;
+}
+
+/* Hairline between rows, starting under the label like a Reminders list */
+:root[data-theme="modern"] .tour-item + .tour-item::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 38px;
+  right: 8px;
+  height: 1px;
+  background: var(--m-separator);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :root[data-theme="modern"] .tour-item:hover {
+    background: var(--m-fill);
+  }
+
+  :root[data-theme="modern"] .tour-item:hover::before,
+  :root[data-theme="modern"] .tour-item:hover + .tour-item::before {
+    opacity: 0;
+  }
+}
+
+:root[data-theme="modern"] .tour-item:hover .tour-label {
+  background: none;
+  color: inherit;
+}
+
+:root[data-theme="modern"] .tour-label {
+  padding: 0;
+}
+
+/* Round checkbox: an empty ring, or filled with the accent and checked */
+:root[data-theme="modern"] .tour-box {
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid var(--m-label-3);
+  border-radius: 50%;
+  background: transparent;
+}
+
+:root[data-theme="modern"] .tour-box.checked {
+  border-color: var(--m-accent);
+  background: var(--m-accent) var(--m-content-i-check) center / 16px no-repeat;
+}
+
+:root[data-theme="modern"] .tour-item.done .tour-label {
+  text-decoration: none;
+  opacity: 1;
+  color: var(--m-label-2);
+}
+
+/* Résumé button, then the social links as plain accent links */
+:root[data-theme="modern"] .readme-links-row {
+  gap: 12px 24px;
+  margin-top: 0;
+}
+
+:root[data-theme="modern"] .readme-links-row > p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  /* hides the "•" separators between the links */
+  font-size: 0;
+}
+
+:root[data-theme="modern"] .readme-links-row > p a {
+  font-size: var(--m-text-callout);
+  font-weight: 500;
+}
+
+:root[data-theme="modern"] .readme-content > .win-meta:last-child {
+  margin-top: 16px !important;
+  font-size: var(--m-text-footnote);
+}
+
+/* ==========================================================================
+   About Me and Fun — long-form pages
+   ========================================================================== */
+
+/* Each interest (Fun) is a section; each role (About, sized inline) an item */
+:root[data-theme="modern"] .win-block > .win-sub {
+  font-size: var(--m-text-title2);
+}
+
+:root[data-theme="modern"] .win-block > .win-sub[style] {
+  font-size: var(--m-text-title3) !important;
+  margin-top: 0 !important;
+}
+
+/* About's "Experience" heading sits apart from the roles under it */
+:root[data-theme="modern"] .window-body > .win-sub {
+  margin-bottom: 14px;
+}
+
+:root[data-theme="modern"] .win-block > .win-meta {
+  margin-top: 2px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  column-gap: 0.3em;
+}
+
+:root[data-theme="modern"] .win-block > .win-meta a {
+  font-weight: 500;
+}
+
+:root[data-theme="modern"] .win-block + .win-block {
+  margin-top: 0;
+}
+
+:root[data-theme="modern"] .win-block .mac-rule {
+  margin: 24px 0;
+}
+
+/* Company marks in their own colors, on a small rounded plate */
+:root[data-theme="modern"] .exp-logo {
+  height: 20px;
+  width: auto;
+  margin-right: 4px;
+  vertical-align: middle;
+  border-radius: var(--m-radius-small);
+  filter: none;
+}
+
+/* Fun: description lines read as one paragraph */
+:root[data-theme="modern"] .win-block > .win-sub + div {
+  margin-top: 6px !important;
+}
+
+/* The live chess card */
+:root[data-theme="modern"] .chess-board-wrap {
+  width: clamp(200px, 40cqw, 360px);
+  margin-top: 12px;
+  border: 0;
+  border-radius: var(--m-radius-panel);
+  overflow: hidden;
+  filter: none;
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.14), 0 2px 8px -2px rgba(0, 0, 0, 0.18);
+}
+
+/* Fun's board is drawn by FunWindow with the 1-bit dither inline; the modern
+   look repaints its squares in the same calm two-tone as the game window */
+:root[data-theme="modern"] .chess-board-wrap [data-square] {
+  background-image: none !important;
+  background-color: #dee3e6 !important;
+}
+
+:root[data-theme="modern"] .chess-board-wrap :is(
+  [data-column="a"]:is([data-row="1"], [data-row="3"], [data-row="5"], [data-row="7"]),
+  [data-column="b"]:is([data-row="2"], [data-row="4"], [data-row="6"], [data-row="8"]),
+  [data-column="c"]:is([data-row="1"], [data-row="3"], [data-row="5"], [data-row="7"]),
+  [data-column="d"]:is([data-row="2"], [data-row="4"], [data-row="6"], [data-row="8"]),
+  [data-column="e"]:is([data-row="1"], [data-row="3"], [data-row="5"], [data-row="7"]),
+  [data-column="f"]:is([data-row="2"], [data-row="4"], [data-row="6"], [data-row="8"]),
+  [data-column="g"]:is([data-row="1"], [data-row="3"], [data-row="5"], [data-row="7"]),
+  [data-column="h"]:is([data-row="2"], [data-row="4"], [data-row="6"], [data-row="8"])
+) {
+  background-color: #8ca2ad !important;
+}
+
+/* Fun's links: the "•" separators give way to spacing */
+:root[data-theme="modern"] .win-block > p:last-of-type:has(> span > a) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  max-width: none;
+  font-size: 0;
+}
+
+:root[data-theme="modern"] .win-block > p:last-of-type:has(> span > a) a {
+  font-size: var(--m-content-read);
+  font-weight: 500;
+}
+
+/* ==========================================================================
+   Project case study
+   ========================================================================== */
+
+:root[data-theme="modern"] .project-tags {
+  gap: 6px;
+  margin-top: 14px;
+}
+
+:root[data-theme="modern"] .project-tag {
+  border: 0;
+  border-radius: var(--m-radius-pill);
+  padding: 3px 10px;
+  background: var(--m-fill);
+  color: var(--m-label-2);
+  font-family: var(--m-font);
+  font-size: var(--m-text-footnote);
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+/* "Impact" heading and the open / GitHub link */
+:root[data-theme="modern"] .window-body:has(> .project-tags) > .win-sub {
+  margin-bottom: 4px;
+}
+
+:root[data-theme="modern"] .window-body:has(> .project-tags) > p:has(> a:only-child) {
+  margin-top: 16px;
+}
+
+:root[data-theme="modern"] .window-body:has(> .project-tags) > p > a:only-child {
+  font-weight: 500;
+}
+
+:root[data-theme="modern"] .window-body:has(> .project-tags) > p > a:only-child::after {
+  content: " \2192";
+}
+
+/* ==========================================================================
+   Folders — Finder icon view (Apps, Games, Projects, Writings)
+   ========================================================================== */
+
+/* The item count, as Finder's status line */
+:root[data-theme="modern"] .window-body > .win-meta:first-child:has(+ :is(.folder-app-row, .folder-doc-grid)) {
+  font-size: var(--m-text-footnote);
+  color: var(--m-label-2);
+  margin: 0;
+}
+
+:root[data-theme="modern"] .folder-app-row {
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 14px 4px;
+  margin-top: 14px;
+}
+
+:root[data-theme="modern"] .folder-doc-grid {
+  grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
+  gap: 14px 4px;
+  margin-top: 14px;
+}
+
+:root[data-theme="modern"] .folder-app {
+  gap: 5px;
+  padding: 4px;
+  border-radius: var(--m-radius-panel);
+  color: var(--m-label);
+  cursor: default;
+}
+
+:root[data-theme="modern"] .folder-app:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+:root[data-theme="modern"] .folder-app-icon {
+  display: grid;
+  place-items: center;
+  width: 76px;
+  height: 76px;
+  border-radius: var(--m-radius-panel);
+}
+
+:root[data-theme="modern"] .folder-app-glyph {
+  width: 64px;
+  height: 64px;
+}
+
+/* Hover and press darken the icon's well; focus selects it, Finder-style */
+@media (hover: hover) and (pointer: fine) {
+  :root[data-theme="modern"] .folder-app:hover .folder-app-icon {
+    background: var(--m-fill);
+  }
+}
+
+:root[data-theme="modern"] .folder-app:active .folder-app-icon,
+:root[data-theme="modern"] .folder-app:focus-visible .folder-app-icon {
+  background: var(--m-fill-strong);
+}
+
+:root[data-theme="modern"] .folder-app-label {
+  font-family: var(--m-font);
+  font-size: var(--m-text-footnote);
+  line-height: 1.3;
+  padding: 1px 6px;
+  border-radius: var(--m-radius-small);
+  text-align: center;
+  max-width: 100%;
+}
+
+:root[data-theme="modern"] .folder-app:hover .folder-app-label {
+  background: none;
+  color: inherit;
+}
+
+/* Selected: a blue label pill, white text */
+:root[data-theme="modern"] .folder-app:focus-visible .folder-app-label {
+  background: var(--m-accent);
+  color: var(--m-on-accent);
+}
+
+:root[data-theme="modern"] .folder-doc .folder-app-label {
+  max-width: 122px;
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}
+
+:root[data-theme="modern"] .folder-doc-meta {
+  font-family: var(--m-font);
+  font-size: var(--m-text-caption);
+  line-height: 1.35;
+  color: var(--m-label-2);
+  margin-top: 0;
+}
+
+/* ==========================================================================
+   AndyWrite — a Pages-like writer, and the essay reader built on it
+   ========================================================================== */
+
+:root[data-theme="modern"] .write-toolbar {
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--m-window-alt);
+  border-bottom: 1px solid var(--m-separator);
+}
+
+/* Fields and pop-up buttons share one control shape */
+:root[data-theme="modern"] :is(.write-name, .write-select) {
+  height: 26px;
+  border: 0;
+  border-radius: var(--m-radius-control);
+  background-color: var(--m-control);
+  box-shadow: var(--m-shadow-control);
+  color: var(--m-label);
+  font-family: var(--m-font);
+  font-size: var(--m-text-body);
+  line-height: 26px;
+}
+
+:root[data-theme="modern"] .write-name {
+  width: 140px;
+  padding: 0 9px;
+}
+
+:root[data-theme="modern"] .write-name:focus,
+:root[data-theme="modern"] .write-select:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.14), var(--m-focus-ring);
+}
+
+:root[data-theme="modern"] .write-select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding: 0 24px 0 9px;
+  background-image: var(--m-content-i-popup);
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+  background-size: 8px 12px;
+  cursor: default;
+}
+
+:root[data-theme="modern"] .write-select-size {
+  width: 60px;
+}
+
+/* Bold / italic / underline and the alignments: segmented controls */
+:root[data-theme="modern"] .write-group {
+  gap: 0;
+  padding: 1px;
+  border-radius: var(--m-radius-control);
+  background: var(--m-control);
+  box-shadow: var(--m-shadow-control);
+}
+
+:root[data-theme="modern"] .write-btn {
+  width: 30px;
+  height: 24px;
+  border: 0;
+  border-radius: var(--m-radius-small);
+  background: transparent;
+  color: var(--m-label);
+  font-family: var(--m-font);
+  font-size: 14px;
+  cursor: default;
+}
+
+:root[data-theme="modern"] .write-btn-b {
+  font-weight: 700;
+}
+
+:root[data-theme="modern"] .write-btn-i {
+  font-family: var(--m-content-serif);
+  font-size: 15px;
+}
+
+:root[data-theme="modern"] .write-btn-u {
+  text-underline-offset: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :root[data-theme="modern"] .write-btn:hover {
+    background: var(--m-fill);
+  }
+}
+
+:root[data-theme="modern"] .write-btn:active {
+  background: var(--m-fill-strong);
+  color: var(--m-label);
+}
+
+/* The alignment glyphs become drawn alignment icons */
+:root[data-theme="modern"] .write-btn[aria-label^="Align"] {
+  font-size: 0;
+}
+
+:root[data-theme="modern"] .write-btn[aria-label^="Align"]::before {
+  content: "";
+  width: 16px;
+  height: 16px;
+  background: currentColor;
+  -webkit-mask: var(--m-content-i-align-left) center / 16px no-repeat;
+  mask: var(--m-content-i-align-left) center / 16px no-repeat;
+}
+
+:root[data-theme="modern"] .write-btn[aria-label="Align center"]::before {
+  -webkit-mask-image: var(--m-content-i-align-center);
+  mask-image: var(--m-content-i-align-center);
+}
+
+:root[data-theme="modern"] .write-btn[aria-label="Align right"]::before {
+  -webkit-mask-image: var(--m-content-i-align-right);
+  mask-image: var(--m-content-i-align-right);
+}
+
+/* Save As… and its menu, a popover */
+:root[data-theme="modern"] .write-save-wrap {
+  flex: none;
+}
+
+:root[data-theme="modern"] .write-save-wrap > .mac-button {
+  white-space: nowrap;
+}
+
+:root[data-theme="modern"] .write-save-menu {
+  top: calc(100% + 6px);
+  min-width: 170px;
+  padding: 5px;
+  border: 0;
+  border-radius: var(--m-radius-panel);
+  background: var(--m-glass-strong);
+  -webkit-backdrop-filter: var(--m-glass-blur);
+  backdrop-filter: var(--m-glass-blur);
+  box-shadow: var(--m-shadow-popover);
+}
+
+:root[data-theme="modern"] .write-save-item,
+:root[data-theme="modern"] .write-save-item:last-child {
+  border: 0;
+  border-radius: var(--m-radius-small);
+  background: transparent;
+  color: var(--m-label);
+  font-family: var(--m-font);
+  font-size: var(--m-text-body);
+  line-height: 1.3;
+  padding: 5px 10px;
+  cursor: default;
+}
+
+:root[data-theme="modern"] .write-save-item:hover,
+:root[data-theme="modern"] .write-save-item:focus-visible {
+  outline: none;
+  box-shadow: none;
+  background: var(--m-accent);
+  color: var(--m-on-accent);
+}
+
+/* The desk the page sits on, and the page itself */
+:root[data-theme="modern"] .write-desk {
+  background: #e8e8ed;
+  padding: 28px 20px;
+}
+
+:root[data-theme="modern"] .write-page {
+  max-width: 660px;
+  padding: 64px 72px;
+  border: 0;
+  border-radius: 2px;
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.1), 0 1px 3px rgba(0, 0, 0, 0.08),
+    0 8px 24px -8px rgba(0, 0, 0, 0.14);
+  color: var(--m-label);
+  font-size: 13px;
+  line-height: 1.55;
+  cursor: text;
+}
+
+/* Narrow windows and phones: margins a page this size can afford */
+@container (max-width: 560px) {
+  :root[data-theme="modern"] .write-desk {
+    padding: 14px 12px;
+  }
+
+  :root[data-theme="modern"] .write-page {
+    padding: 32px 26px;
+  }
+
+  :root[data-theme="modern"] .reader-title {
+    font-size: 25px;
+  }
+}
+
+:root[data-theme="modern"] .write-page:empty::before {
+  color: var(--m-label-3);
+}
+
+:root[data-theme="modern"] :is(.write-statusbar, .music-statusbar) {
+  align-items: center;
+  padding: 6px 14px;
+  border-top: 1px solid var(--m-separator);
+  background: var(--m-window-alt);
+}
+
+/* Small secondary labels shared by the apps' bars */
+:root[data-theme="modern"] .paint-bar-label {
+  font-family: var(--m-font);
+  font-size: var(--m-text-footnote);
+  line-height: 1.3;
+  color: var(--m-label-2);
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- Reader ---------------------------------------------------------------- */
+
+/* One row: the title gives way (with an ellipsis) before Save As wraps */
+:root[data-theme="modern"] .write-toolbar:has(> .write-name-readonly) {
+  flex-wrap: nowrap;
+  min-height: 43px;
+}
+
+:root[data-theme="modern"] .write-name-readonly {
+  flex: 0 1 auto;
+  min-width: 0;
+  width: auto;
+  height: auto;
+  max-width: min(360px, 55%);
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  line-height: 1.3;
+  font-family: var(--m-font);
+  font-size: var(--m-text-body);
+  font-weight: 600;
+  color: var(--m-label);
+}
+
+:root[data-theme="modern"] .write-readonly-badge {
+  flex: none;
+  margin-left: 2px;
+  border: 0;
+  border-radius: var(--m-radius-pill);
+  padding: 2px 9px;
+  background: var(--m-fill);
+  color: var(--m-label-2);
+  font-family: var(--m-font);
+  font-size: var(--m-text-caption);
+  font-weight: 500;
+}
+
+:root[data-theme="modern"] .write-page-reader {
+  cursor: auto;
+  font-family: var(--m-content-serif);
+  font-size: 16px;
+  line-height: 1.6;
+}
+
+:root[data-theme="modern"] .reader-title {
+  font-family: var(--m-content-serif);
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.18;
+  letter-spacing: -0.01em;
+  margin: 0 0 10px;
+  max-width: 30ch;
+}
+
+:root[data-theme="modern"] .reader-byline {
+  font-family: var(--m-font);
+  font-size: var(--m-text-body);
+  color: var(--m-label-2);
+  margin: 0 0 28px;
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+:root[data-theme="modern"] .reader-heading {
+  font-family: var(--m-font-display);
+  font-size: var(--m-text-title2);
+  font-weight: 600;
+  line-height: 1.3;
+  margin: 30px 0 8px;
+}
+
+:root[data-theme="modern"] .reader-para {
+  margin: 0 0 14px;
+}
+
+/* ==========================================================================
+   Résumé — a Preview-like toolbar over the PDF
+   ========================================================================== */
+
+:root[data-theme="modern"] .resume-bar {
+  gap: 8px;
+  margin-bottom: 12px;
+  font-size: var(--m-text-body);
+}
+
+:root[data-theme="modern"] .resume-bar span {
+  font-weight: 600;
+  color: var(--m-label);
+}
+
+/* The two links read as toolbar buttons */
+:root[data-theme="modern"] .resume-bar a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 26px;
+  padding: 0 12px;
+  border-radius: var(--m-radius-control);
+  background: var(--m-control);
+  box-shadow: var(--m-shadow-control);
+  color: var(--m-label);
+  font-weight: 500;
+}
+
+:root[data-theme="modern"] .resume-bar a:hover {
+  text-decoration: none;
+  background: var(--m-window-alt);
+  color: var(--m-label);
+}
+
+:root[data-theme="modern"] .resume-bar a:active {
+  background: var(--m-fill-strong);
+}
+
+:root[data-theme="modern"] .resume-bar a:focus-visible {
+  box-shadow: var(--m-focus-ring), var(--m-shadow-control);
+}
+
+:root[data-theme="modern"] .resume-frame {
+  border: 0;
+  border-radius: var(--m-radius-panel);
+  background: var(--m-window-alt);
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.14);
+}
+
+:root[data-theme="modern"] .resume-fallback {
+  gap: 4px;
+  color: var(--m-label-2);
+}
+
+/* ==========================================================================
+   Andy Chess Bot
+   ========================================================================== */
+
+:root[data-theme="modern"] .chess-app {
+  gap: 16px;
+}
+
+:root[data-theme="modern"] .chess-app-head .win-sub {
+  font-size: var(--m-text-title1);
+  font-weight: 700;
+}
+
+:root[data-theme="modern"] .chess-app-body {
+  gap: 24px;
+}
+
+/* Andy talks in a message bubble */
+:root[data-theme="modern"] .chess-andy {
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+:root[data-theme="modern"] .chess-andy-bubble {
+  padding: 0 14px;
+  border: 0;
+  border-radius: 18px;
+  background: var(--m-content-bubble);
+  box-shadow: none;
+  font-family: var(--m-font);
+  font-size: var(--m-text-callout);
+  line-height: 1.3;
+  color: var(--m-label);
+}
+
+/* The tail: a soft notch toward the sprite */
+:root[data-theme="modern"] .chess-andy-bubble::before {
+  left: -5px;
+  top: auto;
+  bottom: 6px;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  border-radius: 0 0 0 12px;
+  background: var(--m-content-bubble);
+  transform: skewX(24deg);
+}
+
+:root[data-theme="modern"] .chess-andy-bubble::after {
+  display: none;
+}
+
+@container (min-width: 560px) {
+  :root[data-theme="modern"] .chess-andy-bubble {
+    font-size: var(--m-text-title3);
+    line-height: 1.3;
+  }
+}
+
+/* The board: rounded, in color, softly lifted */
+:root[data-theme="modern"] .chess-game-board {
+  border: 0;
+  border-radius: var(--m-radius-panel);
+  overflow: hidden;
+  filter: none;
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.16), 0 4px 14px -4px rgba(0, 0, 0, 0.22);
+}
+
+/* Narrow windows and phones: the board takes the full width */
+@container (max-width: 560px) {
+  :root[data-theme="modern"] :is(.chess-andy, .chess-game-board, .chess-status) {
+    width: 100%;
+  }
+}
+
+:root[data-theme="modern"] .chess-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 28px;
+  margin-top: 12px;
+  padding: 0;
+  border-top: 0;
+  font-family: var(--m-font);
+  font-size: var(--m-text-callout);
+  color: var(--m-label-2);
+}
+
+:root[data-theme="modern"] .chess-status.over {
+  font-family: var(--m-font);
+  font-size: var(--m-text-callout);
+  font-weight: 600;
+  color: var(--m-label);
+}
+
+:root[data-theme="modern"] .chess-side {
+  gap: 12px;
+}
+
+:root[data-theme="modern"] .chess-controls {
+  gap: 8px;
+}
+
+:root[data-theme="modern"] .chess-controls .mac-button,
+:root[data-theme="modern"] .chess-review-actions .mac-button {
+  font-size: var(--m-text-body);
+}
+
+/* Moves: a table with alternating rows */
+:root[data-theme="modern"] .chess-movelist-title {
+  margin-top: 6px;
+  padding: 0;
+  border: 0;
+  font-weight: 600;
+  color: var(--m-label);
+}
+
+:root[data-theme="modern"] .chess-movelist {
+  padding: 4px 0;
+  border: 0;
+  border-radius: var(--m-radius-panel);
+  background: var(--m-window);
+  box-shadow: var(--m-content-group-edge);
+  font-family: var(--m-font);
+  font-size: var(--m-text-body);
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+
+:root[data-theme="modern"] .chess-move-row {
+  grid-template-columns: 2.6em 1fr 1fr;
+  padding: 3px 12px;
+}
+
+:root[data-theme="modern"] .chess-move-row:nth-child(odd) {
+  background: var(--m-content-row-alt);
+}
+
+:root[data-theme="modern"] .chess-move-num,
+:root[data-theme="modern"] .chess-move-empty {
+  opacity: 1;
+  color: var(--m-label-2);
+}
+
+:root[data-theme="modern"] .chess-move-empty {
+  padding: 3px 12px;
+}
+
+/* Post-game review: a grouped panel, the accuracies as headline numbers */
+:root[data-theme="modern"] .chess-review {
+  gap: 6px;
+  padding: 14px 16px;
+  border: 0;
+  border-radius: var(--m-radius-panel);
+  background: var(--m-window-alt);
+}
+
+:root[data-theme="modern"] .chess-review-title {
+  border: 0;
+  padding: 0;
+  font-size: var(--m-text-title3);
+}
+
+:root[data-theme="modern"] .chess-review-acc {
+  gap: 24px;
+  font-family: var(--m-font);
+  font-size: var(--m-text-body);
+  color: var(--m-label-2);
+}
+
+:root[data-theme="modern"] .chess-review-acc span {
+  display: flex;
+  flex-direction: column-reverse;
+}
+
+:root[data-theme="modern"] .chess-review-acc b {
+  font-family: var(--m-font-display);
+  font-size: var(--m-text-large);
+  font-weight: 600;
+  line-height: 1.15;
+  color: var(--m-label);
+  font-variant-numeric: tabular-nums;
+}
+
+:root[data-theme="modern"] :is(.chess-review-line, .chess-review-note, .chess-review-pending) {
+  font-family: var(--m-font);
+  font-size: var(--m-text-body);
+  line-height: 1.4;
+}
+
+:root[data-theme="modern"] .chess-review-block {
+  margin-top: 6px;
+}
+
+:root[data-theme="modern"] .chess-review-subhead {
+  border: 0;
+  padding: 0;
+  margin-bottom: 2px;
+  font-weight: 600;
+  color: var(--m-label);
+}
+
+:root[data-theme="modern"] .chess-review-note {
+  color: var(--m-label-2);
+}
+
+/* "How it works": reading text */
+:root[data-theme="modern"] .chess-howto {
+  font-size: var(--m-content-read);
+  line-height: var(--m-content-read-lh);
+}
+
+:root[data-theme="modern"] .chess-howto p {
+  margin-top: 10px;
+}
+
+/* ==========================================================================
+   Asteroids — a panel app around a 1-bit WebGL scene
+   ========================================================================== */
+
+:root[data-theme="modern"] .asteroids-masthead {
+  text-align: left;
+}
+
+:root[data-theme="modern"] .asteroids-masthead .win-h {
+  font-size: var(--m-text-title1);
+  margin-bottom: 2px;
+}
+
+:root[data-theme="modern"] .asteroids-content .mac-rule {
+  margin: 16px 0;
+}
+
+:root[data-theme="modern"] .asteroids-status {
+  color: var(--m-label-2);
+  font-size: var(--m-text-callout);
+}
+
+:root[data-theme="modern"] .asteroids-status .mac-button {
+  margin-top: 12px;
+}
+
+/* The scene keeps its own 1-bit pixels, set in a rounded viewport */
+:root[data-theme="modern"] .asteroids-viewport {
+  border: 0;
+  border-radius: var(--m-radius-panel);
+  overflow: hidden;
+  background: #ffffff;
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.16), 0 2px 10px -4px rgba(0, 0, 0, 0.18);
+}
+
+:root[data-theme="modern"] .asteroids-drag-hint {
+  left: 10px;
+  bottom: 9px;
+  padding: 3px 8px;
+  border-radius: var(--m-radius-pill);
+  background: var(--m-glass-strong);
+  -webkit-backdrop-filter: var(--m-glass-blur);
+  backdrop-filter: var(--m-glass-blur);
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.1);
+  font-family: var(--m-font);
+  font-size: var(--m-text-caption);
+  color: var(--m-label-2);
+  opacity: 1;
+}
+
+:root[data-theme="modern"] .asteroids-gl-error {
+  color: var(--m-label-2);
+}
+
+:root[data-theme="modern"] .asteroids-side {
+  gap: 12px;
+}
+
+/* Inspector panel */
+:root[data-theme="modern"] .asteroids-detail {
+  padding: 14px 16px;
+  border: 0;
+  border-radius: var(--m-radius-panel);
+  background: var(--m-window-alt);
+}
+
+:root[data-theme="modern"] .asteroids-detail-name {
+  font-size: var(--m-text-title3) !important;
+}
+
+:root[data-theme="modern"] .asteroids-pha {
+  display: inline-block;
+  font-size: 0;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: var(--m-radius-pill);
+  background: rgba(215, 0, 21, 0.1);
+  color: var(--m-danger);
+  vertical-align: 2px;
+}
+
+/* The pill shows "PHA" without the warning glyph; screen readers still get
+   the markup's own text (the drawn copy has empty alt text) */
+:root[data-theme="modern"] .asteroids-pha::after {
+  content: "PHA";
+  content: "PHA" / "";
+  font-family: var(--m-font);
+  font-size: var(--m-text-caption);
+  font-weight: 600;
+}
+
+:root[data-theme="modern"] .asteroids-stats {
+  gap: 4px 12px;
+  margin: 10px 0;
+  font-variant-numeric: tabular-nums;
+}
+
+:root[data-theme="modern"] .asteroids-stats dt {
+  opacity: 1;
+  color: var(--m-label-2);
+}
+
+:root[data-theme="modern"] .asteroids-link {
+  color: var(--m-accent-text);
+  text-decoration: none;
+  font-weight: 500;
+}
+
+:root[data-theme="modern"] .asteroids-hint {
+  opacity: 1;
+  color: var(--m-label-2);
+}
+
+/* The list: a table with a selection */
+:root[data-theme="modern"] .asteroids-legend {
+  padding: 4px;
+  border: 0;
+  border-radius: var(--m-radius-panel);
+  box-shadow: var(--m-content-group-edge);
+  background: var(--m-window);
+}
+
+:root[data-theme="modern"] .asteroids-legend-item {
+  gap: 10px;
+  padding: 4px 8px;
+  border-bottom: 0;
+  border-radius: var(--m-radius-small);
+  cursor: default;
+}
+
+:root[data-theme="modern"] .asteroids-legend-item:hover {
+  background: var(--m-fill);
+  color: inherit;
+}
+
+:root[data-theme="modern"] .asteroids-legend-item.is-selected {
+  background: var(--m-accent);
+  color: var(--m-on-accent);
+}
+
+:root[data-theme="modern"] .asteroids-legend-dist {
+  opacity: 1;
+  color: var(--m-label-2);
+  font-variant-numeric: tabular-nums;
+}
+
+:root[data-theme="modern"] .asteroids-legend-item.is-selected .asteroids-legend-dist {
+  color: inherit;
+}
+
+:root[data-theme="modern"] .asteroids-footer {
+  gap: 8px;
+}
+
+:root[data-theme="modern"] .asteroids-footer .win-meta {
+  margin-left: auto;
+  font-size: var(--m-text-footnote);
+}
+
+/* Time machine */
+:root[data-theme="modern"] .asteroids-timebar {
+  gap: 10px;
+  margin-top: 14px;
+}
+
+:root[data-theme="modern"] .asteroids-play {
+  min-width: 36px;
+  font-size: 0 !important;
+}
+
+:root[data-theme="modern"] .asteroids-play::before {
+  content: "";
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  vertical-align: middle;
+  background: currentColor;
+  -webkit-mask: var(--m-content-i-play) center / 14px no-repeat;
+  mask: var(--m-content-i-play) center / 14px no-repeat;
+}
+
+:root[data-theme="modern"] .asteroids-play[title="Pause"]::before {
+  -webkit-mask-image: var(--m-content-i-pause);
+  mask-image: var(--m-content-i-pause);
+}
+
+:root[data-theme="modern"] .asteroids-speed {
+  min-width: 64px;
+  font-variant-numeric: tabular-nums;
+}
+
+:root[data-theme="modern"] .asteroids-clock {
+  font-size: var(--m-text-footnote);
+}
+
+/* ==========================================================================
+   Sliders inside windows — a thin track and a round knob
+   ========================================================================== */
+
+:root[data-theme="modern"] :is(.settings-slider, .asteroids-scrub, .paint-opacity .menu-volume-slider, .music-volume .menu-volume-slider) {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 22px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: default;
+}
+
+:root[data-theme="modern"] :is(.settings-slider, .asteroids-scrub, .paint-opacity .menu-volume-slider, .music-volume .menu-volume-slider)::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--m-fill-strong);
+}
+
+:root[data-theme="modern"] :is(.settings-slider, .asteroids-scrub, .paint-opacity .menu-volume-slider, .music-volume .menu-volume-slider)::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  margin-top: -8px;
+  border: 0;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.22), 0 1px 3px rgba(0, 0, 0, 0.24);
+}
+
+:root[data-theme="modern"] :is(.settings-slider, .asteroids-scrub, .paint-opacity .menu-volume-slider, .music-volume .menu-volume-slider)::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--m-fill-strong);
+}
+
+:root[data-theme="modern"] :is(.settings-slider, .asteroids-scrub, .paint-opacity .menu-volume-slider, .music-volume .menu-volume-slider)::-moz-range-progress {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--m-accent);
+}
+
+:root[data-theme="modern"] :is(.settings-slider, .asteroids-scrub, .paint-opacity .menu-volume-slider, .music-volume .menu-volume-slider)::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.22), 0 1px 3px rgba(0, 0, 0, 0.24);
+}
+
+:root[data-theme="modern"] :is(.settings-slider, .asteroids-scrub, .paint-opacity .menu-volume-slider, .music-volume .menu-volume-slider):focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+:root[data-theme="modern"] :is(.settings-slider, .asteroids-scrub, .paint-opacity .menu-volume-slider, .music-volume .menu-volume-slider):focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.22), var(--m-focus-ring);
+}
+
+:root[data-theme="modern"] :is(.settings-slider, .asteroids-scrub, .paint-opacity .menu-volume-slider, .music-volume .menu-volume-slider):focus-visible::-moz-range-thumb {
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.22), var(--m-focus-ring);
+}
+
+/* ==========================================================================
+   AndyMusic — a Music-like player
+   ========================================================================== */
+
+:root[data-theme="modern"] .music-deck {
+  gap: 16px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--m-separator);
+  background: var(--m-window-alt);
+}
+
+/* Transport: borderless glyph buttons */
+:root[data-theme="modern"] .music-transport {
+  align-items: center;
+  gap: 2px;
+}
+
+:root[data-theme="modern"] .music-transport .music-btn {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  width: 36px;
+  height: 36px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  box-shadow: none;
+  color: var(--m-label);
+  font-size: 0;
+}
+
+:root[data-theme="modern"] .music-transport .music-btn-play {
+  width: 40px;
+  height: 40px;
+}
+
+:root[data-theme="modern"] .music-transport .music-btn::before {
+  content: "";
+  width: 20px;
+  height: 16px;
+  background: currentColor;
+  -webkit-mask: var(--m-content-i-skip) center / contain no-repeat;
+  mask: var(--m-content-i-skip) center / contain no-repeat;
+}
+
+:root[data-theme="modern"] .music-transport .music-btn[aria-label="Previous track"]::before {
+  transform: scaleX(-1);
+}
+
+:root[data-theme="modern"] .music-transport .music-btn-play::before {
+  width: 22px;
+  height: 22px;
+  -webkit-mask-image: var(--m-content-i-play);
+  mask-image: var(--m-content-i-play);
+}
+
+:root[data-theme="modern"] .music-transport .music-btn-play[aria-label="Pause"]::before {
+  -webkit-mask-image: var(--m-content-i-pause);
+  mask-image: var(--m-content-i-pause);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :root[data-theme="modern"] .music-transport .music-btn:hover:not(:disabled) {
+    background: var(--m-fill);
+    box-shadow: none;
+  }
+}
+
+:root[data-theme="modern"] .music-transport .music-btn:active:not(:disabled) {
+  background: var(--m-fill-strong);
+  color: var(--m-label);
+}
+
+:root[data-theme="modern"] .music-transport .music-btn:focus-visible {
+  box-shadow: var(--m-focus-ring);
+}
+
+/* The now-playing display */
+:root[data-theme="modern"] .music-lcd {
+  min-height: 58px;
+  justify-content: center;
+  gap: 1px;
+  padding: 8px 16px;
+  border: 0;
+  border-radius: var(--m-radius-panel);
+  background: var(--m-window);
+  box-shadow: var(--m-content-group-edge);
+}
+
+:root[data-theme="modern"] .music-lcd-idle {
+  padding: 0;
+  font-family: var(--m-font);
+  font-size: var(--m-text-body);
+  font-weight: 500;
+  color: var(--m-label-2);
+}
+
+:root[data-theme="modern"] .music-lcd-title {
+  font-family: var(--m-font);
+  font-size: var(--m-text-body);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+:root[data-theme="modern"] .music-lcd-sub {
+  font-family: var(--m-font);
+  font-size: var(--m-text-footnote);
+  line-height: 1.3;
+  color: var(--m-label-2);
+}
+
+:root[data-theme="modern"] .music-lcd-progress {
+  gap: 8px;
+  margin-top: 3px;
+}
+
+:root[data-theme="modern"] .music-lcd-time {
+  font-family: var(--m-font);
+  font-size: var(--m-text-caption);
+  color: var(--m-label-2);
+  font-variant-numeric: tabular-nums;
+  min-width: 3.2em;
+}
+
+:root[data-theme="modern"] .music-lcd-time:first-child {
+  text-align: right;
+}
+
+:root[data-theme="modern"] .music-lcd-time:last-child {
+  text-align: left;
+}
+
+:root[data-theme="modern"] .music-progress-track {
+  height: 4px;
+  border: 0;
+  border-radius: 2px;
+  background: var(--m-fill-strong);
+  overflow: hidden;
+}
+
+/* The seekable bar gets a taller hit area than it shows */
+:root[data-theme="modern"] .music-progress-seek {
+  background-clip: content-box;
+  padding: 6px 0;
+  height: 16px;
+  border-radius: 0;
+  background: linear-gradient(var(--m-fill-strong), var(--m-fill-strong)) center / 100% 4px no-repeat;
+}
+
+:root[data-theme="modern"] .music-progress-fill {
+  border-radius: 2px;
+  background: var(--m-label-2);
+}
+
+:root[data-theme="modern"] .music-progress-seek .music-progress-fill {
+  height: 4px;
+}
+
+:root[data-theme="modern"] .music-volume {
+  gap: 8px;
+}
+
+/* Narrow windows and phones: the display across the top, the controls
+   under it */
+@container (max-width: 560px) {
+  :root[data-theme="modern"] .music-deck {
+    gap: 8px 16px;
+  }
+
+  :root[data-theme="modern"] .music-lcd {
+    order: -1;
+    flex-basis: 100%;
+  }
+
+  :root[data-theme="modern"] .music-volume {
+    margin-left: auto;
+  }
+}
+
+:root[data-theme="modern"] .music-volume .paint-bar-label {
+  font-size: 0;
+  width: 16px;
+  height: 16px;
+  background: var(--m-label-2);
+  -webkit-mask: var(--m-content-i-speaker) center / 16px no-repeat;
+  mask: var(--m-content-i-speaker) center / 16px no-repeat;
+}
+
+:root[data-theme="modern"] .music-volume .menu-volume-slider {
+  width: 96px;
+}
+
+/* Songs: a list with a header and alternating rows */
+:root[data-theme="modern"] .music-table {
+  background: var(--m-window);
+}
+
+:root[data-theme="modern"] .music-row {
+  gap: 12px;
+  padding: 0 16px;
+  min-height: 30px;
+  border-bottom: 0;
+  font-family: var(--m-font);
+  font-size: var(--m-text-body);
+  line-height: 1.3;
+}
+
+:root[data-theme="modern"] .music-row:nth-child(odd):not(.music-row-head) {
+  background: var(--m-content-row-alt);
+}
+
+:root[data-theme="modern"] .music-row > span:not(.music-cell-num, .music-cell-title) {
+  color: var(--m-label-2);
+}
+
+:root[data-theme="modern"] .music-row-head {
+  min-height: 28px;
+  padding-top: 0;
+  padding-bottom: 0;
+  background: var(--m-glass-strong);
+  -webkit-backdrop-filter: var(--m-glass-blur);
+  backdrop-filter: var(--m-glass-blur);
+  border-bottom: 1px solid var(--m-separator);
+  font-family: var(--m-font);
+  font-size: var(--m-text-footnote);
+  font-weight: 600;
+}
+
+:root[data-theme="modern"] .music-row-head > span,
+:root[data-theme="modern"] .music-row-head > span:not(.music-cell-num, .music-cell-title) {
+  color: var(--m-label-2);
+}
+
+:root[data-theme="modern"] .music-cell-num {
+  color: var(--m-label-2);
+  font-variant-numeric: tabular-nums;
+}
+
+:root[data-theme="modern"] .music-cell-time {
+  font-variant-numeric: tabular-nums;
+}
+
+:root[data-theme="modern"] .music-row:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 3px rgba(0, 122, 255, 0.5);
+}
+
+:root[data-theme="modern"] .music-row.selected:not(.music-row-head),
+:root[data-theme="modern"] .music-row.selected:nth-child(odd):not(.music-row-head) {
+  background: var(--m-accent);
+  color: var(--m-on-accent);
+}
+
+:root[data-theme="modern"] .music-row.selected > span,
+:root[data-theme="modern"] .music-row.selected > span:not(.music-cell-num, .music-cell-title) {
+  color: var(--m-on-accent);
+}
+
+/* The playing song: a speaker in place of its number, title in the accent */
+:root[data-theme="modern"] .music-row.playing .music-cell-num {
+  font-size: 0;
+  display: flex;
+  justify-content: flex-end;
+}
+
+:root[data-theme="modern"] .music-row.playing .music-cell-num::before {
+  content: "";
+  width: 15px;
+  height: 15px;
+  background: var(--m-accent);
+  -webkit-mask: var(--m-content-i-speaker) center / 15px no-repeat;
+  mask: var(--m-content-i-speaker) center / 15px no-repeat;
+}
+
+:root[data-theme="modern"] .music-row.playing:not(.selected) .music-cell-title {
+  color: var(--m-accent-text);
+  font-weight: 500;
+}
+
+:root[data-theme="modern"] .music-row.playing.selected .music-cell-num::before {
+  background: var(--m-on-accent);
+}
+
+:root[data-theme="modern"] .music-statusbar {
+  gap: 4px 16px;
+}
+
+:root[data-theme="modern"] .music-statusbar .win-meta {
+  font-size: var(--m-text-footnote);
+}
+
+/* ==========================================================================
+   MacTerminal — Terminal, Pro profile
+   ========================================================================== */
+
+:root[data-theme="modern"] .terminal-content {
+  background: var(--m-content-term-bg);
+  cursor: text;
+}
+
+:root[data-theme="modern"] .terminal-scroll {
+  padding: 10px 14px 14px;
+  font-family: var(--m-font-mono);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--m-content-term-fg);
+  scrollbar-color: rgba(255, 255, 255, 0.3) transparent;
+}
+
+:root[data-theme="modern"] .terminal-scroll::selection,
+:root[data-theme="modern"] .terminal-scroll ::selection {
+  background: rgba(120, 160, 255, 0.4);
+  color: #ffffff;
+}
+
+:root[data-theme="modern"] .terminal-cmd {
+  color: #ffffff;
+  font-weight: 600;
+}
+
+:root[data-theme="modern"] .terminal-err {
+  color: var(--m-content-term-err);
+  text-decoration: none;
+}
+
+:root[data-theme="modern"] .terminal-prompt {
+  color: #ffffff;
+  font-weight: 600;
+}
+
+:root[data-theme="modern"] .terminal-input-row {
+  gap: 0.6em;
+}
+
+:root[data-theme="modern"] .terminal-input {
+  font-family: var(--m-font-mono);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #ffffff;
+  caret-color: #ffffff;
+}
+
+:root[data-theme="modern"] .terminal-input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+/* ==========================================================================
+   Paint — tool sidebar, a framed 1-bit canvas, a bottom inspector
+   ========================================================================== */
+
+:root[data-theme="modern"] .paint-content {
+  background: var(--m-window-alt);
+}
+
+:root[data-theme="modern"] .paint-tools {
+  gap: 2px;
+  padding: 8px;
+  border-right: 1px solid var(--m-separator);
+  background: var(--m-window-alt);
+}
+
+:root[data-theme="modern"] .paint-tool {
+  min-height: 28px;
+  padding: 4px 12px;
+  border: 0;
+  border-radius: var(--m-radius-control);
+  background: transparent;
+  color: var(--m-label);
+  font-family: var(--m-font);
+  font-size: var(--m-text-body);
+  text-align: left;
+  cursor: default;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :root[data-theme="modern"] .paint-tool:hover:not(.selected) {
+    background: var(--m-fill);
+  }
+}
+
+:root[data-theme="modern"] .paint-tool.selected {
+  background: var(--m-accent);
+  color: var(--m-on-accent);
+  font-weight: 500;
+}
+
+/* Narrow windows and phones: the tools become a scrolling strip above the
+   canvas, so the canvas gets the full width */
+@container (max-width: 560px) {
+  :root[data-theme="modern"] .paint-main {
+    flex-direction: column;
+  }
+
+  :root[data-theme="modern"] .paint-tools {
+    flex-direction: row;
+    overflow-x: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--m-separator);
+    scrollbar-width: none;
+  }
+
+  :root[data-theme="modern"] .paint-tool {
+    flex: none;
+    text-align: center;
+  }
+
+  :root[data-theme="modern"] .paint-canvas-wrap {
+    flex: 1 0 auto;
+    padding: 12px;
+  }
+}
+
+/* The canvas lies on a gray desk like a sheet of paper */
+:root[data-theme="modern"] .paint-canvas-wrap {
+  padding: 14px;
+  background: #e8e8ed;
+}
+
+:root[data-theme="modern"] .paint-canvas {
+  border-radius: 3px;
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.16), 0 1px 3px rgba(0, 0, 0, 0.1),
+    0 8px 22px -8px rgba(0, 0, 0, 0.2);
+}
+
+:root[data-theme="modern"] .paint-bar {
+  gap: 10px 12px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--m-separator);
+  background: var(--m-window-alt);
+}
+
+/* Inks: dithered chips in one rounded strip */
+:root[data-theme="modern"] .paint-swatches {
+  gap: 2px;
+}
+
+:root[data-theme="modern"] .paint-swatch,
+:root[data-theme="modern"] .paint-swatch:first-child {
+  padding: 0;
+  border: 0;
+  border-radius: var(--m-radius-small);
+  overflow: hidden;
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.3);
+  cursor: default;
+}
+
+:root[data-theme="modern"] .paint-swatch-chip {
+  display: block;
+  width: 18px;
+  height: 18px;
+}
+
+:root[data-theme="modern"] .paint-swatch:focus-visible {
+  box-shadow: var(--m-focus-ring);
+}
+
+:root[data-theme="modern"] .paint-swatch.selected {
+  outline: 2px solid var(--m-accent);
+  outline-offset: 2px;
+}
+
+:root[data-theme="modern"] .paint-opacity {
+  gap: 8px;
+}
+
+:root[data-theme="modern"] .paint-opacity .menu-volume-slider {
+  width: 78px;
+}
+
+:root[data-theme="modern"] .paint-opacity .paint-bar-label:last-child {
+  min-width: 2.6em;
+}
+
+/* Brush sizes: a segmented control */
+:root[data-theme="modern"] .paint-sizes {
+  gap: 0;
+  padding: 2px;
+  border-radius: var(--m-radius-control);
+  background: var(--m-fill);
+}
+
+:root[data-theme="modern"] .paint-size {
+  width: 25px;
+  height: 22px;
+  border: 0;
+  border-radius: var(--m-radius-small);
+  background: transparent;
+  cursor: default;
+}
+
+:root[data-theme="modern"] .paint-size.selected {
+  background: var(--m-control);
+  box-shadow: var(--m-shadow-control);
+}
+
+:root[data-theme="modern"] .paint-size:focus-visible {
+  box-shadow: var(--m-focus-ring);
+}
+
+:root[data-theme="modern"] .paint-size-dot,
+:root[data-theme="modern"] .paint-size.selected .paint-size-dot {
+  background: var(--m-label);
+}
+
+:root[data-theme="modern"] .paint-actions {
+  gap: 6px;
+}
+
+:root[data-theme="modern"] .paint-actions .mac-button {
+  font-size: var(--m-text-body);
+  padding-inline: 11px;
+}
+
+/* Clear's "are you sure": an alert over the canvas */
+:root[data-theme="modern"] .paint-confirm-backdrop {
+  background: rgba(0, 0, 0, 0.12);
+}
+
+:root[data-theme="modern"] .paint-confirm {
+  max-width: 280px;
+  padding: 20px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--m-glass-strong);
+  -webkit-backdrop-filter: var(--m-glass-blur);
+  backdrop-filter: var(--m-glass-blur);
+  box-shadow: var(--m-shadow-popover);
+  text-align: center;
+}
+
+:root[data-theme="modern"] .paint-confirm-text {
+  margin: 0 0 16px;
+  font-size: var(--m-text-body);
+  line-height: 1.4;
+}
+
+:root[data-theme="modern"] .paint-confirm-buttons {
+  justify-content: stretch;
+  gap: 8px;
+}
+
+:root[data-theme="modern"] .paint-confirm-buttons .mac-button {
+  flex: 1;
+  font-size: var(--m-text-body);
+}
+
+/* ==========================================================================
+   Calculator
+   ========================================================================== */
+
+/* Full-bleed: the keypad fills the window */
+:root[data-theme="modern"] .calc-content {
+  min-height: calc(100% + 2 * var(--win-pad-y));
+  margin: calc(-1 * var(--win-pad-y)) calc(-1 * var(--win-pad-x));
+  padding: 6px 12px 10px;
+  gap: 6px;
+  background: var(--m-window-alt);
+}
+
+:root[data-theme="modern"] .calc-display {
+  flex: 1 0 auto;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  min-height: 46px;
+  padding: 0 6px;
+  border: 0;
+  background: none;
+  font-family: var(--m-font-display);
+  font-size: 38px;
+  font-weight: 300;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+  color: var(--m-label);
+}
+
+:root[data-theme="modern"] .calc-grid {
+  gap: 7px;
+}
+
+:root[data-theme="modern"] .calc-key {
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--m-radius-pill);
+  background: var(--m-control);
+  box-shadow: var(--m-shadow-control);
+  color: var(--m-label);
+  font-family: var(--m-font);
+  font-size: 19px;
+  font-weight: 500;
+  cursor: default;
+}
+
+:root[data-theme="modern"] .calc-key.wide {
+  text-align: left;
+  padding-left: 19px;
+}
+
+/* Top row (C ± %) in a gray, operators in the accent */
+:root[data-theme="modern"] .calc-key:nth-child(-n + 3) {
+  background: #d8d8dd;
+  box-shadow: none;
+}
+
+:root[data-theme="modern"] .calc-key:is(:nth-child(4n), :last-child) {
+  background: var(--m-accent);
+  box-shadow: none;
+  color: var(--m-on-accent);
+  font-size: 22px;
+}
+
+/* The operator waiting for its second number shows inverted */
+:root[data-theme="modern"] .calc-key.active {
+  background: var(--m-control);
+  box-shadow: inset 0 0 0 2px var(--m-accent);
+  color: var(--m-accent-text);
+}
+
+:root[data-theme="modern"] .calc-key:active {
+  background: var(--m-fill-strong);
+  color: var(--m-label);
+}
+
+:root[data-theme="modern"] .calc-key:is(:nth-child(4n), :last-child):active {
+  background: var(--m-accent-pressed);
+  color: var(--m-on-accent);
+}
+
+:root[data-theme="modern"] .calc-key:focus-visible {
+  box-shadow: var(--m-focus-ring);
+}
+
+/* Phones: round keys sized to the screen, a big readout above them */
+:root[data-theme="modern"] .mac-window--full .calc-content {
+  padding: 12px 16px 20px;
+  gap: 12px;
+}
+
+:root[data-theme="modern"] .mac-window--full .calc-display {
+  font-size: 64px;
+  padding: 0 10px;
+}
+
+:root[data-theme="modern"] .mac-window--full .calc-grid {
+  gap: 12px;
+}
+
+:root[data-theme="modern"] .mac-window--full .calc-key {
+  height: auto;
+  aspect-ratio: 1;
+  font-size: 28px;
+}
+
+:root[data-theme="modern"] .mac-window--full .calc-key:is(:nth-child(4n), :last-child) {
+  font-size: 32px;
+}
+
+:root[data-theme="modern"] .mac-window--full .calc-key.wide {
+  aspect-ratio: auto;
+  padding-left: 30px;
+}
+
+:root[data-theme="modern"] .calc-hint {
+  font-size: var(--m-text-caption);
+  line-height: 1.3;
+  color: var(--m-label-2);
+}
+
+/* Puzzle: raised tiles in a tray */
+:root[data-theme="modern"] .puzzle-content {
+  gap: 14px;
+}
+
+:root[data-theme="modern"] .puzzle-status {
+  max-width: 244px;
+}
+
+:root[data-theme="modern"] .puzzle-frame {
+  grid-template-columns: repeat(4, 54px);
+  grid-template-rows: repeat(4, 54px);
+  gap: 4px;
+  padding: 6px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--m-content-tile);
+}
+
+:root[data-theme="modern"] .puzzle-tile {
+  border-radius: 9px;
+  background: var(--m-control);
+  box-shadow: var(--m-shadow-control);
+  color: var(--m-label);
+  font-family: var(--m-font-display);
+  font-size: var(--m-text-title2);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: default;
+}
+
+:root[data-theme="modern"] .puzzle-tile:active {
+  background: var(--m-window-alt);
+  color: var(--m-label);
+}
+
+:root[data-theme="modern"] .puzzle-tile:focus-visible {
+  box-shadow: var(--m-focus-ring);
+}
+
+:root[data-theme="modern"] .puzzle-blank {
+  background: none;
+}
+
+:root[data-theme="modern"] .puzzle-frame.solved .puzzle-tile {
+  background: var(--m-accent);
+  color: var(--m-on-accent);
+  box-shadow: none;
+}
+
+:root[data-theme="modern"] .puzzle-footer {
+  gap: 10px;
+}
+
+:root[data-theme="modern"] .puzzle-footer .mac-button {
+  font-size: var(--m-text-body);
+}
+
+:root[data-theme="modern"] .puzzle-footer .win-meta {
+  font-size: var(--m-text-footnote);
+}
+
+/* ==========================================================================
+   Trash
+   ========================================================================== */
+
+:root[data-theme="modern"] .trash-intro {
+  margin: 0 0 12px;
+  font-size: var(--m-text-footnote);
+  color: var(--m-label-2);
+}
+
+:root[data-theme="modern"] .trash-item {
+  cursor: default;
+}
+
+/* Finder's icon view: 64px art over a 12px name */
+:root[data-theme="modern"] .trash-item .icon-art {
+  width: 64px;
+  height: 64px;
+}
+
+:root[data-theme="modern"] .trash-item .icon-label {
+  margin-top: 4px;
+  padding: 1px 6px;
+  border: 0;
+  border-radius: var(--m-radius-small);
+  background: none;
+  color: var(--m-label);
+  font-family: var(--m-font);
+  font-size: var(--m-text-footnote);
+  line-height: 1.3;
+}
+
+/* ==========================================================================
+   System Settings
+   ========================================================================== */
+
+/* The window's background turns the grouped gray */
+:root[data-theme="modern"] .settings {
+  min-height: calc(100% + 2 * var(--win-pad-y));
+  margin: calc(-1 * var(--win-pad-y)) calc(-1 * var(--win-pad-x));
+  padding: 20px 20px 24px;
+  gap: 22px;
+  background: var(--m-window-alt);
+  color: var(--m-label);
+}
+
+/* One column of groups, as in System Settings, at a comfortable width */
+:root[data-theme="modern"] .settings {
+  grid-template-columns: minmax(0, 620px);
+  justify-content: center;
+}
+
+/* Each section: a title, then a white rounded group of rows */
+:root[data-theme="modern"] .settings-section {
+  gap: 0;
+  padding: 0;
+  border: 0;
+}
+
+:root[data-theme="modern"] .settings-heading {
+  padding: 0 0 7px 2px;
+  background: none;
+  font-family: var(--m-font);
+  font-size: var(--m-text-body);
+  font-weight: 600;
+  color: var(--m-label);
+}
+
+:root[data-theme="modern"] .settings-section:not(.settings-footer) > :not(legend) {
+  min-height: 40px;
+  padding: 8px 12px;
+  background: var(--m-window);
+}
+
+/* Hairline between rows, inset like System Settings */
+:root[data-theme="modern"] .settings-section:not(.settings-footer) > :not(legend) + :not(legend) {
+  background:
+    linear-gradient(var(--m-separator), var(--m-separator)) 12px 0 / calc(100% - 24px) 1px no-repeat,
+    var(--m-window);
+}
+
+:root[data-theme="modern"] .settings-section:not(.settings-footer) > legend + * {
+  border-top-left-radius: var(--m-radius-panel);
+  border-top-right-radius: var(--m-radius-panel);
+}
+
+:root[data-theme="modern"] .settings-section:not(.settings-footer) > :last-child {
+  border-bottom-left-radius: var(--m-radius-panel);
+  border-bottom-right-radius: var(--m-radius-panel);
+}
+
+:root[data-theme="modern"] .settings-section:not(.settings-footer) {
+  border-radius: var(--m-radius-panel);
+}
+
+:root[data-theme="modern"] .settings-section:not(.settings-footer) > legend + * ,
+:root[data-theme="modern"] .settings-section:not(.settings-footer) > :not(legend) {
+  box-shadow: 0.5px 0 0 rgba(0, 0, 0, 0.06), -0.5px 0 0 rgba(0, 0, 0, 0.06);
+}
+
+/* Rows */
+:root[data-theme="modern"] :is(.settings-row, .settings-toggle) {
+  gap: 8px 14px;
+}
+
+:root[data-theme="modern"] .settings-label {
+  font-size: var(--m-text-body);
+  color: var(--m-label);
+}
+
+:root[data-theme="modern"] .settings-row--choices .settings-label {
+  flex: 1 1 auto;
+}
+
+:root[data-theme="modern"] .settings-row--slider {
+  flex-wrap: nowrap;
+}
+
+:root[data-theme="modern"] .settings-row--slider .settings-label {
+  flex: 1 0 auto;
+}
+
+:root[data-theme="modern"] .settings-row--slider .settings-slider {
+  flex: 0 1 220px;
+  min-width: 80px;
+}
+
+:root[data-theme="modern"] .settings-value {
+  min-width: 4.5ch;
+  text-align: right;
+  color: var(--m-label-2);
+}
+
+/* Radios are drawn by their labels; focus shows on the label */
+:root[data-theme="modern"] .settings label:has(> input[type="radio"]:focus-visible) {
+  outline: none;
+}
+
+/* Switch: a pill track, a white knob that slides across */
+:root[data-theme="modern"] .settings-switch {
+  width: 38px;
+  height: 22px;
+  border: 0;
+  border-radius: var(--m-radius-pill);
+  background:
+    radial-gradient(circle closest-side, #ffffff 0 calc(100% - 1.5px), rgba(0, 0, 0, 0.16) calc(100% - 1px), transparent 100%)
+      0 50% / 22px 22px no-repeat,
+    #d1d1d6;
+  cursor: default;
+  transition: background-position var(--m-dur) var(--m-ease), background-color var(--m-dur) var(--m-ease);
+}
+
+:root[data-theme="modern"] .settings-switch:checked {
+  background:
+    radial-gradient(circle closest-side, #ffffff 0 calc(100% - 1.5px), rgba(0, 0, 0, 0.16) calc(100% - 1px), transparent 100%)
+      100% 50% / 22px 22px no-repeat,
+    var(--m-accent);
+}
+
+:root[data-theme="modern"] .settings-switch:focus-visible {
+  outline: none;
+  box-shadow: var(--m-focus-ring);
+}
+
+/* Segmented control */
+:root[data-theme="modern"] .settings-segmented {
+  padding: 2px;
+  border: 0;
+  border-radius: var(--m-radius-control);
+  background: var(--m-fill);
+}
+
+:root[data-theme="modern"] .settings-segmented label {
+  min-width: 54px;
+  padding: 2px 12px;
+  border-radius: var(--m-radius-small);
+  font-size: var(--m-text-body);
+  line-height: 20px;
+  text-align: center;
+  cursor: default;
+}
+
+:root[data-theme="modern"] .settings-segmented label + label {
+  border-left: 0;
+}
+
+:root[data-theme="modern"] .settings-segmented label.is-selected {
+  background: var(--m-control);
+  color: var(--m-label);
+  font-weight: 500;
+  box-shadow: var(--m-shadow-control);
+}
+
+:root[data-theme="modern"] .settings-segmented label:has(> input:focus-visible) {
+  box-shadow: var(--m-focus-ring);
+}
+
+/* Appearance: the two looks as thumbnails, a blue ring on the chosen one */
+:root[data-theme="modern"] .settings-section:not(.settings-footer) > .settings-theme-choices {
+  padding: 16px 12px 12px;
+}
+
+:root[data-theme="modern"] .settings-theme-choices {
+  gap: 16px;
+}
+
+:root[data-theme="modern"] .settings-theme {
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  justify-items: center;
+  text-align: center;
+  line-height: 1.3;
+  cursor: default;
+}
+
+:root[data-theme="modern"] .settings-theme.is-selected {
+  box-shadow: none;
+}
+
+:root[data-theme="modern"] .settings-theme-preview {
+  max-width: 200px;
+  margin-bottom: 6px;
+  border: 0;
+  border-radius: var(--m-radius-control);
+  overflow: hidden;
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.2), 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+
+:root[data-theme="modern"] .settings-theme.is-selected .settings-theme-preview {
+  box-shadow: 0 0 0 2px var(--m-window), 0 0 0 5px var(--m-accent);
+}
+
+:root[data-theme="modern"] .settings-theme:has(> input:focus-visible) .settings-theme-preview {
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.2), var(--m-focus-ring);
+}
+
+:root[data-theme="modern"] .settings-theme.is-selected:has(> input:focus-visible) .settings-theme-preview {
+  box-shadow: 0 0 0 2px var(--m-window), 0 0 0 5px var(--m-accent), 0 0 0 9px rgba(0, 122, 255, 0.3);
+}
+
+:root[data-theme="modern"] .settings-theme-name,
+:root[data-theme="modern"] .settings-theme.is-selected .settings-theme-name {
+  justify-self: center;
+  margin: 0;
+  padding: 0;
+  background: none;
+  color: var(--m-label);
+  font-family: var(--m-font);
+  font-size: var(--m-text-body);
+  font-weight: 500;
+}
+
+:root[data-theme="modern"] .settings-theme-blurb {
+  font-size: var(--m-text-caption);
+  color: var(--m-label-2);
+}
+
+/* Desktop picture: rounded thumbnails */
+:root[data-theme="modern"] .settings-section:not(.settings-footer) > .settings-wallpapers {
+  padding: 14px 12px;
+}
+
+:root[data-theme="modern"] .settings-wallpapers {
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 14px 12px;
+}
+
+:root[data-theme="modern"] .settings-wallpaper {
+  border: 0;
+  border-radius: var(--m-radius-control);
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.2);
+  cursor: default;
+}
+
+/* The chosen one: a blue ring, set off by a hairline of white */
+:root[data-theme="modern"] .settings-wallpaper.is-selected {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--m-window), 0 0 0 5px var(--m-accent);
+}
+
+:root[data-theme="modern"] .settings-wallpaper:has(> input:focus-visible) {
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.2), var(--m-focus-ring);
+}
+
+:root[data-theme="modern"] .settings-wallpaper.is-selected:has(> input:focus-visible) {
+  box-shadow: 0 0 0 2px var(--m-window), 0 0 0 5px var(--m-accent), 0 0 0 9px rgba(0, 122, 255, 0.3);
+}
+
+:root[data-theme="modern"] .settings-wallpaper-thumb,
+:root[data-theme="modern"] .settings-wallpaper-shuffle img {
+  filter: none;
+}
+
+:root[data-theme="modern"] .settings-wallpaper-name {
+  padding: 2px 8px;
+  border: 0;
+  border-radius: var(--m-radius-pill);
+  background: var(--m-glass-strong);
+  -webkit-backdrop-filter: var(--m-glass-blur);
+  backdrop-filter: var(--m-glass-blur);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
+  font-family: var(--m-font);
+  font-size: var(--m-text-caption);
+  font-weight: 600;
+  color: var(--m-label);
+}
+
+/* Replay tour: one row of its own */
+:root[data-theme="modern"] .settings-footer {
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: var(--m-radius-panel);
+  background: var(--m-window);
+  box-shadow: 0.5px 0 0 rgba(0, 0, 0, 0.06), -0.5px 0 0 rgba(0, 0, 0, 0.06);
+}
+
+:root[data-theme="modern"] .settings-footer .mac-button {
+  font-size: var(--m-text-body);
+}
+
+/* ==========================================================================
+   About This Macintosh, System Notice
+   ========================================================================== */
+
+:root[data-theme="modern"] .mac-window[aria-label="About This Macintosh"] .window-body {
+  text-align: center;
+  font-size: var(--m-text-body);
+  line-height: 1.45;
+}
+
+:root[data-theme="modern"] .mac-window[aria-label="About This Macintosh"] .win-h {
+  margin: 4px 0 4px;
+  font-size: var(--m-text-large);
+}
+
+/* The machine itself, drawn small above its name */
+:root[data-theme="modern"] .mac-window[aria-label="About This Macintosh"] .win-h::before {
+  content: "";
+  display: block;
+  width: 56px;
+  height: 64px;
+  margin: 0 auto 10px;
+  background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 56 64'><rect x='4.5' y='1.5' width='47' height='54' rx='6' fill='%23efeff2' stroke='%23c7c7cc'/><rect x='10.5' y='7.5' width='35' height='27' rx='3' fill='%232c2c2e'/><rect x='13' y='10' width='30' height='22' rx='1.5' fill='%23ffffff'/><rect x='30' y='44' width='14' height='2.5' rx='1.25' fill='%23aeaeb2'/><rect x='8.5' y='55.5' width='39' height='6' rx='2' fill='%23e3e3e8' stroke='%23c7c7cc'/></svg>") center / contain no-repeat;
+}
+
+:root[data-theme="modern"] .mac-window[aria-label="About This Macintosh"] .window-body > p:not(.win-meta) {
+  max-width: none;
+  color: var(--m-label-2);
+}
+
+:root[data-theme="modern"] .mac-window[aria-label="About This Macintosh"] .mac-rule {
+  width: 60%;
+  margin: 16px auto;
+}
+
+:root[data-theme="modern"] .mac-window[aria-label="About This Macintosh"] .win-meta {
+  max-width: 36ch;
+  margin: 0 auto;
+  font-size: var(--m-text-footnote);
+}
+
+:root[data-theme="modern"] .mac-window[aria-label="System Notice"] .window-body p {
+  font-size: var(--m-text-body);
+  line-height: 1.45;
+}
+
+/* ==========================================================================
+   Touch: 44px targets
+   ========================================================================== */
+
+@media (pointer: coarse) {
+  :root[data-theme="modern"] .tour-item {
+    min-height: 44px;
+  }
+
+  :root[data-theme="modern"] .music-row:not(.music-row-head) {
+    min-height: 44px;
+  }
+
+  :root[data-theme="modern"] .music-transport .music-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  :root[data-theme="modern"] .paint-tool,
+  :root[data-theme="modern"] .asteroids-legend-item {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+  }
+
+  :root[data-theme="modern"] .paint-size {
+    width: 40px;
+    height: 40px;
+  }
+
+  :root[data-theme="modern"] .paint-swatch-chip {
+    width: 30px;
+    height: 30px;
+  }
+
+  :root[data-theme="modern"] .write-btn {
+    width: 40px;
+    height: 40px;
+  }
+
+  :root[data-theme="modern"] :is(.write-name, .write-select) {
+    height: 40px;
+    line-height: 40px;
+  }
+
+  :root[data-theme="modern"] .settings-segmented label {
+    padding-top: 10px;
+    padding-bottom: 10px;
+  }
+
+  :root[data-theme="modern"] .settings-section:not(.settings-footer) > :not(legend) {
+    min-height: 48px;
+  }
+
+  :root[data-theme="modern"] .resume-bar a {
+    min-height: 44px;
+  }
+}

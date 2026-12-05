@@ -1,0 +1,416 @@
+/* Modern theme — Liquid Glass.
+
+   The material is defined in modern-tokens.css (--lg-*); this file is the
+   one place that decides what is glass. The rule, after Apple's: glass is
+   the navigation layer that floats over content (the menu bar, menus and
+   popovers, title bars, toolbars, buttons, the Dock), never the content
+   itself (text, lists, photos, canvases stay solid). It loads after the
+   other modern stylesheets, so at equal specificity its rules win.
+
+   Over the desktop photo the glass adapts: Desktop.tsx marks how bright the
+   current photo is under the menu bar and under the Dock (data-menu-tone,
+   data-dock-tone; measured in wallpapers.ts), and the glass and its text
+   turn dark over a night photo the way macOS does. */
+
+:root[data-theme="modern"] {
+  /* The earlier glass tokens follow the material, so every popover drawn
+     with them in the other files is Liquid Glass too */
+  --m-glass: var(--lg-tint);
+  --m-glass-strong: var(--lg-tint-text);
+  --m-glass-blur: var(--lg-backdrop-text);
+  --m-glass-edge: rgba(255, 255, 255, 0.5);
+
+  /* A softer highlight for blue glass, so white text over it keeps 4.5:1 */
+  --lg-glass-shine-soft: radial-gradient(
+    160px circle at var(--lg-x, 30%) var(--lg-y, -40%),
+    rgba(255, 255, 255, 0.2),
+    rgba(255, 255, 255, 0) 62%
+  );
+  /* Glass on a window's own surface (toolbars, controls): white enough to
+     read as a raised lens over the white and light-gray sheets */
+  --lg-glass-on-sheet: linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(246, 246, 249, 0.86));
+  --lg-glass-on-sheet-hover: linear-gradient(180deg, #ffffff, rgba(250, 250, 252, 0.94));
+  --lg-glass-on-sheet-pressed: linear-gradient(180deg, rgba(236, 236, 241, 0.98), rgba(228, 228, 234, 0.94));
+}
+
+/* --- Menu bar: clear glass that follows the photo ----------------------- */
+
+:root[data-theme="modern"] .menu-bar {
+  border-bottom-color: transparent;
+  transition: color var(--m-dur) var(--m-ease);
+}
+
+:root[data-theme="modern"] .menu-bar::before {
+  background: var(--lg-tint-clear);
+  -webkit-backdrop-filter: var(--lg-backdrop-text);
+  backdrop-filter: var(--lg-backdrop-text);
+  box-shadow: inset 0 -0.5px 0 rgba(255, 255, 255, 0.45), 0 0.5px 0 rgba(0, 0, 0, 0.06);
+  transition: background-color var(--m-dur) var(--m-ease);
+}
+
+/* A mid-bright photo: a little more tint keeps dark text above 4.5:1 */
+:root[data-theme="modern"] .desktop-root[data-menu-tone="mid"] .menu-bar::before {
+  background: rgba(255, 255, 255, 0.34);
+}
+
+/* A night photo: dark glass, white text */
+:root[data-theme="modern"] .desktop-root[data-menu-tone="dark"] .menu-bar {
+  color: #ffffff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+}
+
+:root[data-theme="modern"] .desktop-root[data-menu-tone="dark"] .menu-bar::before {
+  background: var(--lg-tint-dark);
+  box-shadow: inset 0 -0.5px 0 rgba(255, 255, 255, 0.16);
+}
+
+:root[data-theme="modern"] .desktop-root[data-menu-tone="dark"] .menu-sfx,
+:root[data-theme="modern"] .desktop-root[data-menu-tone="dark"] .menu-sfx:hover,
+:root[data-theme="modern"] .desktop-root[data-menu-tone="dark"] .menu-sfx-wrap:hover .menu-sfx {
+  color: #ffffff;
+}
+
+:root[data-theme="modern"] .desktop-root[data-menu-tone="dark"] .menu-title:hover .menu-title-label,
+:root[data-theme="modern"] .desktop-root[data-menu-tone="dark"] .menu-sfx:hover,
+:root[data-theme="modern"] .desktop-root[data-menu-tone="dark"] .menu-sfx-wrap:hover .menu-sfx {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+:root[data-theme="modern"] .desktop-root[data-menu-tone="dark"] .menu-title.open .menu-title-label {
+  background: rgba(255, 255, 255, 0.26);
+}
+
+/* --- Menus and popovers ---------------------------------------------------- */
+
+:root[data-theme="modern"] .menu-dropdown,
+:root[data-theme="modern"] .menu-volume-panel {
+  background: var(--lg-shine), var(--lg-tint-text);
+  -webkit-backdrop-filter: var(--lg-backdrop-text);
+  backdrop-filter: var(--lg-backdrop-text);
+  border-radius: 14px;
+  box-shadow: var(--lg-rim), var(--lg-body), var(--lg-edge), var(--lg-lift);
+  color: var(--m-label);
+  text-shadow: none;
+}
+
+:root[data-theme="modern"] .menu-item {
+  border-radius: 8px;
+}
+
+/* --- Windows: the content scrolls up under a glass title bar ---------------
+   (Apple's scroll edge effect.) The title bar is laid over the top of the
+   body instead of stacked above it, and the body's padding makes room, so a
+   window's size and the first line of its content stay where they were.
+   :where() keeps these at the specificity of the chrome file's base rules;
+   the phone layout's own rules (.mac-window--full) still win. The lightbox
+   sizes itself around a stacked title bar, so it keeps one. */
+
+:root[data-theme="modern"] .mac-window {
+  --m-titlebar-h: 30px;
+}
+
+:root[data-theme="modern"] .mac-window--full {
+  --m-titlebar-h: 45px;
+}
+
+:root[data-theme="modern"] :where(.mac-window:not(.lightbox-window)) > .title-bar,
+:root[data-theme="modern"] :where(.mac-window:not(.lightbox-window)) > .title-bar.active {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  /* Over the body; under the resize edges (z-index 2) */
+  z-index: 1;
+  height: var(--m-titlebar-h);
+  border-bottom: 0;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.66));
+  -webkit-backdrop-filter: blur(16px) saturate(180%);
+  backdrop-filter: blur(16px) saturate(180%);
+  box-shadow: inset 0 -0.5px 0 rgba(0, 0, 0, 0.07);
+}
+
+:root[data-theme="modern"] :where(.mac-window:not(.lightbox-window)) > .title-bar:not(.active) {
+  background: linear-gradient(180deg, rgba(246, 246, 248, 0.95), rgba(246, 246, 248, 0.8));
+}
+
+:root[data-theme="modern"] :where(.mac-window:not(.lightbox-window)) > .window-body {
+  /* Its own stacking context: nothing inside can paint over the title bar */
+  isolation: isolate;
+  padding-top: calc(var(--win-pad-y) + var(--m-titlebar-h));
+  scroll-padding-top: var(--m-titlebar-h);
+  border-radius: var(--m-radius-window);
+}
+
+/* --- Buttons: glass capsules ----------------------------------------------- */
+
+:root[data-theme="modern"] .mac-button {
+  border-radius: var(--m-radius-pill);
+  background: var(--lg-shine), var(--lg-glass-on-sheet);
+  box-shadow: var(--lg-rim), var(--lg-edge), var(--lg-lift-small);
+  transition:
+    transform var(--m-dur-fast) var(--m-ease),
+    box-shadow var(--m-dur-fast) var(--m-ease);
+}
+
+:root[data-theme="modern"] .mac-button:hover:not(:disabled) {
+  background: var(--lg-shine), var(--lg-glass-on-sheet-hover);
+  box-shadow: var(--lg-rim), var(--lg-edge), var(--lg-lift-small);
+}
+
+:root[data-theme="modern"] .mac-button:active:not(:disabled) {
+  background: var(--lg-glass-on-sheet-pressed);
+  box-shadow: var(--lg-rim), var(--lg-edge);
+}
+
+/* Prominent glass: the primary action */
+:root[data-theme="modern"] .mac-button.default,
+:root[data-theme="modern"] .mac-button.default:hover:not(:disabled) {
+  background: var(--lg-glass-shine-soft), var(--lg-prominent);
+  color: var(--m-on-accent);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.42),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.14),
+    0 0 0 0.5px rgba(0, 50, 120, 0.5),
+    0 4px 12px -6px rgba(0, 80, 200, 0.6);
+}
+
+:root[data-theme="modern"] .mac-button.default:active:not(:disabled) {
+  background: var(--lg-prominent);
+  filter: brightness(0.9);
+}
+
+:root[data-theme="modern"] .mac-button:focus-visible,
+:root[data-theme="modern"] .mac-button.default:focus-visible {
+  box-shadow: var(--m-focus-ring), var(--lg-edge), var(--lg-lift-small);
+}
+
+/* The glass gives a little under the finger, and springs back */
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-theme="modern"] .mac-button:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+}
+
+/* --- Toolbars inside apps: grouped glass ----------------------------------
+   Controls that belong together share one piece of glass (Apple's
+   GlassEffectContainer) instead of each being its own. */
+
+/* AndyWrite: format groups and fields are capsules on the toolbar */
+:root[data-theme="modern"] .write-toolbar {
+  background: transparent;
+  border-bottom-color: transparent;
+}
+
+:root[data-theme="modern"] .write-group {
+  border-radius: var(--m-radius-pill);
+  padding: 2px;
+  background: var(--lg-shine), var(--lg-glass-on-sheet);
+  box-shadow: var(--lg-rim), var(--lg-edge), var(--lg-lift-small);
+}
+
+:root[data-theme="modern"] .write-group .write-btn {
+  border-radius: var(--m-radius-pill);
+}
+
+:root[data-theme="modern"] :is(.write-name, .write-select) {
+  border-radius: var(--m-radius-pill);
+  background-color: rgba(255, 255, 255, 0.92);
+  box-shadow: var(--lg-rim), var(--lg-edge), var(--lg-lift-small);
+}
+
+/* AndyMusic: the transport is one capsule */
+:root[data-theme="modern"] .music-deck {
+  background: transparent;
+}
+
+:root[data-theme="modern"] .music-transport {
+  padding: 3px;
+  border-radius: var(--m-radius-pill);
+  background: var(--lg-shine), var(--lg-glass-on-sheet);
+  box-shadow: var(--lg-rim), var(--lg-edge), var(--lg-lift-small);
+}
+
+/* Paint: a floating glass sidebar and a floating tool strip, inset from the
+   window's edges */
+:root[data-theme="modern"] .paint-tools {
+  margin: 8px 0 8px 8px;
+  border-right: 0;
+  border-radius: 14px;
+  background: var(--lg-shine), var(--lg-glass-on-sheet);
+  box-shadow: var(--lg-rim), var(--lg-edge), var(--lg-lift-small);
+}
+
+:root[data-theme="modern"] .paint-bar {
+  margin: 0 8px 8px;
+  border-top: 0;
+  border-radius: 16px;
+  background: var(--lg-shine), var(--lg-glass-on-sheet);
+  box-shadow: var(--lg-rim), var(--lg-edge), var(--lg-lift-small);
+}
+
+/* Asteroids: the controls under the scene */
+:root[data-theme="modern"] .asteroids-footer {
+  padding: 6px 8px;
+  border-radius: 16px;
+  background: var(--lg-shine), var(--lg-glass-on-sheet);
+  box-shadow: var(--lg-rim), var(--lg-edge), var(--lg-lift-small);
+}
+
+/* Settings: a segmented control is a glass track with a lifted lens on the
+   chosen segment */
+:root[data-theme="modern"] .settings-segmented {
+  padding: 2px;
+  border-radius: var(--m-radius-pill);
+  background: var(--m-fill);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+:root[data-theme="modern"] .settings-segmented label {
+  border-radius: var(--m-radius-pill);
+}
+
+:root[data-theme="modern"] .settings-segmented label.is-selected {
+  background: var(--lg-shine), var(--lg-glass-on-sheet-hover);
+  box-shadow: var(--lg-rim), var(--lg-edge), var(--lg-lift-small);
+}
+
+/* --- The Dock ---------------------------------------------------------------- */
+
+:root[data-theme="modern"] .m-dock-shelf {
+  border-radius: 24px;
+  padding: 5px 7px 4px;
+}
+
+:root[data-theme="modern"] .m-dock-shelf::before {
+  background: var(--lg-shine), var(--lg-tint);
+  -webkit-backdrop-filter: var(--lg-backdrop);
+  backdrop-filter: var(--lg-backdrop);
+  box-shadow: var(--lg-rim), var(--lg-body), var(--lg-edge), var(--lg-lift);
+}
+
+/* Over a dark photo the Dock's glass darkens; its marks turn light */
+:root[data-theme="modern"] .desktop-root[data-dock-tone="dark"] .m-dock-shelf::before {
+  background: var(--lg-shine), var(--lg-tint-dark);
+}
+
+:root[data-theme="modern"] .desktop-root[data-dock-tone="dark"] .m-dock-dot {
+  background: rgba(255, 255, 255, 0.9);
+}
+
+:root[data-theme="modern"] .desktop-root[data-dock-tone="dark"] .m-dock-divider {
+  background: rgba(255, 255, 255, 0.3);
+}
+
+/* The name above an icon: a small capsule of glass */
+:root[data-theme="modern"] .m-dock-tip {
+  padding: 4px 11px;
+  border-radius: var(--m-radius-pill);
+  background: var(--lg-tint-text);
+  -webkit-backdrop-filter: var(--lg-backdrop-text);
+  backdrop-filter: var(--lg-backdrop-text);
+  box-shadow: var(--lg-rim), var(--lg-edge), var(--lg-lift-small);
+}
+
+/* --- Other floating panels ------------------------------------------------- */
+
+:root[data-theme="modern"] :is(.write-save-menu, .paint-confirm, .shadow-caption) {
+  border-radius: 14px;
+  box-shadow: var(--lg-rim), var(--lg-body), var(--lg-edge), var(--lg-lift);
+}
+
+:root[data-theme="modern"] .shadow-skip,
+:root[data-theme="modern"] .shadow-skip:hover:not(:disabled) {
+  background: var(--lg-shine), var(--lg-tint-text);
+  box-shadow: var(--lg-rim), var(--lg-edge), var(--lg-lift);
+}
+
+/* --- Campus: the world runs under the glass ----------------------------------
+   The 3D view extends up under the window's title bar (Apple's background
+   extension for media under navigation); its HUD is floating glass. */
+
+:root[data-theme="modern"] .campus-content {
+  margin-top: calc(-1 * (var(--win-pad-y) + var(--m-titlebar-h)));
+  height: calc(100% + 2 * var(--win-pad-y) + var(--m-titlebar-h));
+  background: #c9d7e4;
+}
+
+:root[data-theme="modern"] .campus-content:focus-visible {
+  outline: none;
+  box-shadow: inset var(--m-focus-ring);
+}
+
+:root[data-theme="modern"] .campus-place,
+:root[data-theme="modern"] .campus-actions {
+  top: calc(var(--m-titlebar-h) + 10px);
+}
+
+/* on a phone the actions sit at the bottom, by the thumb (App.css) */
+@media (max-width: 560px) {
+  :root[data-theme="modern"] .campus-actions {
+    top: auto;
+  }
+}
+
+:root[data-theme="modern"] .campus-place {
+  padding: 6px 14px;
+  border: 0;
+  border-radius: var(--m-radius-pill);
+  background: var(--lg-tint-text);
+  -webkit-backdrop-filter: var(--lg-backdrop-text);
+  backdrop-filter: var(--lg-backdrop-text);
+  box-shadow: var(--lg-rim), var(--lg-edge), var(--lg-lift-small);
+  color: var(--m-label);
+  font-family: var(--m-font);
+  font-size: var(--m-text-callout);
+  font-weight: 600;
+}
+
+:root[data-theme="modern"] .campus-goto select {
+  height: 30px;
+  padding: 0 28px 0 12px;
+  border: 0;
+  border-radius: var(--m-radius-pill);
+  background-color: var(--lg-tint-text);
+  -webkit-backdrop-filter: var(--lg-backdrop-text);
+  backdrop-filter: var(--lg-backdrop-text);
+  box-shadow: var(--lg-rim), var(--lg-edge), var(--lg-lift-small);
+  font-family: var(--m-font);
+  font-size: var(--m-text-body);
+  font-weight: 500;
+}
+
+:root[data-theme="modern"] :is(.campus-hint, .campus-credit) {
+  padding: 3px 10px;
+  border: 0;
+  border-radius: var(--m-radius-pill);
+  background: var(--lg-tint-text);
+  -webkit-backdrop-filter: var(--lg-backdrop-text);
+  backdrop-filter: var(--lg-backdrop-text);
+  box-shadow: var(--lg-rim), var(--lg-edge);
+  color: var(--m-label-2);
+  font-family: var(--m-font);
+  font-size: var(--m-text-caption);
+}
+
+:root[data-theme="modern"] .campus-credit a {
+  color: var(--m-label-2);
+}
+
+:root[data-theme="modern"] .campus-stick {
+  border: 0;
+  background: var(--lg-shine), var(--lg-tint);
+  -webkit-backdrop-filter: var(--lg-backdrop);
+  backdrop-filter: var(--lg-backdrop);
+  box-shadow: var(--lg-rim), var(--lg-body), var(--lg-edge), var(--lg-lift);
+}
+
+:root[data-theme="modern"] .campus-stick-knob {
+  background: var(--lg-glass-on-sheet-hover);
+  box-shadow: var(--lg-rim), var(--lg-edge), var(--lg-lift-small);
+}
+
+:root[data-theme="modern"] .campus-loading {
+  font-family: var(--m-font);
+  font-size: var(--m-text-body);
+  color: var(--m-label-2);
+}

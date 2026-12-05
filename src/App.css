@@ -36,117 +36,6 @@
   color: #ffffff;
 }
 
-/* News ticker — scrolling headline wire between the menus and the clock */
-.menu-ticker {
-  /* Grow factor sets how much of the bar's free space the wire claims; the
-     auto side margins split the rest evenly so the wire sits centred
-     between the menus and the SFX/clock controls. Trimmed 25% (1 → 0.75)
-     to shrink the ticker section. */
-  flex: 0.75 1 0%;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  overflow: hidden;
-  margin: 0 auto;
-  padding: 0 12px;
-  cursor: pointer;
-  opacity: 0.85;
-}
-
-/* While the ticker is visible it owns the centring margins, so the SFX/clock
-   group must give up its own auto margin or the wire gets pushed off-centre.
-   (When the ticker isn't rendered — wire down, or phone widths — the
-   SFX group's default margin-left:auto keeps it pinned right.) */
-@media (min-width: 681px) {
-  .menu-bar:has(.menu-ticker) .menu-sfx-wrap {
-    margin-left: 0;
-  }
-}
-
-.menu-ticker:hover {
-  opacity: 1;
-}
-
-.menu-ticker-track {
-  display: flex;
-  white-space: nowrap;
-  will-change: transform;
-  animation: menu-ticker-scroll linear infinite;
-}
-
-/* Pause the wire while the reader hovers over it */
-.menu-ticker:hover .menu-ticker-track {
-  animation-play-state: paused;
-}
-
-.menu-ticker-text {
-  padding-right: 56px;
-}
-
-@keyframes menu-ticker-scroll {
-  from {
-    transform: translateX(0);
-  }
-  to {
-    transform: translateX(-50%);
-  }
-}
-
-/* Too cramped for a wire on phones — menus + clock take priority */
-@media (max-width: 680px) {
-  .menu-ticker {
-    display: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .menu-ticker-track {
-    animation: none;
-  }
-}
-
-/* Now-playing — a compact "currently playing" indicator that sits just before
-   the SFX/clock group. Seeded from the top 10, then mirrors AndyMusic. */
-.menu-now-playing {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 200px;
-  padding: 0 11px;
-  background: none;
-  border: none;
-  color: #000000;
-  font: inherit;
-  cursor: pointer;
-  overflow: hidden;
-  white-space: nowrap;
-  opacity: 0.85;
-}
-
-.menu-now-playing:hover {
-  background: #000000;
-  color: #ffffff;
-  opacity: 1;
-}
-
-.menu-now-playing-note {
-  flex: none;
-}
-
-.menu-now-playing-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* When the bar gets tight, the decorative now-playing chip steps aside so the
-   news ticker keeps a usable, scrolling width. */
-@media (max-width: 1080px) {
-  .menu-now-playing {
-    display: none;
-  }
-}
-
 /* SFX controls — mute toggle + hover volume slider, just before the clock */
 .menu-sfx-wrap {
   margin-left: auto;
@@ -906,13 +795,25 @@
   touch-action: none;
 }
 
-/* Lifted over the windows only while an icon is being dragged */
-.desktop-icons-layer--active {
-  z-index: var(--z-icon-drag);
+/* The icons last moved sit over the rest, as in the Finder */
+.desktop-icons-layer .desktop-icon.raised {
+  z-index: 4;
 }
 
-.desktop-icon.dragging {
-  z-index: 50;
+/* While icons are dragged, copies of them ride a layer over every window
+   (see Desktop.tsx); the originals stay in the icon layer, under the windows,
+   holding the pointer capture but not drawn. */
+.desktop-icons-layer .desktop-icon.dragging {
+  opacity: 0;
+}
+
+.desktop-icon-drag-layer {
+  z-index: var(--z-icon-drag);
+  pointer-events: none;
+}
+
+.desktop-icon-drag-layer .desktop-icon {
+  pointer-events: none;
 }
 
 /* --- iOS-style app tiles (compact / mobile icon mode) ---------------------
@@ -960,13 +861,15 @@
 .paint-content,
 .write-content,
 .music-content,
-.terminal-content {
+.terminal-content,
+.campus-content {
   margin: calc(-1 * var(--win-pad-y)) calc(-1 * var(--win-pad-x));
 }
 
 .write-content,
 .music-content,
-.terminal-content {
+.terminal-content,
+.campus-content {
   height: calc(100% + 2 * var(--win-pad-y));
 }
 
@@ -1073,7 +976,7 @@
 
 /* Phone-sized screens (mirrors isCompactIcons in windowBounds.ts): the
    File/Edit/View menus don't earn their space — apps open from the icon
-   grid, and Edit/View are decorative. Keep the Apple menu, ticker & clock. */
+   grid, and Edit/View are decorative. Keep the Apple menu and clock. */
 @media (max-width: 767px), (max-height: 519px) {
   .menu-title--desktop-only {
     display: none;
@@ -1371,79 +1274,6 @@
 .chess-review-actions .mac-button:disabled {
   opacity: 0.5;
   cursor: default;
-}
-
-/* --- News window ----------------------------------------------------------- */
-.news-masthead {
-  text-align: center;
-}
-
-.news-dateline {
-  margin-top: 6px;
-}
-
-.news-status {
-  text-align: center;
-  margin: 24px 0;
-}
-
-.news-status .mac-button {
-  margin-top: 8px;
-}
-
-.news-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.news-item {
-  display: flex;
-  gap: 8px;
-  padding: 7px 0;
-  border-bottom: 1px dotted rgba(0, 0, 0, 0.35);
-}
-
-.news-rank {
-  min-width: 2.1em;
-  text-align: right;
-  opacity: 0.6;
-}
-
-.news-body {
-  display: block;
-  min-width: 0;
-}
-
-.news-headline {
-  color: #000000;
-  text-decoration: none;
-}
-
-.news-headline:hover {
-  text-decoration: underline;
-}
-
-.news-source {
-  opacity: 0.55;
-  font-size: 0.85em;
-}
-
-.news-byline {
-  display: block;
-  font-size: 0.8em;
-  opacity: 0.65;
-  margin-top: 2px;
-}
-
-.news-byline a {
-  color: #000000;
-}
-
-.news-footer {
-  display: flex;
-  align-items: center;
-  gap: 14px;
 }
 
 /* --- Asteroids window ------------------------------------------------------ */
@@ -2045,10 +1875,14 @@
   margin: 0;
 }
 
-/* --- Games folder ----------------------------------------------------------- */
+/* --- Apps folder ------------------------------------------------------------ */
+/* A grid, so a second row lines up under the first the way Finder's icon
+   view does */
 .folder-app-row {
-  display: flex;
-  gap: 26px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  justify-items: center;
+  gap: 18px 8px;
   margin-top: 12px;
 }
 
@@ -2084,166 +1918,6 @@
   font-family: "Press Start 2P", monospace;
   font-size: 9px;
   padding: 2px 4px;
-}
-
-/* --- Minesweeper ------------------------------------------------------------ */
-.mine-content {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  outline: none;
-}
-
-.mine-status {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  width: 100%;
-  max-width: 300px;
-}
-
-.mine-counter {
-  font-family: "Press Start 2P", monospace;
-  font-size: 13px;
-  border: 2px solid #000000;
-  padding: 5px 7px;
-  min-width: 58px;
-  text-align: center;
-}
-
-.mine-face {
-  font-family: "Press Start 2P", monospace;
-  font-size: 11px;
-  padding: 6px 10px;
-}
-
-.mine-grid {
-  display: grid;
-  grid-template-columns: repeat(9, 30px);
-  grid-auto-rows: 30px;
-  border: 2px solid #000000;
-}
-
-.mine-cell {
-  font-family: "Press Start 2P", monospace;
-  font-size: 11px;
-  background: #ffffff;
-  color: #000000;
-  border: 1px solid #000000;
-  /* unrevealed cells get the classic 50%-dither "raised" texture */
-  background-image: repeating-conic-gradient(
-    rgba(0, 0, 0, 0.18) 0% 25%,
-    #ffffff 0% 50%
-  );
-  background-size: 4px 4px;
-  cursor: pointer;
-  padding: 0;
-  line-height: 1;
-}
-
-.mine-cell.revealed {
-  background-image: none;
-  cursor: default;
-}
-
-.mine-cell.boom {
-  background: #000000;
-  color: #ffffff;
-}
-
-.mine-footer {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-  justify-content: center;
-}
-
-.mine-flag-on {
-  background: #000000;
-  color: #ffffff;
-}
-
-/* --- Snake ------------------------------------------------------------------ */
-.snake-content {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-  outline: none;
-}
-
-.snake-status {
-  display: flex;
-  justify-content: space-between;
-  width: 100%;
-  max-width: 320px;
-  font-family: "Press Start 2P", monospace;
-  font-size: 10px;
-}
-
-.snake-board-wrap {
-  position: relative;
-  line-height: 0;
-}
-
-.snake-board {
-  border: 2px solid #000000;
-  image-rendering: pixelated;
-  max-width: 100%;
-  height: auto;
-}
-
-.snake-overlay {
-  position: absolute;
-  inset: 2px;
-  background: rgba(255, 255, 255, 0.88);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-}
-
-.snake-dpad {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-}
-
-.snake-dpad .mac-button {
-  min-width: 52px;
-}
-
-.snake-dpad-row {
-  display: flex;
-  gap: 4px;
-}
-
-/* The D-pad is for fingers — hide it where a keyboard is the norm */
-@media (hover: hover) and (pointer: fine) {
-  .snake-dpad {
-    display: none;
-  }
-}
-
-/* Game hints that name keys or right-click show only where there's a mouse
-   and keyboard (the D-pad's query); touch screens get their own wording. */
-.hint-touch {
-  display: none;
-}
-
-@media not all and (hover: hover) and (pointer: fine) {
-  .hint-keys {
-    display: none;
-  }
-
-  .hint-touch {
-    display: inline;
-  }
 }
 
 /* --- Screensaver ------------------------------------------------------------ */
@@ -2502,169 +2176,6 @@
   align-items: center;
   gap: 8px;
   text-align: center;
-}
-
-/* --- Achievements window ------------------------------------------------------- */
-.achv-content {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-
-.achv-list {
-  list-style: none;
-  margin: 8px 0 0;
-  padding: 0;
-  border: 2px solid #000000;
-}
-
-.achv-item {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 9px 12px;
-  border-bottom: 1px solid #000000;
-}
-
-.achv-item:last-child {
-  border-bottom: none;
-}
-
-.achv-item.locked {
-  background: repeating-conic-gradient(#00000014 0% 25%, #ffffff00 0% 100%);
-  background-size: 4px 4px;
-}
-
-.achv-item.locked .achv-title,
-.achv-item.locked .achv-desc {
-  opacity: 0.55;
-}
-
-.achv-badge {
-  width: 34px;
-  height: 34px;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: 2px solid #000000;
-  border-radius: 50%;
-  background: #ffffff;
-  font-family: "Press Start 2P", monospace;
-  font-size: 11px;
-}
-
-.achv-item.earned .achv-badge {
-  background: #000000;
-  color: #ffffff;
-}
-
-.achv-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.achv-title {
-  font-family: "Press Start 2P", monospace;
-  font-size: 9px;
-}
-
-.achv-desc {
-  font-size: 15px;
-  line-height: 1.3;
-}
-
-.achv-when {
-  margin-left: auto;
-  flex-shrink: 0;
-  white-space: nowrap;
-}
-
-.achv-footer {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 10px;
-  margin-top: 12px;
-  min-height: 30px;
-}
-
-/* --- Achievement toast ----------------------------------------------------------
-   Non-interactive by design: pointer events fall straight through. */
-.achv-toast {
-  position: fixed;
-  top: 36px;
-  right: 10px;
-  z-index: var(--z-toast);
-  pointer-events: none;
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  background: #ffffff;
-  border: 3px solid #000000;
-  box-shadow: 5px 5px 0 0 rgba(0, 0, 0, 0.45);
-  padding: 14px 22px 14px 15px;
-  animation: achv-toast-in 0.25s steps(4) both;
-}
-
-.achv-toast.leaving {
-  animation: achv-toast-out 0.3s steps(4) both;
-}
-
-@keyframes achv-toast-in {
-  from {
-    transform: translateY(-80px);
-    opacity: 0;
-  }
-  to {
-    transform: translateY(0);
-    opacity: 1;
-  }
-}
-
-@keyframes achv-toast-out {
-  from {
-    transform: translateY(0);
-    opacity: 1;
-  }
-  to {
-    transform: translateY(-80px);
-    opacity: 0;
-  }
-}
-
-.achv-toast-glyph {
-  width: 44px;
-  height: 44px;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: 2px solid #000000;
-  border-radius: 50%;
-  background: #000000;
-  color: #ffffff;
-  font-family: "Press Start 2P", monospace;
-  font-size: 14px;
-}
-
-.achv-toast-body {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.achv-toast-title {
-  font-family: "Press Start 2P", monospace;
-  font-size: 11px;
-}
-
-.achv-toast-name {
-  font-family: "VT323", monospace;
-  font-size: 24px;
-  line-height: 1;
 }
 
 /* --- AndyMusic window ----------------------------------------------------- */
@@ -3533,4 +3044,432 @@
 
 .orbit-machine {
   z-index: 1000;
+}
+
+/* --- Control Panel (Settings) ---------------------------------------------
+   System 1's Control Panel: boxed 1-bit panels, inverted selections, X-box
+   checkboxes. The modern look restyles the same markup (theme/ files). */
+.settings {
+  display: grid;
+  gap: 14px;
+  font-family: "VT323", monospace;
+  font-size: 20px;
+}
+
+@container (min-width: 560px) {
+  .settings {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .settings-section--wide {
+    grid-column: 1 / -1;
+  }
+}
+
+.settings-section {
+  margin: 0;
+  min-width: 0;
+  border: 2px solid #000000;
+  padding: 8px 12px 12px;
+  display: grid;
+  gap: 8px;
+  align-content: start;
+}
+
+.settings-heading {
+  font-family: "Press Start 2P", monospace;
+  font-size: 10px;
+  padding: 0 6px;
+  background: #ffffff;
+}
+
+/* Radio inputs stay in the tab order but are drawn by their labels */
+.settings input[type="radio"] {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  pointer-events: none;
+}
+
+.settings label:has(> input[type="radio"]:focus-visible) {
+  outline: 2px dotted #000000;
+  outline-offset: 2px;
+}
+
+/* Appearance: two cards with a drawing of each look */
+.settings-theme-choices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.settings-theme {
+  position: relative;
+  display: grid;
+  gap: 4px;
+  padding: 8px;
+  border: 2px solid #000000;
+  cursor: pointer;
+  line-height: 1.1;
+}
+
+.settings-theme.is-selected {
+  box-shadow: inset 0 0 0 2px #000000;
+}
+
+.settings-theme-preview {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid #000000;
+}
+
+.settings-theme-name {
+  font-family: "Press Start 2P", monospace;
+  font-size: 10px;
+  justify-self: start;
+  padding: 3px 5px;
+  margin-top: 4px;
+}
+
+.settings-theme.is-selected .settings-theme-name {
+  background: #000000;
+  color: #ffffff;
+}
+
+.settings-theme-blurb {
+  font-size: 18px;
+}
+
+/* Desktop picture: a grid of the photos, plus Shuffle */
+.settings-wallpapers {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+  gap: 10px;
+}
+
+.settings-wallpaper {
+  position: relative;
+  display: block;
+  aspect-ratio: 16 / 10;
+  border: 2px solid #000000;
+  cursor: pointer;
+  overflow: hidden;
+  background: #ffffff;
+}
+
+.settings-wallpaper.is-selected {
+  outline: 3px solid #000000;
+  outline-offset: 2px;
+}
+
+.settings-wallpaper-thumb,
+.settings-wallpaper-shuffle img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: grayscale(1) contrast(1.15);
+}
+
+.settings-wallpaper-shuffle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+  width: 100%;
+  height: 100%;
+}
+
+.settings-wallpaper-shuffle img {
+  min-height: 0;
+}
+
+.settings-wallpaper-name {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  padding: 2px 6px;
+  background: #ffffff;
+  border: 1px solid #000000;
+  font-family: "Press Start 2P", monospace;
+  font-size: 8px;
+}
+
+/* Rows */
+.settings-row,
+.settings-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px 14px;
+  flex-wrap: wrap;
+  min-height: 30px;
+}
+
+.settings-toggle {
+  justify-content: space-between;
+  cursor: pointer;
+}
+
+.settings-label {
+  flex: 1 1 auto;
+}
+
+.settings-row .settings-label {
+  flex: 0 0 auto;
+}
+
+/* Label on its own line, slider and readout under it */
+.settings-row--slider .settings-label {
+  flex-basis: 100%;
+}
+
+.settings-value {
+  min-width: 4ch;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 1-bit slider, the menu bar's volume control at a larger size */
+.settings-slider {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: 1 1 120px;
+  height: 20px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.settings-slider::-webkit-slider-runnable-track {
+  height: 2px;
+  background: #000000;
+}
+
+.settings-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 18px;
+  margin-top: -8px;
+  background: #ffffff;
+  border: 2px solid #000000;
+  border-radius: 0;
+}
+
+.settings-slider::-moz-range-track {
+  height: 2px;
+  background: #000000;
+}
+
+.settings-slider::-moz-range-thumb {
+  width: 8px;
+  height: 14px;
+  background: #ffffff;
+  border: 2px solid #000000;
+  border-radius: 0;
+}
+
+/* Checkbox drawn as the System 1 box: empty, or crossed when on */
+.settings-switch {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  border: 2px solid #000000;
+  background: #ffffff;
+  cursor: pointer;
+}
+
+.settings-switch:checked {
+  background:
+    linear-gradient(to top right, transparent calc(50% - 1px), #000000 calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px)),
+    linear-gradient(to bottom right, transparent calc(50% - 1px), #000000 calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px)),
+    #ffffff;
+}
+
+/* Segmented choices (screen saver delay, double-click speed) */
+.settings-segmented {
+  display: inline-flex;
+  border: 2px solid #000000;
+}
+
+.settings-segmented label {
+  position: relative;
+  padding: 1px 10px;
+  cursor: pointer;
+}
+
+.settings-segmented label + label {
+  border-left: 2px solid #000000;
+}
+
+.settings-segmented label.is-selected {
+  background: #000000;
+  color: #ffffff;
+}
+
+.settings-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  border-style: dotted;
+}
+
+/* --- Campus: Carnegie Mellon, open world ------------------------------------
+   The 3D view fills the window (full-bleed, above); the HUD floats over it
+   in the System 1 manner: white boxes, black rules, pixel type. */
+.campus-content {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+  background: #ffffff;
+  outline: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.campus-content:focus-visible {
+  outline: 2px dotted #000000;
+  outline-offset: -5px;
+}
+
+.campus-canvas {
+  position: absolute !important;
+  inset: 0;
+}
+
+.campus-hud {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.campus-hud > * {
+  pointer-events: auto;
+}
+
+.campus-place {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  max-width: 46%;
+  margin: 0;
+  padding: 5px 8px;
+  background: #ffffff;
+  border: 2px solid #000000;
+  font-family: "Press Start 2P", monospace;
+  font-size: 9px;
+  line-height: 1.4;
+  pointer-events: none;
+}
+
+.campus-actions {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  max-width: 52%;
+}
+
+.campus-goto select {
+  height: 32px;
+  padding: 0 6px;
+  font-family: "VT323", monospace;
+  font-size: 19px;
+  color: #000000;
+  background: #ffffff;
+  border: 2px solid #000000;
+  border-radius: 0;
+}
+
+.campus-hint,
+.campus-credit {
+  position: absolute;
+  bottom: 8px;
+  margin: 0;
+  padding: 1px 6px;
+  background: #ffffff;
+  border: 1px solid #000000;
+  font-size: 16px;
+  line-height: 1.2;
+}
+
+.campus-hint {
+  left: 10px;
+  pointer-events: none;
+}
+
+.campus-credit {
+  right: 8px;
+  font-size: 15px;
+}
+
+.campus-credit a {
+  color: #000000;
+}
+
+.campus-stick {
+  position: absolute;
+  left: 18px;
+  bottom: 40px;
+  display: grid;
+  place-items: center;
+  width: 96px;
+  height: 96px;
+  border: 2px solid #000000;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.8);
+  touch-action: none;
+}
+
+.campus-stick-knob {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: #000000;
+  pointer-events: none;
+}
+
+.campus-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.campus-loading {
+  margin: 0;
+  padding: 24px;
+  font-family: "Press Start 2P", monospace;
+  font-size: 10px;
+}
+
+@media (max-width: 560px) {
+  .campus-place {
+    max-width: calc(100% - 20px);
+  }
+
+  .campus-actions {
+    top: auto;
+    bottom: 40px;
+    right: 10px;
+    max-width: calc(100% - 140px);
+  }
+
+  .campus-credit {
+    font-size: 13px;
+  }
 }

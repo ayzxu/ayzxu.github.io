@@ -4,7 +4,6 @@
    so every deal is solvable. Arrow keys work too. */
 
 import { useEffect, useRef, useState } from 'react';
-import { unlockAchievement } from '../lib/achievements';
 import { playTileSlide } from '../lib/sounds';
 
 const N = 4;
@@ -92,7 +91,6 @@ export default function PuzzleWindow() {
     setMoves((m) => m + 1);
     if (isSolved(next)) {
       setWon(true);
-      unlockAchievement('puzzle-solve');
     }
   };
 

@@ -12,6 +12,8 @@ type DesktopIconProps = {
   y: number;
   selected: boolean;
   dragging: boolean;
+  /** Moved most recently, so drawn over the other icons */
+  raised?: boolean;
   onPointerDown: (id: DesktopIconId, e: React.PointerEvent) => void;
   onPointerMove: (id: DesktopIconId, e: React.PointerEvent) => void;
   onPointerUp: (id: DesktopIconId, e: React.PointerEvent) => void;
@@ -27,6 +29,7 @@ export default function DesktopIcon({
   y,
   selected,
   dragging,
+  raised = false,
   onPointerDown,
   onPointerMove,
   onPointerUp,
@@ -35,7 +38,7 @@ export default function DesktopIcon({
 }: DesktopIconProps) {
   return (
     <div
-      className={`desktop-icon${selected ? ' selected' : ''}${dragging ? ' dragging' : ''}`}
+      className={`desktop-icon${selected ? ' selected' : ''}${dragging ? ' dragging' : ''}${raised ? ' raised' : ''}`}
       style={{ left: x, top: y }}
       onPointerDown={(e) => onPointerDown(id, e)}
       onPointerMove={(e) => onPointerMove(id, e)}

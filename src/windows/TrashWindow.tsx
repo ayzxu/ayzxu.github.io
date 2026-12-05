@@ -4,6 +4,8 @@
 
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { DocumentIcon, FolderIcon } from '../components/PixelIcons';
+import { ModernIcon } from '../components/ModernIcons';
+import { useSettings } from '../lib/settings';
 
 type TrashItem = {
   id: string;
@@ -49,12 +51,16 @@ function clamp(p: Pos, canvasW: number, canvasH: number): Pos {
 }
 
 export default function TrashWindow() {
+  const { theme } = useSettings();
   const canvasRef = useRef<HTMLDivElement>(null);
   const drag = useRef<DragState | null>(null);
   /* `positions` holds each item's *intended* spot. We never overwrite it on
      resize — we only clamp it at render. So shrinking the window tucks icons
      in, and enlarging restores them to exactly where they were dropped. */
   const [positions, setPositions] = useState<Record<string, Pos>>({});
+  /* Paint order, back to front: the item last picked up is drawn on top, so
+     a dragged item never slides under its neighbours */
+  const [stack, setStack] = useState<string[]>(() => TRASH_ITEMS.map((it) => it.id));
   const [canvas, setCanvas] = useState<{ w: number; h: number }>({
     w: 0,
     h: 0,
@@ -107,6 +113,7 @@ export default function TrashWindow() {
         el.clientWidth,
         el.clientHeight,
       );
+      setStack((s) => [...s.filter((x) => x !== id), id]);
       drag.current = {
         id,
         offX: e.clientX - rect.left - p.x,
@@ -154,7 +161,7 @@ export default function TrashWindow() {
             <div
               key={it.id}
               className="trash-item"
-              style={{ left: p.x, top: p.y }}
+              style={{ left: p.x, top: p.y, zIndex: stack.indexOf(it.id) + 1 }}
               title={it.note}
               role="button"
               aria-label={`${it.label} — ${it.note}`}
@@ -163,7 +170,12 @@ export default function TrashWindow() {
               onPointerUp={onPointerUp}
             >
               <div className="icon-art">
-                {it.kind === 'folder' ? (
+                {theme === 'modern' ? (
+                  <ModernIcon
+                    id={it.kind === 'folder' ? 'folder' : 'document'}
+                    className="w-full h-full"
+                  />
+                ) : it.kind === 'folder' ? (
                   <FolderIcon className="w-full h-full" />
                 ) : (
                   <DocumentIcon className="w-full h-full" />

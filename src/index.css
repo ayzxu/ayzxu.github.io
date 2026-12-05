@@ -9,7 +9,9 @@
   --z-tour-ghost: 5;
   /* Plus the window's place in the stack (0 = rearmost) */
   --z-windows: 10;
-  /* The icon layer while an icon is dragged: over every window */
+  /* The modern theme's Dock: over windows, under dragged icons and menus */
+  --z-dock: 150;
+  /* Copies of the icons being dragged: over every window */
   --z-icon-drag: 200;
   --z-toast: 300;
   /* AndyAI working a real window, and the phone's orb */
@@ -200,6 +202,11 @@ body.mac-busy * {
       rgba(0, 0, 0, 0) 62%,
       rgba(0, 0, 0, 0.35) 100%
     );
+}
+
+/* Settings → Screen → CRT scanlines off */
+:root[data-crt="off"] .crt-screen::after {
+  display: none;
 }
 
 /* --------------------------------------------------------------------------

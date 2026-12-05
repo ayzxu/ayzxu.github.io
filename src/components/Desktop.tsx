@@ -2,7 +2,7 @@
    close / focus + z-order), desktop-icon selection, the shared image Lightbox
    and URL sync (deep links /projects, /fun, /about; otherwise /desktop). */
 
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import MenuBar from './MenuBar';
@@ -14,12 +14,9 @@ import {
   FolderIcon,
   TrashIcon,
   ChessIcon,
-  MusicIcon,
-  TrophyIcon,
-  TerminalIcon,
-  AsteroidsIcon,
 } from './PixelIcons';
-import AchievementToast from './AchievementToast';
+import Dock from './Dock';
+import { ModernIcon } from './ModernIcons';
 import Screensaver from './Screensaver';
 import {
   WINDOW_META,
@@ -40,6 +37,7 @@ import {
   getMaxWindowSize,
   getViewport,
   isCompactIcons,
+  windowArea,
 } from '../lib/windowBounds';
 import {
   DESKTOP_ICON_IDS,
@@ -65,52 +63,35 @@ import FunWindow from '../windows/FunWindow';
 import AboutWindow from '../windows/AboutWindow';
 import ResumeWindow from '../windows/ResumeWindow';
 import ChessWindow from '../windows/ChessWindow';
-import NewsWindow from '../windows/NewsWindow';
 import PaintWindow from '../windows/PaintWindow';
 import AndyWriteWindow from '../windows/AndyWriteWindow';
 import MusicWindow from '../windows/MusicWindow';
 import PuzzleWindow from '../windows/PuzzleWindow';
-import AchievementsWindow from '../windows/AchievementsWindow';
 import CalculatorWindow from '../windows/CalculatorWindow';
-import GamesWindow from '../windows/GamesWindow';
 import AppsWindow from '../windows/AppsWindow';
-import MinesweeperWindow from '../windows/MinesweeperWindow';
-import SnakeWindow from '../windows/SnakeWindow';
 import AsteroidsWindow from '../windows/AsteroidsWindow';
 import TrashWindow from '../windows/TrashWindow';
-import desktopBg1 from '../assets/backgrounds/bg1.webp';
-import desktopBg2 from '../assets/backgrounds/bg2.webp';
-import desktopBg3 from '../assets/backgrounds/bg3.webp';
-import desktopBg4 from '../assets/backgrounds/bg4.webp';
-import desktopBg5 from '../assets/backgrounds/bg5.webp';
-import bgPond from '../assets/backgrounds/pond.webp';
-import bgBeachNight from '../assets/backgrounds/beach-night.webp';
-import bgBayBridgeNight from '../assets/backgrounds/bay-bridge-night.webp';
-import bgBayBridgePier from '../assets/backgrounds/bay-bridge-pier.webp';
-import bgFriendsNight from '../assets/backgrounds/friends-night.webp';
+import { WALLPAPERS } from '../lib/wallpapers';
+import { getSettings, settingsTitle, useSettings } from '../lib/settings';
+import SettingsWindow from '../windows/SettingsWindow';
 
-/* Desktop wallpapers cycle with a slow crossfade. The starting wallpaper is
-   randomized per visit (chosen once at module load so it survives remounts).
-   Portrait photos are cropped by a landscape desktop to about their middle
-   half; `focus` is the background-position that keeps the subject (faces,
-   the bridge) inside that band. The landscape originals sit centred.
-   The two sets alternate so consecutive wallpapers feel different. */
-const DESKTOP_BACKGROUNDS = [
-  { src: desktopBg1, focus: '50% 50%' },
-  { src: bgPond, focus: '50% 40%' },
-  { src: desktopBg2, focus: '50% 50%' },
-  { src: bgBeachNight, focus: '50% 40%' },
-  { src: desktopBg3, focus: '50% 50%' },
-  { src: bgBayBridgeNight, focus: '50% 60%' },
-  { src: desktopBg4, focus: '50% 50%' },
-  { src: bgBayBridgePier, focus: '50% 55%' },
-  { src: desktopBg5, focus: '50% 50%' },
-  { src: bgFriendsNight, focus: '50% 50%' },
-];
+/* The campus world brings Three.js with it, so it loads only when opened */
+const CampusWindow = lazy(() => import('../windows/campus/CampusWindow'));
+
+/* Desktop wallpapers cycle with a slow crossfade, unless Settings pins one.
+   The starting wallpaper is randomized per visit (chosen once at module load
+   so it survives remounts). */
+const DESKTOP_BACKGROUNDS = WALLPAPERS;
 const INITIAL_BG_INDEX = Math.floor(Math.random() * DESKTOP_BACKGROUNDS.length);
 const BG_ROTATE_INTERVAL_MS = 30_000;
 
-type OpenWin = { id: WindowId; x: number; y: number };
+/* `seq` is when the window was opened. Windows render in that order and
+   stack by z-index, so bringing one to the front never moves its DOM node:
+   a moved node reloads an embedded PDF and pauses any playing video. */
+type OpenWin = { id: WindowId; x: number; y: number; seq: number };
+
+let windowSeq = 0;
+const nextSeq = () => ++windowSeq;
 
 /** Brief, randomized "loading" beat (with the hourglass cursor) before a
    window mounts — varying it slightly makes the "loading" feel less robotic. */
@@ -144,25 +125,27 @@ const DESKTOP_ICONS: {
   { id: 'resume', label: 'Résumé', icon: <DocumentIcon className="w-full h-full" /> },
   { id: 'chess', label: 'Andy Chess', icon: <ChessIcon className="w-full h-full" /> },
   { id: 'writings', label: 'Writings', icon: <FolderIcon className="w-full h-full" /> },
-  { id: 'music', label: 'AndyMusic', icon: <MusicIcon className="w-full h-full" /> },
-  { id: 'achievements', label: 'Achievements', icon: <TrophyIcon className="w-full h-full" /> },
-  { id: 'games', label: 'Games', icon: <FolderIcon className="w-full h-full" /> },
   { id: 'apps', label: 'Apps', icon: <FolderIcon className="w-full h-full" /> },
-  { id: 'terminal', label: 'MacTerminal', icon: <TerminalIcon className="w-full h-full" /> },
-  { id: 'asteroids', label: 'Asteroids', icon: <AsteroidsIcon className="w-full h-full" /> },
   { id: 'trash', label: 'Trash', icon: <TrashIcon className="w-full h-full" /> },
 ];
 
+/** Whether the Dock is showing (modern theme, not a phone) */
+function hasDock(theme: string, compact: boolean): boolean {
+  return theme === 'modern' && !compact;
+}
+
 function buildInitialWindows(initialWindow?: WindowId): OpenWin[] {
-  const viewport = getViewport();
+  const screen = getViewport();
+  const viewport = windowArea(screen, hasDock(getSettings().theme, isCompactIcons(screen)));
   const readmeSize = getDefaultWindowSize(WINDOW_META.readme, viewport);
   const readmePos = centerWindowPosition(readmeSize, viewport);
-  const wins: OpenWin[] = [{ id: 'readme', ...readmePos }];
+  const wins: OpenWin[] = [{ id: 'readme', ...readmePos, seq: nextSeq() }];
   if (initialWindow && initialWindow !== 'readme') {
     const off = getCascadeOffset(viewport);
     const size = getDefaultWindowSize(getWindowMeta(initialWindow), viewport);
     wins.push({
       id: initialWindow,
+      seq: nextSeq(),
       ...clampWindowPosition(
         { x: readmePos.x + off, y: readmePos.y + Math.round(off * 0.6) },
         size,
@@ -203,19 +186,28 @@ export default function Desktop({
   const navigate = useNavigate();
   const viewport = useViewport();
   const compactIcons = isCompactIcons(viewport);
-  const maxWindowSize = getMaxWindowSize(viewport);
+  const settings = useSettings();
+  /* Windows open, size and move above the Dock when there is one */
+  const winArea = windowArea(viewport, hasDock(settings.theme, compactIcons));
+  const maxWindowSize = getMaxWindowSize(winArea);
   const prevCompact = useRef(compactIcons);
 
   /* Rotating wallpaper: advance every BG_ROTATE_INTERVAL_MS; layers crossfade
      via CSS opacity transitions (see .mac-desktop-bg in index.css). */
-  const [bgIndex, setBgIndex] = useState(INITIAL_BG_INDEX);
+  const pinnedBg =
+    typeof settings.wallpaper === 'number' && settings.wallpaper < DESKTOP_BACKGROUNDS.length
+      ? settings.wallpaper
+      : null;
+  const [shuffleIndex, setShuffleIndex] = useState(INITIAL_BG_INDEX);
   useEffect(() => {
+    if (pinnedBg !== null) return;
     const t = setInterval(
-      () => setBgIndex((i) => (i + 1) % DESKTOP_BACKGROUNDS.length),
+      () => setShuffleIndex((i) => (i + 1) % DESKTOP_BACKGROUNDS.length),
       BG_ROTATE_INTERVAL_MS,
     );
     return () => clearInterval(t);
-  }, []);
+  }, [pinnedBg]);
+  const bgIndex = pinnedBg ?? shuffleIndex;
 
   const [openWins, setOpenWins] = useState<OpenWin[]>(() =>
     buildInitialWindows(initialWindow),
@@ -257,6 +249,8 @@ export default function Desktop({
   const busyTimer = useRef<number | null>(null);
   /* Windows asked to open while another is "loading" — drained in order */
   const openQueue = useRef<WindowId[]>([]);
+  /* Windows that have had their hourglass beat this visit */
+  const loadedOnce = useRef<Set<WindowId>>(new Set());
 
   /* Toggle the hourglass cursor on <body> while a window is "loading".
      The cleanup also runs on unmount, so shutting down mid-load can't leave
@@ -294,16 +288,17 @@ export default function Desktop({
     setOpenWins((wins) => {
       if (wins.some((w) => w.id === id)) return wins;
       const n = wins.length;
-      const off = getCascadeOffset(viewport);
-      const size = getDefaultWindowSize(getWindowMeta(id), viewport);
+      const off = getCascadeOffset(winArea);
+      const size = getDefaultWindowSize(getWindowMeta(id), winArea);
       return [
         ...wins,
         {
           id,
+          seq: nextSeq(),
           ...clampWindowPosition(
             { x: 88 + n * off, y: 70 + n * off },
             size,
-            viewport,
+            winArea,
           ),
         },
       ];
@@ -319,6 +314,13 @@ export default function Desktop({
       });
       return;
     }
+    // Opened before this visit → no "loading" beat: the hourglass only shows
+    // the first time each window opens.
+    if (loadedOnce.current.has(id) && busyTimer.current === null) {
+      mountWindow(id);
+      playWindowClick(true);
+      return;
+    }
     // New window → flash the hourglass for a beat, then mount it. Opens
     // requested while one is already "loading" are queued, not dropped.
     if (busyTimer.current !== null) {
@@ -332,6 +334,7 @@ export default function Desktop({
     busyTimer.current = window.setTimeout(() => {
       busyTimer.current = null;
       setBusy(false);
+      loadedOnce.current.add(id);
       mountWindow(id);
       playWindowClick(true);
       const next = openQueue.current.shift();
@@ -355,11 +358,11 @@ export default function Desktop({
   const openDropGuard = () => {
     // Classic Mac error beep as the "don't do that" dialog pops up.
     playBasso();
-    const size = getDefaultWindowSize(WINDOW_META.dropguard, viewport);
-    const pos = centerWindowPosition(size, viewport);
+    const size = getDefaultWindowSize(WINDOW_META.dropguard, winArea);
+    const pos = centerWindowPosition(size, winArea);
     setOpenWins((wins) => {
       const rest = wins.filter((w) => w.id !== 'dropguard');
-      return [...rest, { id: 'dropguard', ...pos }];
+      return [...rest, { id: 'dropguard', ...pos, seq: nextSeq() }];
     });
   };
 
@@ -390,10 +393,13 @@ export default function Desktop({
     disabled: draggingIds.size > 0,
   });
 
-  /* Only float the icon layer above windows while *dragging* an icon. During a
-     marquee selection the layer (and its rubber-band) must stay below the open
-     windows, preserving the on-screen stacking order. */
-  const iconLayerActive = draggingIds.size > 0;
+  /* The icons moved last sit on top of the others, as in the Finder */
+  const [raisedIcons, setRaisedIcons] = useState<Set<DesktopIconId>>(
+    () => new Set(),
+  );
+  useEffect(() => {
+    if (draggingIds.size > 0) setRaisedIcons(draggingIds);
+  }, [draggingIds]);
 
   /* Keep the URL in step with the topmost window so links stay shareable.
      Not while the desktop is still on the startup screen, so a reload
@@ -433,21 +439,35 @@ export default function Desktop({
   const onOpenImage = (src: string, alt: string) => setLightbox({ src, alt });
 
   return (
-    <div className="desktop-root mac-desktop-surface">
-      {DESKTOP_BACKGROUNDS.map((bg, i) => (
-        <div
-          key={bg.src}
-          aria-hidden
-          className="mac-desktop-bg"
-          style={
-            {
-              '--desktop-bg': `url(${bg.src})`,
-              '--desktop-bg-focus': bg.focus,
-              opacity: i === bgIndex ? 1 : 0,
-            } as React.CSSProperties
-          }
-        />
-      ))}
+    <div
+      className="desktop-root mac-desktop-surface"
+      // The photo's brightness under the menu bar and the Dock, for the
+      // modern theme's glass to adapt to
+      data-menu-tone={DESKTOP_BACKGROUNDS[bgIndex].menu}
+      data-dock-tone={DESKTOP_BACKGROUNDS[bgIndex].dock}
+    >
+      {DESKTOP_BACKGROUNDS.map((bg, i) => {
+        /* Only the photo on screen, the one fading out and the next one carry
+           an image, so a visit downloads them as they rotate in rather than
+           all ten up front */
+        const n = DESKTOP_BACKGROUNDS.length;
+        const near =
+          i === bgIndex || i === (bgIndex + 1) % n || i === (bgIndex - 1 + n) % n;
+        return (
+          <div
+            key={bg.src}
+            aria-hidden
+            className="mac-desktop-bg"
+            style={
+              {
+                '--desktop-bg': near ? `url(${bg.src})` : 'none',
+                '--desktop-bg-focus': bg.focus,
+                opacity: i === bgIndex ? 1 : 0,
+              } as React.CSSProperties
+            }
+          />
+        );
+      })}
       <MenuBar
         onOpenWindow={openWindow}
         onCloseActive={closeActive}
@@ -466,7 +486,6 @@ export default function Desktop({
         className={[
           'desktop-icons-layer',
           compactIcons && 'desktop-icons-layer--ios',
-          iconLayerActive && 'desktop-icons-layer--active',
         ]
           .filter(Boolean)
           .join(' ')}
@@ -503,11 +522,18 @@ export default function Desktop({
             key={ic.id}
             id={ic.id}
             label={ic.label}
-            icon={ic.icon}
+            icon={
+              settings.theme === 'modern' ? (
+                <ModernIcon id={ic.id} className="w-full h-full" />
+              ) : (
+                ic.icon
+              )
+            }
             x={iconPositions[ic.id].x}
             y={iconPositions[ic.id].y}
             selected={selectedIcons.has(ic.id)}
             dragging={draggingIds.has(ic.id)}
+            raised={raisedIcons.has(ic.id)}
             onPointerDown={onIconPointerDown}
             onPointerMove={onIconPointerMove}
             onPointerUp={onIconPointerUp}
@@ -517,18 +543,19 @@ export default function Desktop({
         ))}
       </div>
 
-      {openWins.map((win, i) => {
+      {[...openWins].sort((a, b) => a.seq - b.seq).map((win) => {
+        const i = openWins.indexOf(win);
         const meta = getWindowMeta(win.id);
-        const size = getDefaultWindowSize(meta, viewport);
+        const size = getDefaultWindowSize(meta, winArea);
         return (
           <MacWindow
             key={win.id}
-            title={meta.title}
+            title={win.id === 'settings' ? settingsTitle(settings.theme) : meta.title}
             initial={{ x: win.x, y: win.y }}
             width={size.w}
             height={size.h}
             maxSize={maxWindowSize}
-            viewport={viewport}
+            viewport={winArea}
             z={i}
             active={i === openWins.length - 1}
             onClose={() => closeWindow(win.id)}
@@ -537,10 +564,52 @@ export default function Desktop({
             fullscreen={compactIcons && win.id !== 'dropguard'}
             onHome={goHome}
           >
-            {renderWindow(win.id, onOpenImage, openWindow, closeWindow, visited, section)}
+            {win.id === 'settings' ? (
+              <SettingsWindow onReplayTour={() => setTourNonce((n) => n + 1)} />
+            ) : (
+              renderWindow(win.id, onOpenImage, openWindow, closeWindow, visited, section)
+            )}
           </MacWindow>
         );
       })}
+
+      {/* Icons being dragged float over the windows on a layer of their own;
+          the rest of the desktop stays under the windows. The originals keep
+          the pointer capture, invisible, underneath. */}
+      {draggingIds.size > 0 && (
+        <div
+          className={[
+            'desktop-icons-layer',
+            'desktop-icon-drag-layer',
+            compactIcons && 'desktop-icons-layer--ios',
+          ]
+            .filter(Boolean)
+            .join(' ')}
+          aria-hidden
+        >
+          {DESKTOP_ICONS.filter((ic) => draggingIds.has(ic.id)).map((ic) => (
+            <div
+              key={ic.id}
+              className={`desktop-icon${selectedIcons.has(ic.id) ? ' selected' : ''}`}
+              style={{ left: iconPositions[ic.id].x, top: iconPositions[ic.id].y }}
+            >
+              <div className="icon-art">
+                {settings.theme === 'modern' ? (
+                  <ModernIcon id={ic.id} className="w-full h-full" />
+                ) : (
+                  ic.icon
+                )}
+              </div>
+              <div className="icon-label">{ic.label}</div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* The modern theme's Dock; phones keep their home screen */}
+      {settings.theme === 'modern' && !compactIcons && (
+        <Dock openIds={openWins.map((w) => w.id)} onOpen={openWindow} />
+      )}
 
       {lightbox && (
         <Lightbox
@@ -550,8 +619,10 @@ export default function Desktop({
         />
       )}
 
-      {/* The tour starts its clock on mount, so it waits for the landing */}
-      {!live ? null : compactIcons ? (
+      {/* The AndyAI tour plays only when asked for (Replay Tour in the Apple
+          menu or Settings). It starts its clock on mount, so it also waits
+          for the landing. */}
+      {!live || tourNonce === 0 ? null : compactIcons ? (
         <ShadowOrb
           key={tourNonce}
           viewport={viewport}
@@ -579,8 +650,6 @@ export default function Desktop({
           onCloseWindow={closeWindow}
         />
       )}
-
-      <AchievementToast />
 
       <Screensaver />
     </div>
@@ -626,8 +695,6 @@ function renderWindow(
       return <ResumeWindow />;
     case 'chess':
       return <ChessWindow />;
-    case 'news':
-      return <NewsWindow />;
     case 'paint':
       return <PaintWindow />;
     case 'andywrite':
@@ -645,20 +712,18 @@ function renderWindow(
       return <MusicWindow />;
     case 'puzzle':
       return <PuzzleWindow />;
-    case 'achievements':
-      return <AchievementsWindow />;
     case 'calc':
       return <CalculatorWindow />;
-    case 'games':
-      return <GamesWindow onOpenWindow={onOpenWindow} />;
     case 'apps':
       return <AppsWindow onOpenWindow={onOpenWindow} />;
-    case 'minesweeper':
-      return <MinesweeperWindow />;
-    case 'snake':
-      return <SnakeWindow />;
     case 'asteroids':
       return <AsteroidsWindow />;
+    case 'campus':
+      return (
+        <Suspense fallback={<p className="campus-loading">Opening the campus…</p>}>
+          <CampusWindow />
+        </Suspense>
+      );
     case 'aboutmac':
       return <AboutMacContent />;
     case 'trash':

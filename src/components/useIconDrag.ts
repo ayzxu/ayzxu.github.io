@@ -3,6 +3,7 @@
 
 import { useCallback, useRef, useState } from 'react';
 import { MENU_TOP, type Viewport } from '../lib/windowBounds';
+import { doubleClickMs } from '../lib/settings';
 import {
   clampIconPosition,
   findIconDropTarget,
@@ -134,7 +135,7 @@ export function useIconDrag({
       } else {
         const now = Date.now();
         const prev = lastClick.current;
-        if (prev && prev.id === id && now - prev.time < 400) {
+        if (prev && prev.id === id && now - prev.time < doubleClickMs()) {
           lastClick.current = null;
           onOpen(id);
         } else {

@@ -18,12 +18,6 @@ import chessMoveOpponentUrl from '../assets/audio/chess/move-opponent.mp3';
 import chessMoveSelfUrl from '../assets/audio/chess/move-self.mp3';
 import chessPromoteUrl from '../assets/audio/chess/promote.mp3';
 
-// Minesweeper + Snake clips
-import mineExplosionUrl from '../assets/audio/minesweeper/explosion.ogg';
-import mineFlagUrl from '../assets/audio/minesweeper/flag_sound.ogg';
-import mineResetUrl from '../assets/audio/minesweeper/reset.ogg';
-import snakeFoodUrl from '../assets/audio/snake/food.mp3';
-import snakeMoveUrl from '../assets/audio/snake/move.mp3';
 
 /* --- Mute & volume (SFX controls in the menu bar) ------------------------- */
 
@@ -52,6 +46,16 @@ function readStoredVolume(): number {
 let muted = readStoredMute();
 let masterVolume = readStoredVolume();
 
+/* The menu bar and Settings both show volume and mute; each listens here so a
+   change made in one shows up in the other */
+const sfxListeners = new Set<() => void>();
+const notifySfx = () => sfxListeners.forEach((fn) => fn());
+
+export function subscribeSfx(fn: () => void): () => void {
+  sfxListeners.add(fn);
+  return () => sfxListeners.delete(fn);
+}
+
 /** Master SFX volume, 0–1. Scales every clip's own mix level. */
 export function getSfxVolume(): number {
   return masterVolume;
@@ -65,6 +69,7 @@ export function setSfxVolume(value: number): void {
   } catch {
     /* storage unavailable — volume still applies for this session */
   }
+  notifySfx();
 }
 
 /** Whether all sound effects are currently muted. */
@@ -80,6 +85,7 @@ export function setSfxMuted(value: boolean): void {
   } catch {
     /* storage unavailable — mute still applies for this session */
   }
+  notifySfx();
 }
 
 /* --- Preloading ------------------------------------------------------------
@@ -216,26 +222,6 @@ export function playTileSlide(): void {
   });
 }
 
-/** Bright rising three-note chime when an achievement unlocks — the reward
-    flourish over the toast (G5 → D6 → G6, bell-like sine with a soft tail). */
-export function playAchievementDing(): void {
-  withAudio((ctx, t, level) => {
-    [784, 1175, 1568].forEach((freq, i) => {
-      const at = t + i * 0.08;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.value = freq;
-      gain.gain.setValueAtTime(0.0001, at);
-      gain.gain.exponentialRampToValueAtTime(0.22 * level, at + 0.01);
-      gain.gain.exponentialRampToValueAtTime(0.0004, at + 0.45);
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(at);
-      osc.stop(at + 0.5);
-    });
-  });
-}
-
 /* --- Chess (Andy Chess Bot) ---------------------------------------------- */
 
 const CHESS_SOUNDS = {
@@ -257,31 +243,3 @@ export function playChessSound(name: ChessSound): void {
   play(CHESS_SOUNDS[name], 0.8);
 }
 
-/* --- Minesweeper ----------------------------------------------------------- */
-
-const MINESWEEPER_SOUNDS = {
-  explosion: { url: mineExplosionUrl, volume: 0.8 },
-  flag: { url: mineFlagUrl, volume: 0.5 },
-  reset: { url: mineResetUrl, volume: 0.6 },
-} as const;
-
-export type MinesweeperSound = keyof typeof MINESWEEPER_SOUNDS;
-
-export function playMinesweeperSound(name: MinesweeperSound): void {
-  const s = MINESWEEPER_SOUNDS[name];
-  play(s.url, s.volume);
-}
-
-/* --- Snake ------------------------------------------------------------------ */
-
-const SNAKE_SOUNDS = {
-  food: { url: snakeFoodUrl, volume: 0.6 },
-  move: { url: snakeMoveUrl, volume: 0.35 },
-} as const;
-
-export type SnakeSound = keyof typeof SNAKE_SOUNDS;
-
-export function playSnakeSound(name: SnakeSound): void {
-  const s = SNAKE_SOUNDS[name];
-  play(s.url, s.volume);
-}

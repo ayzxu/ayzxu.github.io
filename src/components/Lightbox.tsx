@@ -5,9 +5,14 @@
    The window is sized from the image, not the other way round: the photo is
    scaled to fit about 90% of the screen at its own aspect ratio, and the
    window wraps it exactly, so a tall portrait gets a tall window instead of a
-   wide one with empty space beside it. The caption stays on one line. */
+   wide one with empty space beside it. The caption stays on one line.
+
+   The modern look is a Quick Look panel: window controls, a glass title bar
+   and the photo edge to edge beneath it, in full color. */
 
 import { useCallback, useEffect, useState } from 'react';
+import { WindowControls } from './MacWindow';
+import { useSettings } from '../lib/settings';
 
 type LightboxProps = {
   src: string;
@@ -19,22 +24,26 @@ type LightboxProps = {
     inside it (title bar, body padding, borders) */
 const MAX_W = 0.92;
 const MAX_H = 0.9;
-const CHROME_W = 2 * 10 + 2 * 2;
-const CHROME_H = 27 + 2 * 10 + 2 * 2;
+type Chrome = { w: number; h: number };
+const CLASSIC_CHROME: Chrome = { w: 2 * 10 + 2 * 2, h: 27 + 2 * 10 + 2 * 2 };
+/** Modern: a 28px title bar and its hairline; the photo runs edge to edge */
+const MODERN_CHROME: Chrome = { w: 0, h: 29 };
 /** Small images may be blown up, but not past this (pixel art stays crisp) */
 const MAX_UPSCALE = 2;
 
 type Size = { w: number; h: number };
 
-function fitImage(natural: Size): Size {
-  const maxW = Math.max(120, window.innerWidth * MAX_W - CHROME_W);
-  const maxH = Math.max(120, window.innerHeight * MAX_H - CHROME_H);
+function fitImage(natural: Size, chrome: Chrome): Size {
+  const maxW = Math.max(120, window.innerWidth * MAX_W - chrome.w);
+  const maxH = Math.max(120, window.innerHeight * MAX_H - chrome.h);
   const scale = Math.min(maxW / natural.w, maxH / natural.h, MAX_UPSCALE);
   return { w: Math.round(natural.w * scale), h: Math.round(natural.h * scale) };
 }
 
 export default function Lightbox({ src, alt, onClose }: LightboxProps) {
   const [natural, setNatural] = useState<Size | null>(null);
+  const modern = useSettings().theme === 'modern';
+  const chrome = modern ? MODERN_CHROME : CLASSIC_CHROME;
   const [, setViewportTick] = useState(0);
 
   // Allow Esc to close, matching the close box
@@ -61,10 +70,11 @@ export default function Lightbox({ src, alt, onClose }: LightboxProps) {
     }
   }, []);
 
-  const size = natural ? fitImage(natural) : null;
+  const size = natural ? fitImage(natural, chrome) : null;
 
   return (
     <div
+      className="lightbox-backdrop"
       onClick={onClose}
       style={{
         position: 'absolute',
@@ -73,7 +83,8 @@ export default function Lightbox({ src, alt, onClose }: LightboxProps) {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        background: 'rgba(0, 0, 0, 0.55)',
+        // The modern scrim is in modern-chrome.css
+        background: modern ? undefined : 'rgba(0, 0, 0, 0.55)',
       }}
     >
       <div
@@ -81,21 +92,25 @@ export default function Lightbox({ src, alt, onClose }: LightboxProps) {
         style={{
           position: 'static',
           // Exactly the image plus its frame; the caption truncates to fit.
-          width: size ? size.w + CHROME_W : undefined,
+          width: size ? size.w + chrome.w : undefined,
           // Hidden until measured, so it never flashes at the wrong size
           visibility: size ? 'visible' : 'hidden',
         }}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="title-bar active">
-          <button
-            type="button"
-            className="close-box"
-            onClick={onClose}
-            aria-label="Close image"
-          >
-            <span className="close-box-glyph" />
-          </button>
+          {modern ? (
+            <WindowControls closeLabel="Close image" onClose={onClose} />
+          ) : (
+            <button
+              type="button"
+              className="close-box"
+              onClick={onClose}
+              aria-label="Close image"
+            >
+              <span className="close-box-glyph" />
+            </button>
+          )}
           <div className="title-bar-text lightbox-title">
             <span>{alt}</span>
           </div>
@@ -103,7 +118,7 @@ export default function Lightbox({ src, alt, onClose }: LightboxProps) {
         </div>
         <div
           className="window-body"
-          style={{ display: 'flex', padding: 10, overflow: 'hidden' }}
+          style={{ display: 'flex', padding: modern ? 0 : 10, overflow: 'hidden' }}
         >
           <img
             ref={measure}

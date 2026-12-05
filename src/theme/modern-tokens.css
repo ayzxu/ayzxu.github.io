@@ -1,0 +1,195 @@
+/* Modern theme — shared design tokens and global resets.
+
+   Settings → Appearance → Modern sets <html data-theme="modern">. Everything
+   for that look is scoped under :root[data-theme="modern"], so the classic
+   1-bit System 1 look (index.css, App.css) is untouched when it's off.
+
+   The theme is split by area, one file each:
+     modern-tokens.css   this file: tokens + global resets
+     modern-chrome.css   menu bar, window frames, controls, dialogs, toasts
+     modern-desktop.css  wallpaper, desktop icons, Dock, phone home screen
+     modern-content.css  what's inside each window
+     modern-glass.css    Liquid Glass: which elements are glass, and how
+
+   Direction: a present-day Mac. Light appearance, translucent "glass"
+   materials over full-color photos, system type, generous radii, soft
+   layered shadows, one blue accent. */
+
+:root[data-theme="modern"] {
+  /* Type. San Francisco where the visitor has it (Apple devices), otherwise
+     Geist, which ships with the site, so the look holds on every platform. */
+  --m-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Geist Variable",
+    system-ui, sans-serif;
+  --m-font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display",
+    "Geist Variable", system-ui, sans-serif;
+  --m-font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  /* Type scale (px), after macOS's text styles */
+  --m-text-caption: 11px;
+  --m-text-footnote: 12px;
+  --m-text-body: 13px;
+  --m-text-callout: 14px;
+  --m-text-title3: 15px;
+  --m-text-title2: 17px;
+  --m-text-title1: 22px;
+  --m-text-large: 26px;
+
+  /* Labels (contrast measured on #ffffff) */
+  --m-label: #1d1d1f; /* 16.7:1 */
+  --m-label-2: #5e5e63; /* 6.4:1: secondary text */
+  --m-label-3: #86868b; /* 3.5:1: large or non-essential text only */
+
+  /* Surfaces */
+  --m-window: #ffffff;
+  --m-window-alt: #f5f5f7; /* grouped backgrounds, sidebars, toolbars */
+  --m-control: #ffffff;
+  --m-control-border: rgba(0, 0, 0, 0.14);
+  --m-separator: rgba(0, 0, 0, 0.1);
+  --m-fill: rgba(120, 120, 128, 0.12); /* tracks, hovers, wells */
+  --m-fill-strong: rgba(120, 120, 128, 0.2);
+
+  /* Glass: translucent material over the desktop photo */
+  --m-glass: rgba(255, 255, 255, 0.62);
+  --m-glass-strong: rgba(250, 250, 252, 0.84);
+  --m-glass-edge: rgba(255, 255, 255, 0.55); /* inner highlight on glass */
+  --m-glass-blur: blur(28px) saturate(180%);
+
+  /* Accent and status */
+  --m-accent: #007aff;
+  --m-accent-pressed: #0062cc;
+  --m-accent-text: #0066d6; /* links and accent text on white: 5.6:1 */
+  --m-on-accent: #ffffff;
+  --m-selection: rgba(0, 122, 255, 0.16);
+  /* Focus ring: ≥ 3:1 against white (3.5:1), as non-text contrast requires */
+  --m-focus-ring: 0 0 0 3px rgba(0, 102, 214, 0.75);
+  --m-danger: #d70015;
+  --m-success: #248a3d;
+
+  /* Window controls */
+  --m-close: #ff5f57;
+  --m-minimize: #febc2e;
+  --m-zoom: #28c840;
+  --m-control-inactive: #d6d6d8;
+
+  /* Shape: larger surfaces get larger radii */
+  --m-radius-window: 14px;
+  --m-radius-panel: 10px;
+  --m-radius-control: 7px;
+  --m-radius-small: 5px;
+  --m-radius-pill: 999px;
+
+  /* Depth */
+  --m-shadow-window: 0 0 0 0.5px rgba(0, 0, 0, 0.22),
+    0 22px 56px -10px rgba(0, 0, 0, 0.4), 0 8px 18px -8px rgba(0, 0, 0, 0.2);
+  --m-shadow-window-inactive: 0 0 0 0.5px rgba(0, 0, 0, 0.16),
+    0 12px 32px -12px rgba(0, 0, 0, 0.3);
+  --m-shadow-popover: 0 0 0 0.5px rgba(0, 0, 0, 0.16),
+    0 14px 36px -8px rgba(0, 0, 0, 0.32);
+  --m-shadow-control: 0 0 0 0.5px rgba(0, 0, 0, 0.14),
+    0 1px 2px rgba(0, 0, 0, 0.12);
+
+  /* Motion: answers to the visitor's actions only, short and eased */
+  --m-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --m-dur-fast: 120ms;
+  --m-dur: 220ms;
+
+  /* Liquid Glass (modern-glass.css applies it). A thin tint, a clear lens,
+     light caught on the rim, an inner glow for thickness, and the shadow the
+     glass casts. Only the navigation layer is glass: bars, the Dock,
+     popovers, toolbars and buttons, never the content under them. */
+  --lg-tint: rgba(255, 255, 255, 0.26); /* glass over the photo */
+  --lg-tint-text: rgba(255, 255, 255, 0.6); /* glass that carries text */
+  --lg-tint-clear: rgba(255, 255, 255, 0.12); /* the menu bar */
+  --lg-tint-dark: rgba(20, 20, 24, 0.2); /* over a night photo */
+  --lg-backdrop: blur(10px) saturate(185%) brightness(1.05);
+  --lg-backdrop-text: blur(22px) saturate(190%) brightness(1.04);
+  --lg-rim: inset 0 1px 0 0 rgba(255, 255, 255, 0.85),
+    inset 0 -1px 0 0 rgba(255, 255, 255, 0.3),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.5);
+  --lg-body: inset 0 12px 18px -16px rgba(255, 255, 255, 0.9),
+    inset 0 -14px 22px -18px rgba(0, 0, 0, 0.18);
+  --lg-edge: 0 0 0 0.5px rgba(0, 0, 0, 0.16);
+  --lg-lift: 0 12px 32px -12px rgba(0, 0, 0, 0.38),
+    0 2px 6px -3px rgba(0, 0, 0, 0.18);
+  --lg-lift-small: 0 3px 10px -5px rgba(0, 0, 0, 0.3);
+  /* The specular highlight; on glass you can press it follows the pointer
+     (lib/glassLight.ts sets --lg-x and --lg-y) */
+  --lg-shine: radial-gradient(
+    180px circle at var(--lg-x, 30%) var(--lg-y, -40%),
+    rgba(255, 255, 255, 0.55),
+    rgba(255, 255, 255, 0) 62%
+  );
+  /* Prominent glass: the blue of a primary action. White text clears 4.5:1
+     from the lightest stop. */
+  --lg-prominent: linear-gradient(180deg, #0a6fe0, #0057bd);
+}
+
+/* Reduce Transparency: as on a Mac, the glass turns frosted and opaque
+   enough to read against anything, but keeps its shape and its light */
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-theme="modern"] {
+    --lg-tint: rgba(246, 246, 248, 0.86);
+    --lg-tint-text: rgba(250, 250, 252, 0.94);
+    --lg-tint-clear: rgba(246, 246, 248, 0.86);
+    --lg-tint-dark: rgba(38, 38, 42, 0.86);
+    --lg-backdrop: blur(30px) saturate(140%);
+    --lg-backdrop-text: blur(30px) saturate(140%);
+  }
+}
+
+/* Increase Contrast: firmer edges, less see-through */
+@media (prefers-contrast: more) {
+  :root[data-theme="modern"] {
+    --lg-tint: rgba(250, 250, 252, 0.9);
+    --lg-tint-text: rgba(255, 255, 255, 0.97);
+    --lg-tint-clear: rgba(250, 250, 252, 0.9);
+    --lg-edge: 0 0 0 1px rgba(0, 0, 0, 0.55);
+  }
+}
+
+/* --- Global resets: the 1-bit treatments switch off ------------------------ */
+
+:root[data-theme="modern"],
+:root[data-theme="modern"] body {
+  font-family: var(--m-font);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  /* The system pointer instead of the System 1 arrow */
+  cursor: auto;
+}
+
+:root[data-theme="modern"] a[href] {
+  cursor: pointer;
+}
+
+:root[data-theme="modern"] :is(input:not([type]), input[type="text"], input[type="search"], textarea, [contenteditable="true"]) {
+  cursor: text;
+}
+
+/* The spinning-wait pointer instead of the hourglass */
+:root[data-theme="modern"] body.mac-busy,
+:root[data-theme="modern"] body.mac-busy * {
+  cursor: progress !important;
+}
+
+/* No CRT scanlines or vignette, no film grain or dither over the desktop */
+:root[data-theme="modern"] .crt-screen::after,
+:root[data-theme="modern"] .mac-desktop-surface::after {
+  display: none;
+}
+
+/* Photos in their real colors, smoothly scaled */
+:root[data-theme="modern"] .bw-img {
+  filter: none;
+}
+
+:root[data-theme="modern"] .pixelated {
+  image-rendering: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme="modern"] {
+    --m-dur-fast: 0ms;
+    --m-dur: 0ms;
+  }
+}

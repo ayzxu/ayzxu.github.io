@@ -15,6 +15,9 @@ dist-ssr
 # Chess data pipeline cache (downloaded games; regenerate locally)
 tools/chess-data/cache
 
+# Campus world inputs (OpenStreetMap + terrain tiles; tools/campus/fetch-campus.mjs)
+tools/campus/cache
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

@@ -8,6 +8,16 @@ export type Size = { w: number; h: number };
 
 export const MENU_TOP = 29;
 
+/** What the modern theme's Dock takes from the bottom of the screen: there,
+    windows open, size and move in the area above it, as on a Mac */
+export const DOCK_RESERVE = 76;
+
+/** The area windows live in: the viewport, less the Dock when there is one */
+export function windowArea(viewport: Viewport, docked: boolean): Viewport {
+  if (!docked) return viewport;
+  return { w: viewport.w, h: Math.max(MENU_TOP + 240, viewport.h - DOCK_RESERVE) };
+}
+
 const MARGIN_X = 50;
 const MARGIN_Y = 88;
 

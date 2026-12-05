@@ -4,13 +4,16 @@
 
 import { writings } from '../data/writings';
 import { AndyWriteIcon } from '../components/PixelIcons';
+import { ModernIcon } from '../components/ModernIcons';
 import { writingWindowId, type WindowId } from '../components/windowConfig';
+import { useSettings } from '../lib/settings';
 
 type WritingsWindowProps = {
   onOpenWindow: (id: WindowId) => void;
 };
 
 export default function WritingsWindow({ onOpenWindow }: WritingsWindowProps) {
+  const { theme } = useSettings();
   return (
     <>
       <p className="win-meta" style={{ marginTop: 0 }}>
@@ -26,7 +29,11 @@ export default function WritingsWindow({ onOpenWindow }: WritingsWindowProps) {
             title={w.blurb}
           >
             <span className="folder-app-icon">
-              <AndyWriteIcon className="folder-app-glyph" />
+              {theme === 'modern' ? (
+                <ModernIcon id="andywrite-doc" className="folder-app-glyph" />
+              ) : (
+                <AndyWriteIcon className="folder-app-glyph" />
+              )}
             </span>
             <span className="folder-app-label">{w.title}</span>
             {/* Date and read time get a line each: as one line it broke

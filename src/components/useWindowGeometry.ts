@@ -169,5 +169,58 @@ export function useWindowGeometry(
     };
   }, [resizing, min.w, min.h, maxSize.w, maxSize.h, viewport.w, viewport.h]);
 
-  return { pos, size, dragging, resizing, onDragStart, onResizeStart };
+  /* --- Zoom (the modern theme's green button) ---------------------------
+     Toggles between the visitor's own frame and one that fills the area
+     windows live in: under the menu bar and, since the Desktop passes the
+     area above the Dock as `viewport`, clear of the Dock. As on a Mac, a
+     window that has been moved or resized since it was zoomed zooms again
+     rather than restoring. */
+  type Frame = { pos: Point; size: Size };
+  const [zoom, setZoom] = useState<{ frame: Frame; restore: Frame } | null>(null);
+
+  const zoomed =
+    zoom !== null &&
+    pos.x === zoom.frame.pos.x &&
+    pos.y === zoom.frame.pos.y &&
+    size.w === zoom.frame.size.w &&
+    size.h === zoom.frame.size.h;
+
+  const toggleZoom = () => {
+    if (zoomed) {
+      setPos(zoom.restore.pos);
+      setSize(zoom.restore.size);
+      setZoom(null);
+      return;
+    }
+    const top = MENU_TOP + ZOOM_GAP;
+    const zoomSize = {
+      w: Math.max(min.w, viewport.w - ZOOM_GAP * 2),
+      h: Math.max(min.h, viewport.h - ZOOM_GAP - top),
+    };
+    const frame = {
+      size: zoomSize,
+      pos: clampWindowPosition(
+        { x: Math.round((viewport.w - zoomSize.w) / 2), y: top },
+        zoomSize,
+        viewport,
+      ),
+    };
+    setZoom({ frame, restore: { pos, size } });
+    setPos(frame.pos);
+    setSize(frame.size);
+  };
+
+  return {
+    pos,
+    size,
+    dragging,
+    resizing,
+    zoomed,
+    onDragStart,
+    onResizeStart,
+    toggleZoom,
+  };
 }
+
+/** Breathing room between the menu bar and a zoomed window */
+const ZOOM_GAP = 6;

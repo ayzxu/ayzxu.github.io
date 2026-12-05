@@ -70,7 +70,7 @@ type Phase = 'intro' | 'desktop' | 'shutdown' | 'exterior' | OrbitMode;
 const ORBIT_PATH = '/orbit';
 const inOrbit = (phase: Phase): phase is OrbitMode => phase.startsWith('orbit');
 
-const DESKTOP_PATHS = ['/projects', '/fun', '/about', '/resume', '/chess', '/writings', '/desktop'];
+const DESKTOP_PATHS = ['/projects', '/fun', '/about', '/resume', '/chess', '/writings', '/cmu', '/desktop'];
 
 /** How much faster the film runs once the visitor asks to skip */
 const FAST_FORWARD = 3.2;

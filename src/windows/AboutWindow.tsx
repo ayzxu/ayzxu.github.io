@@ -1,5 +1,5 @@
-/* AboutWindow — the About Me folder contents: portraits, background blurb,
-   the full work-experience history and a closing note. */
+/* AboutWindow — the About Me folder contents: portraits, background blurb
+   and the full work-experience history. */
 
 import { about, experience } from '../data/experience';
 import Thumb from '../components/Thumb';
@@ -71,10 +71,6 @@ export default function AboutWindow({ onOpenImage, section }: AboutWindowProps) 
           {i < experience.length - 1 && <hr className="mac-rule" />}
         </div>
       ))}
-
-      <hr className="mac-rule" />
-
-      <p>{about.closing}</p>
     </>
   );
 }
