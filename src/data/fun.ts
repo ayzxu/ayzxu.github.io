@@ -63,9 +63,10 @@ export const funItems: FunItem[] = [
   {
     title: 'Volleyball',
     description: [
-      "Playing competitive volleyball as a captain as part of CMU Men's Club " +
-        'Volleyball team. Led the team to top 15 in Division II of National ' +
-        'Club Volleyball Foundation in 2023, 2024, 2025, as well as the 2026 Runner Ups.',
+      "Played competitive volleyball as President of CMU's Men's Club " +
+        'Volleyball team. Led the team to top 15 in Division II of the National ' +
+        'Club Volleyball Foundation in 2023, 2024, and 2025, and to runner-up ' +
+        'at the 2026 National Championships.',
     ],
     media: [
       { src: volleyballImage1, alt: 'Phoenix Nationals 2025', type: 'image' },

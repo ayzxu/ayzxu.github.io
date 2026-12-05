@@ -1,7 +1,8 @@
 /* Postbuild for GitHub Pages:
    1. Copy index.html to 404.html so unknown paths still load the SPA.
-   2. Pre-render a real <route>/index.html for every deep-link route so those
-      URLs return HTTP 200 (GitHub Pages serves 404.html with a 404 status,
+   2. Pre-render a real <route>/index.html for the main deep-link routes
+      (ROUTES below; the rest load through 404.html) so those URLs return
+      HTTP 200 (GitHub Pages serves 404.html with a 404 status,
       which search engines refuse to index). Each copy gets a route-specific
       <title>, canonical and og:url so the indexed pages aren't duplicates. */
 

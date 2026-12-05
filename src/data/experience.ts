@@ -67,9 +67,10 @@ export const about = {
   ],
   background:
     'I grew up in the Bay Area, California, and attended Lynbrook High School. ' +
-    "I graduated from Carnegie Mellon University with a degree in Business + " +
-    'Computer Science, with a passion for building AI products and constant ' +
-    'improvement. I also scooter around campus sometimes, so there\u2019s that.',
+    'I graduated from Carnegie Mellon University in May 2026 with a degree in ' +
+    'Business and a minor in Computer Science, with a passion for building AI ' +
+    'products and constant improvement. I also scootered around campus, so ' +
+    'there\u2019s that.',
   closing:
     "I'm always looking for opportunities to combine my technical skills with " +
     'my business acumen to create impactful products! Contact me if you\u2019d ' +
@@ -85,10 +86,10 @@ export const experience: ExperienceItem[] = [
     url: 'https://mercor.com',
     logo: mercorLogo,
     bullets: [
-      'Building and deploying custom AI solutions directly alongside ' +
-        "customers on Mercor's Applied AI, Forward Deployed Engineering team",
-      'Embedding with partner teams to translate ambiguous, real-world ' +
-        'requirements into reliable production systems',
+      'Collaborating with frontier labs on RL environments',
+      'Building platforms for expert tasking',
+      'Building custom pipelines for synthetic task generation',
+      'Deploying custom solutions for data acquisition and data anonymization',
     ],
   },
   {
@@ -99,14 +100,16 @@ export const experience: ExperienceItem[] = [
     url: 'https://www.endeavor.ai',
     logo: endeavorLogo,
     bullets: [
-      'Engineered consumer integrations and internal platform tooling for ' +
-        'AI-assisted order entry and ERP automation workflows',
-      'Built backend services using FastAPI and cloud-native data pipelines ' +
-        'with AWS Lambda, S3, and Terraform',
-      'Automated ingestion of product catalogs and customer records for ' +
-        'scheduled syncs and downstream upload workflows',
-      'Diagnosed data quality issues in customer environments, designing ' +
-        'reliable workarounds for production systems',
+      'Collaborated on customer-facing platform spanning 180+ API endpoints ' +
+        '(FastAPI, React, PostgreSQL) with agentic Pinecone hybrid vector search',
+      'Engineered async FastAPI middleware unifying legacy systems via ' +
+        'Pydantic schemas',
+      'Provisioned multi-environment AWS infrastructure with Terraform: ' +
+        '8 Lambdas, Cognito, cross-region S3',
+      'Built ERP write-back integrations for 3 vendors; automating daily data ' +
+        'syncs via AWS Lambda',
+      'Translated ambiguous client requirements into deployed feature flags ' +
+        'through direct stakeholder collaboration',
     ],
   },
   {
@@ -118,10 +121,10 @@ export const experience: ExperienceItem[] = [
     logo: ibmLogo,
     bullets: [
       'Developed an intelligent document processing pipeline leveraging OCR, ' +
-        'Tensorflow, and Granite-8B to decrease costs by 80% and speed up by ' +
-        '150% when compared to GPT-4o',
+        'TensorFlow, and Granite-8B to cut processing costs by 80% and run ' +
+        '2.5x faster than GPT baseline',
       'Created a semantic search pipeline and chatbot utilizing watsonx.ai, ' +
-        'Pytorch, and Puppeteer for Minnesota Government',
+        'PyTorch, and Puppeteer for Minnesota Government',
       'Engineered full-stack automated recording summarization platform ' +
         'integrating watsonx.ai with Flask and ThreadPoolExecutor parallel ' +
         'processing, achieving 80% faster transcription and 90% time savings',

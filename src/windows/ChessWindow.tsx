@@ -817,7 +817,7 @@ export default function ChessWindow() {
         </p>
         <p>
           Every one of those weights is fitted to my real games. Stockfish graded
-          every move I made, and the model learned how often I glance versus
+          11,432 of my moves, and the model learned how often I glance versus
           calculate, and what I tend to play, until it predicted my actual moves
           better than the engine&apos;s own top choice does.
         </p>

@@ -5,7 +5,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { projects } from '../data/projects';
 import { writings } from '../data/writings';
-import { intro, socials } from '../data/experience';
+import { experience, intro, socials } from '../data/experience';
+import { funItems } from '../data/fun';
 import { unlockAchievement } from '../lib/achievements';
 import {
   projectWindowId,
@@ -48,6 +49,10 @@ const OPENABLE: Partial<Record<string, StaticWindowId>> = {
   minesweeper: 'minesweeper',
   snake: 'snake',
   puzzle: 'puzzle',
+  apps: 'apps',
+  asteroids: 'asteroids',
+  terminal: 'terminal',
+  macterminal: 'terminal',
   trash: 'trash',
 };
 
@@ -65,12 +70,21 @@ const HELP: string[] = [
   '  exit              close the terminal',
 ];
 
+/* Mirrors the desktop icons (DESKTOP_ICONS in Desktop.tsx); folders end in / */
 const DESKTOP_LISTING = [
-  'Read Me        Projects/      Fun/           Writings/',
-  'About Me/      Resume         Andy Chess     News',
-  'Paint          AndyWrite      AndyMusic      Achievements',
-  'Games/         Calculator     MacTerminal    Trash',
+  'Read Me        Projects/      Fun/           About Me/',
+  'Resume         Andy Chess     Writings/      AndyMusic',
+  'Achievements   Games/         Apps/          MacTerminal',
+  'Asteroids      Trash',
 ];
+
+/* `ls <folder>` for the folders that hold apps or plain entries */
+const FOLDER_LISTINGS: Record<string, () => string[]> = {
+  games: () => ['Minesweeper    Snake          Puzzle'],
+  apps: () => ['Calculator     Paint          AndyWrite      News'],
+  fun: () => funItems.map((f) => f.title),
+  about: () => experience.map((e) => `${e.org.padEnd(18)} ${e.role} (${e.dates})`),
+};
 
 export default function TerminalWindow({
   onOpenWindow,
@@ -109,7 +123,10 @@ export default function TerminalWindow({
         break;
 
       case 'ls': {
-        if (arg === 'projects' || arg === 'projects/') {
+        const folder = arg.replace(/\/$/, '').replace(/^about me$/, 'about');
+        if (FOLDER_LISTINGS[folder]) {
+          out.push(...FOLDER_LISTINGS[folder]().map((text) => ({ text })));
+        } else if (arg === 'projects' || arg === 'projects/') {
           out.push(
             ...projects.map((p) => ({
               text: `${p.slug.padEnd(18)} ${p.title} (${p.date})`,

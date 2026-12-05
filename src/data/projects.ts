@@ -47,8 +47,8 @@ export const projects: Project[] = [
     description:
       'A chess engine that plays like me, built from my real Chess.com games. ' +
       'It opens with my actual repertoire, leans toward the moves I\'d pick, and ' +
-      'makes my mistakes, as often as I make them: its humanizer is fitted to every ' +
-      'move I played, graded by Stockfish. A hand-written search engine that runs ' +
+      'makes my mistakes, as often as I make them: its humanizer is fitted to 11,432 ' +
+      'of my moves, graded by Stockfish. A hand-written search engine that runs ' +
       'entirely in your browser — no server, no Stockfish. It gets stronger as I do: ' +
       'the bot retrains on my latest games.',
     openApp: 'chess',

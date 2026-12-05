@@ -56,9 +56,9 @@ export const writings: Writing[] = [
           'The bot runs its own engine in a Web Worker: a 0x88 board, ' +
           'alpha-beta search with a transposition table and the usual pruning, ' +
           'and PeSTO\'s tuned evaluation tables. With about half a second per ' +
-          'move it searches 8 to 12 plies deep, which is much stronger than me. ' +
-          'That\'s deliberate. The engine\'s job is to know what each move is ' +
-          'actually worth. Deciding which move I\'d play is a separate step.',
+          'move it searches 8 to 12 plies deep, which is much stronger than me, ' +
+          'on purpose: the engine only has to know what each move is worth, and ' +
+          'deciding which move I\'d play happens in a separate step.',
       },
       { type: 'h', text: 'How it picks a move' },
       {
@@ -72,17 +72,22 @@ export const writings: Writing[] = [
           'sometimes I actually calculate. The model picks a level based on the ' +
           'position: whether it\'s an endgame, whether I\'m in check, whether ' +
           'there\'s only one good move, whether the game is already decided, and ' +
-          'how late it is. Then it chooses among the moves by how good they ' +
-          'look at that level, with some noise and a lean toward my habits. I ' +
-          'like captures, checks, and developing pieces, and I don\'t like ' +
-          'retreating. The mistakes come from the gap between levels. A move ' +
-          'can look fine at a glance and lose to a quiet reply.',
+          'how late it is.',
+      },
+      {
+        type: 'p',
+        text:
+          'Then it chooses among the moves by how good they look at that ' +
+          'level, with some noise and a lean toward my habits. I like captures, ' +
+          'checks, and developing pieces, and I don\'t like retreating. The ' +
+          'mistakes come from the gap between levels: a move can look fine at a ' +
+          'glance and lose to a quiet reply.',
       },
       { type: 'h', text: 'Fitting it to my games' },
       {
         type: 'p',
         text:
-          'Every weight in that model is fitted to moves I actually played. A ' +
+          'Every weight in that model is fitted to moves I played. A ' +
           'pipeline downloads all of my Chess.com games (about 8,500), has ' +
           'Stockfish grade every move I made after the opening in my recent ' +
           'rapid games and 400 recent blitz games, runs the bot\'s own engine on ' +
@@ -90,7 +95,7 @@ export const writings: Writing[] = [
           'the moves I chose. Blitz helped more than I expected. My rapid ' +
           'rating only reached 1900 in July 2026, so there aren\'t many rapid ' +
           'games at that level, and blitz games have far more blunders to learn ' +
-          'from. On games it never saw, the model predicts my exact move 44.6% ' +
+          'from. On games it never saw, the model predicts my exact move 43.7% ' +
           'of the time. Always playing the engine\'s top move would get 39.8%.',
       },
       { type: 'h', text: 'What surprised me' },
@@ -99,7 +104,7 @@ export const writings: Writing[] = [
         text:
           'The fitted model played much worse than I do. A model built to ' +
           'predict my moves spreads some probability over moves I\'d never ' +
-          'actually play, and sampling from it adds up to a weaker player. ' +
+          'play, and sampling from it adds up to a weaker player. ' +
           'Against rating-limited Stockfish it scored half a point out of 24. ' +
           'So the bot sharpens its choices and calculates more often, which ' +
           'keeps the style and only changes the level. I tuned that against my ' +
@@ -124,7 +129,7 @@ export const writings: Writing[] = [
     title: 'The Sky Is Closer Than You Think',
     date: 'Jun 2026',
     readTime: '3 min read',
-    blurb: 'From a middle-school astronomy event to a live map of today’s near misses.',
+    blurb: 'From a middle-school astronomy event to a live map of today\'s near misses.',
     body: [
       {
         type: 'p',
@@ -132,44 +137,43 @@ export const writings: Writing[] = [
           'In middle school I did Reach for the Stars, the astronomy event in ' +
           'Science Olympiad. You memorize constellations, deep-sky objects, and ' +
           'the names of stars that have been dead longer than there have been ' +
-          'people to name them. I studied most of it off flashcards. What ' +
-          'actually stuck was the first time I went outside afterward and ' +
-          'recognized Orion. It wasn\'t a flashcard anymore. It was up there, ' +
-          'and I knew which one it was.',
+          'people to name them. I studied most of it off flashcards. The thing ' +
+          'I remember best is going outside afterward and recognizing Orion, ' +
+          'which until then had only been a card in the stack.',
       },
       {
         type: 'p',
         text:
-          'The thing I most want to see, I still haven\'t: the aurora in ' +
-          'Iceland, in winter, far enough from town that it fills the whole ' +
-          'sky. I\'ve watched a lot of shaky phone footage of it, and I\'m pretty ' +
-          'sure the footage doesn\'t come close. I haven\'t gone yet. The ' +
-          'Asteroids app on this site is partly what I built in the meantime.',
+          'Most of all I want to see the aurora in Iceland, in winter, far ' +
+          'enough from town that it fills the whole sky. I\'ve watched a lot of ' +
+          'shaky phone footage of it, and I\'m pretty sure the footage doesn\'t ' +
+          'come close. I haven\'t made the trip yet, and the Asteroids app on ' +
+          'this site is partly what I built in the meantime.',
       },
       { type: 'h', text: 'The orbits are real' },
       {
         type: 'p',
         text:
-          'It would have been easy to draw a pretty starfield and scatter some ' +
-          'rocks around it. Instead, the app pulls NASA\'s NeoWs feed (the Near ' +
-          'Earth Object Web Service) and asks what\'s making a close approach to ' +
-          'Earth today, closest first. For each object it fetches the orbital ' +
-          'elements from JPL\'s small-body database and propagates them by ' +
-          'solving Kepler\'s equation, with Earth placed by a standard analytic ' +
-          'ephemeris. Every trajectory on screen is that rock\'s actual path ' +
+          'The app pulls NASA\'s NeoWs feed (the Near Earth Object Web Service) ' +
+          'and asks what\'s making a close approach to Earth today, closest ' +
+          'first. In the Real view it fetches each object\'s orbital elements ' +
+          'from JPL\'s small-body database and propagates them by solving ' +
+          'Kepler\'s equation, with Earth placed by a standard analytic ' +
+          'ephemeris. Every trajectory is then that rock\'s actual path ' +
           'relative to Earth over the 48 hours either side of its closest ' +
-          'approach. A time bar lets you scrub through the flyby or ' +
+          'approach, and a time bar lets you scrub through the flyby or ' +
           'fast-forward it.',
       },
-      { type: 'h', text: 'Two ways of seeing the same sky' },
+      { type: 'h', text: 'The two toggles' },
       {
         type: 'p',
         text:
-          'There\'s a scale toggle. The classic view is the original System 1 ' +
-          'toy: each asteroid sweeps a decorative ring at its catalogued miss ' +
-          'distance. It looks great and is completely unphysical. The real view ' +
-          'propagates the actual orbits and draws everything to scale, with the ' +
-          'Moon\'s orbit for reference. To scale, most of these rocks miss us by ' +
+          'The window opens in the Classic view, the app\'s original toy: each ' +
+          'asteroid sweeps a decorative ring at its catalogued miss distance. ' +
+          'It looks great and is completely unphysical. Real swaps in the ' +
+          'actual orbits. The second toggle switches from a log scale, which ' +
+          'keeps everything readable, to true scale, where you can zoom in to ' +
+          'find the Moon\'s orbit. At true scale most of these rocks miss us by ' +
           'several times the distance to the Moon, which is reassuring or not ' +
           'depending on how you feel about the word "several."',
       },
@@ -184,19 +188,17 @@ export const writings: Writing[] = [
           'would have produced. Labels, hazard rings, and the rings you click ' +
           'to select an object are drawn on a separate 2D overlay, so the text ' +
           'stays sharp while everything else gets dithered. The one-bit limit ' +
-          'actually helps: dithered, the scene reads like a diagram instead of ' +
-          'a blurry photo.',
+          'helps here, since a dithered scene reads like a diagram.',
       },
-      { type: 'h', text: 'Why bother' },
+      { type: 'h', text: 'What it runs on' },
       {
         type: 'p',
         text:
-          'None of this needs a server or a paid API. It runs on NASA\'s public ' +
-          'feed and orbital mechanics that have been settled for three hundred ' +
-          'years, so anyone with a browser can watch today\'s close approaches. ' +
-          'I built it for the same reason that night with Orion stuck with me: ' +
-          'the rocks are real, they keep real schedules, and you can check. ' +
-          'Iceland is still on the list.',
+          'There\'s no server and no paid API, just NASA\'s public feed and ' +
+          'orbital mechanics that have been settled for three hundred years, so ' +
+          'anyone with a browser can watch today\'s close approaches. I built it ' +
+          'for the same reason Orion stuck with me: these are real rocks on real ' +
+          'schedules, and you can check.',
       },
     ],
   },
@@ -220,8 +222,8 @@ export const writings: Writing[] = [
         text:
           'People already know how to use a desktop, and they did in 1984 too. ' +
           'Projects go in folders, the résumé is a document, and games go in a ' +
-          'Games folder. I didn\'t have to design a navigation system. I ' +
-          'borrowed the Finder\'s. Working within System 1\'s limits (one-bit ' +
+          'Games folder, so the navigation is just the Finder\'s. Working ' +
+          'within System 1\'s limits (one-bit ' +
           'graphics, pixel fonts, dithered grays) also made design decisions ' +
           'easier. When I wasn\'t sure, I asked what the original Finder would ' +
           'do.',
@@ -239,9 +241,9 @@ export const writings: Writing[] = [
           'camera dives in. The screen you\'re watching is the real desktop the ' +
           'whole time, scaled onto the Mac\'s glass, so when the camera lands ' +
           'it\'s already at full size and nothing has to switch over. Deep links ' +
-          'still work. Going to /projects opens the Projects window on top, ' +
-          'because each window maps to a route and the build pre-renders an ' +
-          'HTML page for each one.',
+          'still work, because each window maps to a route: going to /projects ' +
+          'opens the Projects window on top. The main windows also get a ' +
+          'pre-rendered HTML page of their own and skip the intro.',
       },
       { type: 'h', text: 'Small details' },
       {
@@ -251,8 +253,8 @@ export const writings: Writing[] = [
           'because instant would feel wrong on a 128K Mac. The error dialog ' +
           'plays the classic Basso beep. There\'s an achievement system, since ' +
           'if I\'m going to make people play Minesweeper on my résumé site, they ' +
-          'should get something for winning. None of these matter much on their ' +
-          'own. Together they\'re what make it feel like using an old computer.',
+          'should get something for winning. Together, small things like these ' +
+          'are most of what makes it feel like using an old computer.',
       },
     ],
   },
@@ -266,10 +268,10 @@ export const writings: Writing[] = [
       {
         type: 'p',
         text:
-          'I joined Endeavor AI as a Forward Deployed Engineer after graduating ' +
-          'from Carnegie Mellon with a business degree and a CS minor. Most ' +
-          'people don\'t know what the title means, so here\'s my definition: an ' +
-          'FDE is an engineer whose code has to work on a real customer\'s real ' +
+          'I joined Endeavor AI as a Forward Deployed Engineer in March 2026, ' +
+          'two months before graduating from Carnegie Mellon with a business ' +
+          'degree and a CS minor. Most people haven\'t heard the title. An FDE ' +
+          'is an engineer whose code has to work on a real customer\'s real ' +
           'data, this week.',
       },
       { type: 'h', text: 'The data is never clean' },
@@ -290,8 +292,8 @@ export const writings: Writing[] = [
         text:
           'The stack that ships is deliberately unexciting: FastAPI services, ' +
           'AWS Lambda, S3, and Terraform. A scheduled sync that ingests ' +
-          'catalogs and pushes uploads downstream doesn\'t need to be novel. It ' +
-          'needs to run every night and alert someone when it doesn\'t. The AI ' +
+          'catalogs and pushes uploads downstream just has to run every night ' +
+          'and alert someone when it doesn\'t. The AI ' +
           'is what makes the product different, but customers mostly judge it ' +
           'by whether the plumbing around it works.',
       },
@@ -299,11 +301,11 @@ export const writings: Writing[] = [
       {
         type: 'p',
         text:
-          'What surprised me is how often the hard problem isn\'t technical. ' +
-          'It\'s deciding what to automate first, turning an operations ' +
-          'manager\'s complaints into a schema, or knowing when a 90% solution ' +
-          'this week beats a 99% solution next quarter. That\'s where the ' +
-          'business half of my degree comes in. It\'s one of the few engineering ' +
+          'I was surprised how often the hardest problem is a business one: ' +
+          'deciding what to automate first, turning an operations manager\'s ' +
+          'complaints into a schema, or knowing when a 90% solution this week ' +
+          'beats a 99% solution next quarter. Those calls are where the business ' +
+          'half of my degree comes in, and this is one of the few engineering ' +
           'jobs where I use both halves every day.',
       },
     ],
@@ -324,7 +326,7 @@ export const writings: Writing[] = [
           'review you wanted to read. Allow it, and "character X dies in ' +
           'episode Y" gets through.',
       },
-      { type: 'h', text: 'Context, not keywords' },
+      { type: 'h', text: 'Scoring the context' },
       {
         type: 'p',
         text:
@@ -341,7 +343,7 @@ export const writings: Writing[] = [
       {
         type: 'p',
         text:
-          'The other thing I learned was about the redaction itself. Deleting ' +
+          'Deleting ' +
           'text breaks page layouts and makes people wonder what they missed. ' +
           'Blacking it out keeps the layout intact and looks like a censored ' +
           'document, and you can click to reveal it if you\'re willing to risk ' +
