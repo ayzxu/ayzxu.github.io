@@ -19,10 +19,10 @@ const RIGHT_ICON_IDS = [
   'resume',
 ] as const;
 
-/** Applications — left-justified, one column: the chess bot and the Apps
-    folder, which holds every other app (AndyMusic, AndyWrite, Asteroids,
-    MacTerminal, Paint, Settings) so the desktop stays uncluttered. */
-const LEFT_ICON_IDS = ['chess', 'apps'] as const;
+/** Applications — left-justified, one column: the chess bot, Settings, and
+    the Apps folder, which holds every other app (AndyMusic, AndyWrite,
+    Asteroids, MacTerminal, Paint) so the desktop stays uncluttered. */
+const LEFT_ICON_IDS = ['chess', 'settings', 'apps'] as const;
 
 /* Combined order also drives the compact (iOS home-screen) grid. */
 export const DESKTOP_ICON_IDS = [

@@ -72,7 +72,7 @@ const HELP: string[] = [
 const DESKTOP_LISTING = [
   'Read Me        Projects/      Fun/           About Me/',
   'Resume         Andy Chess     Writings/      Apps/',
-  'Trash',
+  'Settings       Trash',
 ];
 
 /* `ls <folder>` for the folders that hold apps or plain entries */

@@ -12,6 +12,7 @@ import Lightbox from './Lightbox';
 import {
   DocumentIcon,
   FolderIcon,
+  SettingsIcon,
   TrashIcon,
   ChessIcon,
 } from './PixelIcons';
@@ -125,6 +126,7 @@ const DESKTOP_ICONS: {
   { id: 'resume', label: 'Résumé', icon: <DocumentIcon className="w-full h-full" /> },
   { id: 'chess', label: 'Andy Chess', icon: <ChessIcon className="w-full h-full" /> },
   { id: 'writings', label: 'Writings', icon: <FolderIcon className="w-full h-full" /> },
+  { id: 'settings', label: 'Control Panel', icon: <SettingsIcon className="w-full h-full" /> },
   { id: 'apps', label: 'Apps', icon: <FolderIcon className="w-full h-full" /> },
   { id: 'trash', label: 'Trash', icon: <TrashIcon className="w-full h-full" /> },
 ];
@@ -521,7 +523,7 @@ export default function Desktop({
           <DesktopIcon
             key={ic.id}
             id={ic.id}
-            label={ic.label}
+            label={ic.id === 'settings' ? settingsTitle(settings.theme) : ic.label}
             icon={
               settings.theme === 'modern' ? (
                 <ModernIcon id={ic.id} className="w-full h-full" />
@@ -600,7 +602,7 @@ export default function Desktop({
                   ic.icon
                 )}
               </div>
-              <div className="icon-label">{ic.label}</div>
+              <div className="icon-label">{ic.id === 'settings' ? settingsTitle(settings.theme) : ic.label}</div>
             </div>
           ))}
         </div>
