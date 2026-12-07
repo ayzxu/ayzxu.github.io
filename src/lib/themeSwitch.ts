@@ -4,8 +4,8 @@
 
    It uses the View Transitions API: the browser snapshots the page, the
    theme is applied underneath, and the new page is revealed through a
-   growing circle over the old snapshot. Where there are no View
-   Transitions, the look simply changes at once. */
+   growing circle over the old snapshot. Without View Transitions, or
+   when reduced motion is asked for, the look simply changes at once. */
 
 import { flushSync } from 'react-dom';
 import { getSettings, updateSettings, type Theme } from './settings';
@@ -25,7 +25,8 @@ export function switchTheme(next: Theme, from?: { x: number; y: number }): void 
   // The DOM must show the new look before the callback returns, so the
   // browser photographs the right page
   const apply = () => flushSync(() => updateSettings({ theme: next }));
-  if (typeof document.startViewTransition !== 'function') {
+  // no reveal without View Transitions, or when reduced motion is asked for
+  if (typeof document.startViewTransition !== 'function' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     apply();
     return;
   }
@@ -49,5 +50,7 @@ export function switchTheme(next: Theme, from?: { x: number; y: number }): void 
     .catch(() => {
       /* skipped (say the tab was hidden): the theme still changed */
     });
-  transition.finished.finally(() => root.classList.remove('theme-switching'));
+  transition.finished
+    .catch(() => {})
+    .finally(() => root.classList.remove('theme-switching'));
 }
