@@ -409,6 +409,47 @@
   box-shadow: var(--lg-rim), var(--lg-edge), var(--lg-lift-small);
 }
 
+:root[data-theme="modern"] .campus-panel {
+  top: calc(var(--m-titlebar-h) + 52px);
+  gap: 12px;
+  padding: 14px 16px 16px;
+  border: 0;
+  border-radius: 20px;
+  background: var(--lg-tint-text);
+  -webkit-backdrop-filter: var(--lg-backdrop-text);
+  backdrop-filter: var(--lg-backdrop-text);
+  box-shadow: var(--lg-rim), var(--lg-edge), var(--lg-lift);
+  color: var(--m-label);
+  font-family: var(--m-font);
+}
+
+:root[data-theme="modern"] .campus-setting legend {
+  margin-bottom: 6px;
+  font-family: var(--m-font);
+  font-size: var(--m-text-caption);
+  font-weight: 600;
+  color: var(--m-label-2);
+}
+
+:root[data-theme="modern"] .campus-segmented {
+  font-size: var(--m-text-body);
+}
+
+:root[data-theme="modern"] .campus-panel label:has(> input[type="radio"]:focus-visible) {
+  outline: none;
+}
+
+:root[data-theme="modern"] .campus-panel-note {
+  font-size: var(--m-text-caption);
+  color: var(--m-label-2);
+}
+
+@media (max-width: 560px) {
+  :root[data-theme="modern"] .campus-panel {
+    top: auto;
+  }
+}
+
 :root[data-theme="modern"] .campus-loading {
   font-family: var(--m-font);
   font-size: var(--m-text-body);

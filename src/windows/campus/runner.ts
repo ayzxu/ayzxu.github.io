@@ -1,0 +1,421 @@
+/* runner — the student you run around campus as. Built from smooth,
+   tapered shapes hung on a skeleton of joints, and animated by hand rather
+   than from motion capture: a walk that becomes a run that becomes a sprint,
+   arms swinging against the legs, the body leaning into the run and into
+   turns, breathing while standing, a tuck in the air. The feet are kept on
+   the ground by working out each leg's reach every frame.
+
+   The figure faces +z in its own space; its left is +x. */
+
+import * as THREE from 'three';
+
+type Pair = [THREE.Group, THREE.Group];
+
+export type Rig = {
+  root: THREE.Group;
+  body: THREE.Group;
+  pelvis: THREE.Group;
+  spine: THREE.Group;
+  neck: THREE.Group;
+  head: THREE.Group;
+  hip: Pair;
+  knee: Pair;
+  ankle: Pair;
+  shoulder: Pair;
+  elbow: Pair;
+  dispose(): void;
+};
+
+export type RunnerAnim = { phase: number; time: number; air: number; bank: number };
+
+/* Proportions, metres: about 1.78 m tall */
+const THIGH = 0.42;
+const SHIN = 0.44;
+const FOOT = 0.09; // ankle above the sole
+const HIP_Y = THIGH + SHIN + FOOT; // 0.95
+const UPPER_ARM = 0.27;
+const FOREARM = 0.235;
+
+/** A limb hanging from its joint: a lathe-turned capsule that tapers from
+    r0 at the joint to r1 at the far end, with an optional swell (a calf, a
+    bicep) peaking a share `at` of the way down. */
+function limb(r0: number, r1: number, len: number, swell = 0, at = 0.3): THREE.LatheGeometry {
+  const pts: THREE.Vector2[] = [];
+  const cap = 6;
+  for (let i = 0; i <= cap; i++) {
+    const a = -Math.PI / 2 + (i / cap) * (Math.PI / 2);
+    pts.push(new THREE.Vector2(Math.max(0.0005, Math.cos(a) * r1), -len + Math.sin(a) * r1));
+  }
+  const side = 10;
+  for (let i = 1; i < side; i++) {
+    const t = i / side; // 0 at the far end, 1 at the joint
+    const down = 1 - t;
+    const r = r1 + (r0 - r1) * t + swell * Math.exp(-((down - at) ** 2) / 0.03);
+    pts.push(new THREE.Vector2(r, -len + t * len));
+  }
+  for (let i = 0; i <= cap; i++) {
+    const a = (i / cap) * (Math.PI / 2);
+    pts.push(new THREE.Vector2(Math.max(0.0005, Math.cos(a) * r0), Math.sin(a) * r0));
+  }
+  return new THREE.LatheGeometry(pts, 18);
+}
+
+/** A body of revolution from (radius, height) pairs, flattened front to back */
+function turned(profile: [number, number][], depth: number, segments = 28): THREE.LatheGeometry {
+  const g = new THREE.LatheGeometry(
+    profile.map(([r, y]) => new THREE.Vector2(Math.max(0.0005, r), y)),
+    segments,
+  );
+  g.scale(1, 1, depth);
+  g.computeVertexNormals();
+  return g;
+}
+
+export function buildRunner(): Rig {
+  const geometries: THREE.BufferGeometry[] = [];
+  const keep = <G extends THREE.BufferGeometry>(g: G) => {
+    geometries.push(g);
+    return g;
+  };
+
+  const skin = new THREE.MeshStandardMaterial({ color: '#c8977a', roughness: 0.58 });
+  const hoodie = new THREE.MeshPhysicalMaterial({
+    color: '#a01b2e',
+    roughness: 0.86,
+    sheen: 1,
+    sheenRoughness: 0.55,
+    sheenColor: new THREE.Color('#d9707b'),
+  });
+  const hoodieDark = new THREE.MeshStandardMaterial({ color: '#7d1424', roughness: 0.9 });
+  const denim = new THREE.MeshPhysicalMaterial({
+    color: '#2e4164',
+    roughness: 0.92,
+    sheen: 0.4,
+    sheenRoughness: 0.7,
+    sheenColor: new THREE.Color('#6f86b0'),
+  });
+  const shoeUpper = new THREE.MeshStandardMaterial({ color: '#efede8', roughness: 0.55 });
+  const shoeSole = new THREE.MeshStandardMaterial({ color: '#b5aea2', roughness: 0.85 });
+  const hairMat = new THREE.MeshStandardMaterial({ color: '#1c1613', roughness: 0.62 });
+  const packMat = new THREE.MeshPhysicalMaterial({
+    color: '#2a2e35',
+    roughness: 0.7,
+    sheen: 0.5,
+    sheenRoughness: 0.6,
+    sheenColor: new THREE.Color('#5d6470'),
+  });
+  const strap = new THREE.MeshStandardMaterial({ color: '#1b1d21', roughness: 0.6 });
+  const eyeMat = new THREE.MeshStandardMaterial({ color: '#16110f', roughness: 0.25 });
+  const cord = new THREE.MeshStandardMaterial({ color: '#f1ece4', roughness: 0.7 });
+  const materials = [skin, hoodie, hoodieDark, denim, shoeUpper, shoeSole, hairMat, packMat, strap, eyeMat, cord];
+
+  const mesh = (g: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0) => {
+    const o = new THREE.Mesh(keep(g), m);
+    o.position.set(x, y, z);
+    o.castShadow = true;
+    o.receiveShadow = true;
+    return o;
+  };
+  const group = (x = 0, y = 0, z = 0) => {
+    const gr = new THREE.Group();
+    gr.position.set(x, y, z);
+    return gr;
+  };
+
+  const root = group();
+  const body = group(0, HIP_Y, 0);
+  root.add(body);
+
+  /* Pelvis: jeans */
+  const pelvis = group();
+  body.add(pelvis);
+  pelvis.add(
+    mesh(
+      turned(
+        [
+          [0, -0.075],
+          [0.125, -0.075],
+          [0.158, -0.03],
+          [0.166, 0.04],
+          [0.158, 0.11],
+          [0, 0.11],
+        ],
+        0.72,
+      ),
+      denim,
+    ),
+  );
+
+  /* Legs */
+  const legs = [1, -1].map((side) => {
+    const hip = group(side * 0.093, -0.01, 0);
+    pelvis.add(hip);
+    hip.add(mesh(limb(0.086, 0.06, THIGH, 0.006, 0.25), denim));
+    const knee = group(0, -THIGH, 0);
+    hip.add(knee);
+    knee.add(mesh(limb(0.062, 0.045, SHIN, 0.011, 0.28), denim));
+    const ankle = group(0, -SHIN, 0);
+    knee.add(ankle);
+    // a sneaker: a rounded upper on a flat sole, toe forward (+z)
+    const upper = keep(new THREE.CapsuleGeometry(0.047, 0.15, 6, 14));
+    upper.rotateX(Math.PI / 2);
+    upper.scale(1.05, 0.74, 1);
+    ankle.add(mesh(upper, shoeUpper, 0, -0.046, 0.045));
+    const sole = keep(new THREE.CapsuleGeometry(0.05, 0.16, 4, 12));
+    sole.rotateX(Math.PI / 2);
+    sole.scale(1.04, 0.24, 1.02);
+    ankle.add(mesh(sole, shoeSole, 0, -0.078, 0.046));
+    return { hip, knee, ankle };
+  });
+
+  /* Spine: the hoodie, with its hood, pocket and drawstrings, and the backpack */
+  const spine = group(0, 0.085, 0);
+  body.add(spine);
+  spine.add(
+    mesh(
+      turned(
+        [
+          [0, -0.13],
+          [0.15, -0.13],
+          [0.16, -0.1],
+          [0.153, -0.02],
+          [0.151, 0.07],
+          [0.163, 0.17],
+          [0.179, 0.27],
+          [0.184, 0.33],
+          [0.175, 0.385],
+          [0.143, 0.422],
+          [0.088, 0.444],
+          [0.058, 0.452],
+          [0, 0.452],
+        ],
+        0.64,
+      ),
+      hoodie,
+    ),
+  );
+  // ribbed hem
+  const hem = keep(new THREE.TorusGeometry(0.152, 0.014, 6, 28));
+  hem.rotateX(Math.PI / 2);
+  hem.scale(1, 1, 0.66);
+  spine.add(mesh(hem, hoodieDark, 0, -0.118, 0));
+  // the hood, bunched behind the neck
+  const hood = keep(new THREE.SphereGeometry(1, 18, 12));
+  hood.scale(0.12, 0.062, 0.075);
+  spine.add(mesh(hood, hoodie, 0, 0.432, -0.064));
+  // kangaroo pocket
+  const pocket = keep(new THREE.CapsuleGeometry(0.045, 0.16, 4, 10));
+  pocket.rotateZ(Math.PI / 2);
+  pocket.scale(1, 1, 0.22);
+  spine.add(mesh(pocket, hoodieDark, 0, 0.0, 0.094));
+  // drawstrings
+  for (const sx of [-0.028, 0.028]) {
+    const s = keep(new THREE.CylinderGeometry(0.0035, 0.0035, 0.15, 5));
+    spine.add(mesh(s, cord, sx, 0.355, 0.112));
+  }
+  // shoulders: rounded so the sleeves meet the body
+  for (const side of [1, -1]) {
+    const cap = keep(new THREE.SphereGeometry(0.068, 16, 12));
+    spine.add(mesh(cap, hoodie, side * 0.178, 0.372, -0.004));
+  }
+  // backpack and straps
+  const bag = keep(new THREE.CapsuleGeometry(0.11, 0.2, 6, 14));
+  bag.scale(1.25, 1, 0.62);
+  spine.add(mesh(bag, packMat, 0, 0.205, -0.175));
+  const flap = keep(new THREE.CapsuleGeometry(0.09, 0.06, 4, 12));
+  flap.rotateZ(Math.PI / 2);
+  flap.scale(1, 1, 0.5);
+  spine.add(mesh(flap, strap, 0, 0.1, -0.235));
+  for (const side of [1, -1]) {
+    const band = keep(new THREE.TorusGeometry(0.16, 0.011, 5, 20, Math.PI * 1.15));
+    band.rotateY(Math.PI / 2);
+    band.rotateX(-Math.PI * 0.62);
+    spine.add(mesh(band, strap, side * 0.095, 0.27, -0.03));
+  }
+
+  /* Neck and head */
+  const neck = group(0, 0.438, 0.006);
+  spine.add(neck);
+  neck.add(mesh(new THREE.CylinderGeometry(0.047, 0.054, 0.1, 14), skin, 0, 0.035, 0));
+  const head = group(0, 0.112, 0.012);
+  neck.add(head);
+  const skull = keep(new THREE.SphereGeometry(0.104, 28, 22));
+  skull.scale(0.92, 1.1, 1.02);
+  head.add(mesh(skull, skin));
+  // jaw, a touch narrower and forward
+  const jaw = keep(new THREE.SphereGeometry(0.07, 20, 14));
+  jaw.scale(1.05, 0.8, 1.05);
+  head.add(mesh(jaw, skin, 0, -0.06, 0.02));
+  const hairCap = keep(new THREE.SphereGeometry(0.111, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.56));
+  hairCap.scale(0.93, 1.1, 1.04);
+  const hair = mesh(hairCap, hairMat, 0, 0.012, -0.006);
+  hair.rotation.x = -0.28;
+  head.add(hair);
+  const fringe = keep(new THREE.SphereGeometry(0.06, 16, 10));
+  fringe.scale(1.35, 0.42, 0.7);
+  head.add(mesh(fringe, hairMat, 0, 0.075, 0.07));
+  for (const side of [1, -1]) {
+    const ear = keep(new THREE.SphereGeometry(0.024, 12, 10));
+    ear.scale(0.42, 1, 0.75);
+    head.add(mesh(ear, skin, side * 0.095, -0.004, -0.006));
+    const eye = keep(new THREE.SphereGeometry(0.0115, 10, 8));
+    head.add(mesh(eye, eyeMat, side * 0.034, 0.012, 0.096));
+    const brow = keep(new THREE.CapsuleGeometry(0.0045, 0.024, 3, 6));
+    brow.rotateZ(Math.PI / 2 + side * 0.12);
+    head.add(mesh(brow, hairMat, side * 0.036, 0.036, 0.1));
+  }
+  const nose = keep(new THREE.SphereGeometry(0.017, 12, 10));
+  nose.scale(0.75, 1, 1.2);
+  head.add(mesh(nose, skin, 0, -0.012, 0.106));
+  const mouth = keep(new THREE.CapsuleGeometry(0.004, 0.026, 3, 6));
+  mouth.rotateZ(Math.PI / 2);
+  head.add(mesh(mouth, hoodieDark, 0, -0.05, 0.097));
+
+  /* Arms */
+  const arms = [1, -1].map((side) => {
+    const shoulder = group(side * 0.19, 0.37, -0.008);
+    spine.add(shoulder);
+    shoulder.add(mesh(limb(0.056, 0.046, UPPER_ARM, 0.006, 0.35), hoodie));
+    const elbow = group(0, -UPPER_ARM, 0);
+    shoulder.add(elbow);
+    elbow.add(mesh(limb(0.047, 0.04, FOREARM, 0.004, 0.25), hoodie));
+    const cuff = keep(new THREE.TorusGeometry(0.037, 0.01, 6, 14));
+    cuff.rotateX(Math.PI / 2);
+    elbow.add(mesh(cuff, hoodieDark, 0, -FOREARM + 0.005, 0));
+    const palm = keep(new THREE.SphereGeometry(1, 14, 10));
+    palm.scale(0.034, 0.058, 0.022);
+    elbow.add(mesh(palm, skin, 0, -FOREARM - 0.055, 0.004));
+    const thumb = keep(new THREE.CapsuleGeometry(0.011, 0.03, 3, 6));
+    thumb.rotateZ(side * 0.5);
+    elbow.add(mesh(thumb, skin, side * -0.014, -FOREARM - 0.045, 0.024));
+    return { shoulder, elbow };
+  });
+
+  return {
+    root,
+    body,
+    pelvis,
+    spine,
+    neck,
+    head,
+    hip: [legs[0].hip, legs[1].hip],
+    knee: [legs[0].knee, legs[1].knee],
+    ankle: [legs[0].ankle, legs[1].ankle],
+    shoulder: [arms[0].shoulder, arms[1].shoulder],
+    elbow: [arms[0].elbow, arms[1].elbow],
+    dispose() {
+      geometries.forEach((g) => g.dispose());
+      materials.forEach((m) => m.dispose());
+    },
+  };
+}
+
+/* --- Animation -------------------------------------------------------------- */
+
+const smooth = (a: number, b: number, x: number) => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+
+/** How high a leg holds the hip above the sole, at these joint angles */
+function reach(hip: number, knee: number) {
+  return THIGH * Math.cos(hip) + SHIN * Math.cos(hip + knee) + FOOT;
+}
+
+/**
+ * Pose the runner for this frame.
+ * speed: metres a second over the ground; turnRate: radians a second;
+ * airborne: off the ground (jumping or falling).
+ */
+export function animateRunner(rig: Rig, a: RunnerAnim, speed: number, airborne: boolean, turnRate: number, dt: number) {
+  a.time += dt;
+  a.air += ((airborne ? 1 : 0) - a.air) * Math.min(1, dt * (airborne ? 9 : 14));
+  const move = smooth(0.08, 1.1, speed);
+  const run = smooth(2.4, 5.2, speed);
+  const sprint = smooth(7.5, 11.5, speed);
+  const cadence = speed < 0.05 ? 0 : Math.min(2.15, 0.85 + 0.12 * speed);
+  a.phase = (a.phase + Math.PI * 2 * cadence * dt) % (Math.PI * 2);
+  const p = a.phase;
+  const t = a.time;
+
+  /* gait amplitudes, from walk to run to sprint */
+  const hipAmp = mix(0.42, 0.82, run) + 0.16 * sprint;
+  const kneeAmp = mix(0.95, 1.85, run) + 0.2 * sprint;
+  const kneeBase = mix(0.07, 0.3, run);
+  const armAmp = mix(0.3, 0.72, run) + 0.12 * sprint;
+  const elbowBase = mix(0.28, 1.5, run) + 0.12 * sprint;
+  const lean = mix(0.04, 0.17, run) + 0.1 * sprint;
+
+  const hips = [0, 0];
+  const knees = [0, 0];
+  const ankles = [0, 0];
+  const shoulders = [0, 0];
+  const elbows = [0, 0];
+  for (let i = 0; i < 2; i++) {
+    const pi = p + i * Math.PI;
+    // gait
+    const gh = -hipAmp * Math.sin(pi);
+    const swingT = ((pi + Math.PI / 2) % (Math.PI * 2)) / Math.PI; // 0…1 in swing, 1…2 in stance
+    const inSwing = swingT < 1;
+    const gk = kneeBase + (inSwing ? kneeAmp * Math.sin(Math.PI * Math.pow(swingT, mix(1, 0.75, run))) : 0.08 * run * Math.sin(Math.PI * (swingT - 1)));
+    // toe off at the end of stance, toe up through the swing
+    const toeOff = !inSwing ? smooth(1.55, 1.95, swingT) * mix(0.35, 0.7, run) : -0.12 * Math.sin(Math.PI * swingT);
+    // idle: weight a little on one leg, knees soft
+    const ih = i === 0 ? 0.03 : -0.02;
+    const ik = i === 0 ? 0.05 : 0.09;
+    const h = mix(ih, gh, move);
+    const k = mix(ik, gk, move);
+    hips[i] = h;
+    knees[i] = k;
+    ankles[i] = -(h + k) + toeOff * move;
+    // arms swing against the legs
+    const ga = armAmp * Math.sin(pi);
+    const ge = -(elbowBase + 0.22 * run * Math.max(0, -Math.sin(pi)));
+    const ia = 0.04 * Math.sin(t * 0.8 + i * 2);
+    const ie = -0.14;
+    shoulders[i] = mix(ia, ga, move);
+    elbows[i] = mix(ie, ge, move);
+  }
+
+  /* in the air: a tuck, arms up for balance */
+  const air = a.air;
+  const airHip = [-0.75, -0.2];
+  const airKnee = [1.35, 0.75];
+  for (let i = 0; i < 2; i++) {
+    hips[i] = mix(hips[i], airHip[i], air);
+    knees[i] = mix(knees[i], airKnee[i], air);
+    ankles[i] = mix(ankles[i], 0.35, air);
+    shoulders[i] = mix(shoulders[i], i === 0 ? -0.55 : 0.35, air);
+    elbows[i] = mix(elbows[i], -1.25, air);
+  }
+
+  for (let i = 0; i < 2; i++) {
+    rig.hip[i].rotation.set(hips[i], 0, (i === 0 ? 1 : -1) * 0.02);
+    rig.knee[i].rotation.x = knees[i];
+    rig.ankle[i].rotation.x = ankles[i];
+    rig.shoulder[i].rotation.set(shoulders[i], 0, (i === 0 ? 1 : -1) * mix(0.09, 0.16, run));
+    rig.elbow[i].rotation.x = elbows[i];
+  }
+
+  /* the hips ride on whichever leg reaches lower; a little flight in a run */
+  const standing = Math.max(reach(hips[0], knees[0]), reach(hips[1], knees[1]));
+  const flight = run * move * 0.035 * Math.max(0, Math.sin(2 * p - 0.6));
+  const breathe = (1 - move) * 0.004 * Math.sin(t * 1.7);
+  rig.body.position.y = mix(standing, HIP_Y - 0.05, air) + flight + breathe;
+  rig.body.position.x = (1 - run) * move * 0.016 * Math.sin(p);
+
+  const twist = move * mix(0.1, 0.2, run) * Math.sin(p);
+  rig.pelvis.rotation.y = -twist * 0.6;
+  rig.spine.rotation.set(
+    mix(0.015 * Math.sin(t * 1.7), lean, move) + air * 0.12,
+    twist,
+    move * (1 - run) * 0.025 * Math.sin(p),
+  );
+  rig.neck.rotation.set(-lean * move * 0.75, -twist * 0.7 + (1 - move) * 0.18 * Math.sin(t * 0.33), 0);
+
+  /* lean into turns, more the faster you go */
+  const targetBank = THREE.MathUtils.clamp(-turnRate * speed * 0.022, -0.32, 0.32);
+  a.bank += (targetBank - a.bank) * Math.min(1, dt * 8);
+  rig.root.rotation.z = a.bank;
+}

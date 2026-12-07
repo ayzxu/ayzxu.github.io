@@ -3457,6 +3457,67 @@
   font-size: 10px;
 }
 
+/* Graphics: quality, time of day, camera */
+.campus-panel {
+  position: absolute;
+  top: 50px;
+  right: 8px;
+  z-index: 2;
+  display: grid;
+  gap: 10px;
+  max-width: calc(100% - 16px);
+  padding: 12px 14px;
+  background: #ffffff;
+  border: 2px solid #000000;
+  box-shadow: 3px 3px 0 #000000;
+}
+
+.campus-setting {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.campus-setting legend {
+  margin-bottom: 5px;
+  padding: 0;
+  font-family: "Press Start 2P", monospace;
+  font-size: 8px;
+}
+
+.campus-segmented {
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 18px;
+}
+
+.campus-panel input[type="radio"] {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  pointer-events: none;
+}
+
+.campus-panel label:has(> input[type="radio"]:focus-visible) {
+  outline: 2px dotted #000000;
+  outline-offset: 2px;
+}
+
+.campus-panel-note {
+  margin: 0;
+  font-size: 15px;
+}
+
+.campus-jump {
+  position: absolute;
+  left: 18px;
+  bottom: 148px;
+  touch-action: none;
+}
+
 @media (max-width: 560px) {
   .campus-place {
     max-width: calc(100% - 20px);
@@ -3471,5 +3532,12 @@
 
   .campus-credit {
     font-size: 13px;
+  }
+
+  .campus-panel {
+    top: auto;
+    bottom: 150px;
+    left: 10px;
+    right: 10px;
   }
 }

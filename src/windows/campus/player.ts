@@ -1,5 +1,6 @@
-/* player — the walker's state, shared by the campus window (which feeds it
-   keys, drags and the touch stick) and the scene (which moves the camera). */
+/* player — the runner's state, shared by the campus window (which feeds it
+   keys, drags and the touch stick) and the scene (which moves the runner and
+   the camera that follows them). */
 
 import { TREES, buildingAt, groundAt, isFree } from './world';
 
@@ -8,10 +9,28 @@ export type Mode = 'walk' | 'fly';
 export type PlayerState = {
   x: number;
   z: number;
+  /** height of the feet */
   y: number;
-  /** 0 looks north (−z); positive turns west */
+  /** velocity over the ground and up, m/s */
+  vx: number;
+  vz: number;
+  vy: number;
+  speed: number;
+  airborne: boolean;
+  /** a jump asked for, taken on the next frame if on the ground */
+  jump: boolean;
+  /** the way the runner faces: 0 is north (−z), positive turns west */
+  facing: number;
+  /** how fast the facing is turning, rad/s (the body leans into it) */
+  turnRate: number;
+  /** the camera: which way it looks (0 north, positive west) and up/down */
   yaw: number;
   pitch: number;
+  /** how far behind the runner the camera would like to be, and is */
+  zoom: number;
+  camDist: number;
+  /** the camera's aim height, smoothed so steps and jumps don't jolt it */
+  camY: number;
   mode: Mode;
   keys: Set<string>;
   /** the touch stick, −1…1 (y down is forward) */
@@ -35,9 +54,20 @@ export function initialPlayer(): PlayerState {
   return {
     x,
     z,
-    y: groundAt(x, z) + 1.7,
+    y: groundAt(x, z),
+    vx: 0,
+    vz: 0,
+    vy: 0,
+    speed: 0,
+    airborne: false,
+    jump: false,
+    facing: Math.atan2(-(HAMERSCHLAG.x - x), -(HAMERSCHLAG.z - z)),
+    turnRate: 0,
     yaw: Math.atan2(-(HAMERSCHLAG.x - x), -(HAMERSCHLAG.z - z)),
-    pitch: 0.02,
+    pitch: -0.14,
+    zoom: 5.2,
+    camDist: 5.2,
+    camY: groundAt(x, z) + 1.75,
     mode: 'walk',
     keys: new Set(),
     joy: { x: 0, y: 0 },

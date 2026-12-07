@@ -28,7 +28,16 @@ const FACADES: Record<BuildingStyle, Facade> = {
   plain: { wall: '#cdc5b3', grain: 0, win: { x: 6, y: 14, w: 52, h: 26 }, frame: '#a39c8e' },
 };
 
-const cache = new Map<BuildingStyle, THREE.CanvasTexture>();
+export type FacadeMaps = {
+  /** the colour picture */
+  map: THREE.CanvasTexture;
+  /** roughness in green, metalness in blue: the glass is smooth and mirror-like */
+  orm: THREE.CanvasTexture;
+  /** the windows that are lit after dark */
+  glow: THREE.CanvasTexture;
+};
+
+const cache = new Map<BuildingStyle, FacadeMaps>();
 
 /** Deterministic noise, so the facades are the same on every visit */
 function rng(seed: number) {
@@ -36,19 +45,30 @@ function rng(seed: number) {
   return () => ((s = (s * 16807) % 2147483647) / 2147483647);
 }
 
-export function facadeTexture(style: BuildingStyle, maxAnisotropy = 4): THREE.CanvasTexture {
-  const hit = cache.get(style);
-  if (hit) return hit;
+const NIGHT_LIGHTS = ['#ffd08a', '#ffe2b0', '#ffc36e', '#e9f0ff', '#fff3d6'];
+
+function paint(style: BuildingStyle, maxAnisotropy: number): FacadeMaps {
   const f = FACADES[style];
   const size = 256;
   const cell = size / 4;
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = size;
-  const g = canvas.getContext('2d')!;
+  const make = () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = size;
+    return { canvas, g: canvas.getContext('2d')! };
+  };
+  const colour = make();
+  const orm = make();
+  const glow = make();
+  const g = colour.g;
   const rand = rng(style.length * 7919 + 17);
 
   g.fillStyle = f.wall;
   g.fillRect(0, 0, size, size);
+  // walls: rough, not metal
+  orm.g.fillStyle = 'rgb(0, 232, 0)';
+  orm.g.fillRect(0, 0, size, size);
+  glow.g.fillStyle = '#000';
+  glow.g.fillRect(0, 0, size, size);
 
   // the wall's grain
   if (f.grain === 1) {
@@ -90,22 +110,53 @@ export function facadeTexture(style: BuildingStyle, maxAnisotropy = 4): THREE.Ca
       grad.addColorStop(1, lit ? '#b89654' : shade ? '#a59f91' : '#2c3b48');
       g.fillStyle = grad;
       g.fillRect(x, y, f.win.w, f.win.h);
-      // mullions
-      g.fillStyle = f.frame;
-      if (f.win.w > 26) g.fillRect(x + f.win.w / 2 - 1, y, 2, f.win.h);
-      if (f.win.h > 30) g.fillRect(x, y + f.win.h * 0.38, f.win.w, 2);
+      // the glass is smooth and reflects (blinds drawn are matte)
+      orm.g.fillStyle = shade ? 'rgb(0, 150, 40)' : 'rgb(0, 26, 150)';
+      orm.g.fillRect(x, y, f.win.w, f.win.h);
+      // after dark: some rooms lit, warm or cool, brighter at the top
+      if (lit || rand() < 0.4) {
+        const tone = NIGHT_LIGHTS[Math.floor(rand() * NIGHT_LIGHTS.length)];
+        const lg = glow.g.createLinearGradient(0, y, 0, y + f.win.h);
+        lg.addColorStop(0, tone);
+        lg.addColorStop(1, shade ? '#5a4a30' : '#8a6a3a');
+        glow.g.globalAlpha = 0.55 + rand() * 0.45;
+        glow.g.fillStyle = lg;
+        glow.g.fillRect(x, y, f.win.w, f.win.h);
+        glow.g.globalAlpha = 1;
+      }
+      // mullions, on every map
+      for (const c of [g, orm.g, glow.g]) {
+        const fill = c === g ? f.frame : c === orm.g ? 'rgb(0, 200, 0)' : '#000';
+        c.fillStyle = fill;
+        if (f.win.w > 26) c.fillRect(x + f.win.w / 2 - 1, y, 2, f.win.h);
+        if (f.win.h > 30) c.fillRect(x, y + f.win.h * 0.38, f.win.w, 2);
+      }
       // stone sill
       g.fillStyle = 'rgba(255,255,255,0.35)';
       g.fillRect(x - 3, y + f.win.h + 2, f.win.w + 6, 2);
     }
   }
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = maxAnisotropy;
-  cache.set(style, tex);
-  return tex;
+  const texture = (canvas: HTMLCanvasElement, srgb: boolean) => {
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    tex.anisotropy = maxAnisotropy;
+    return tex;
+  };
+  return { map: texture(colour.canvas, true), orm: texture(orm.canvas, false), glow: texture(glow.canvas, true) };
+}
+
+export function facadeMaps(style: BuildingStyle, maxAnisotropy = 8): FacadeMaps {
+  const hit = cache.get(style);
+  if (hit) return hit;
+  const maps = paint(style, maxAnisotropy);
+  cache.set(style, maps);
+  return maps;
+}
+
+export function facadeTexture(style: BuildingStyle, maxAnisotropy = 8): THREE.CanvasTexture {
+  return facadeMaps(style, maxAnisotropy).map;
 }
 
 export const ROOF_COLOURS: Record<BuildingStyle, string> = {

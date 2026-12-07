@@ -349,6 +349,16 @@ export const TREES: [number, number, number][] = (() => {
 export const LANDMARKS = data.landmarks;
 export const FENCE = data.fence ? points(data.fence) : null;
 
+/* --- Raw shapes, for painting the ground mask (grass.ts) ------------------------- */
+
+export const AREAS = data.areas.map((a) => ({ k: a.k, ring: points(a.p) }));
+export const PATHS = data.paths.map((p) => ({ k: p.k, w: p.w, bridge: !!p.b, line: points(p.p) }));
+
+/** The terrain grid itself, for shaders that need the ground's height */
+export function terrainGrid() {
+  return { heights, cols: T.cols, rows: T.rows, x0: T.x0, z0: T.z0, cell: T.cell };
+}
+
 /* --- Collision: buildings by grid cell ------------------------------------------- */
 
 const GRID = 40;
@@ -430,3 +440,43 @@ export function placeNear(x: number, z: number): string | null {
   }
   return best && bestD < bestBD ? best : bestB ?? best;
 }
+
+/* --- Street lamps along the footpaths ---------------------------------------------- */
+
+/** [x, z] for a lamp post every 30 m or so along the walks, set at the path's
+    edge, never in a building and never crowding another lamp */
+export const LAMPS: [number, number][] = (() => {
+  const out: [number, number][] = [];
+  const taken = new Set<string>();
+  const SPACING = 30;
+  const near = (x: number, z: number) => {
+    const cx = Math.floor(x / 16);
+    const cz = Math.floor(z / 16);
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if (taken.has(`${cx + i},${cz + j}`)) return true;
+    return false;
+  };
+  for (const p of data.paths) {
+    if (p.k !== 'walk' || p.b) continue;
+    const pts = points(p.p);
+    let carry = 6;
+    for (let i = 1; i < pts.length; i++) {
+      const [ax, az] = pts[i - 1];
+      const [bx, bz] = pts[i];
+      const len = Math.hypot(bx - ax, bz - az);
+      if (len < 0.01) continue;
+      const ux = (bx - ax) / len;
+      const uz = (bz - az) / len;
+      let d = carry;
+      for (; d < len; d += SPACING) {
+        const off = p.w / 2 + 0.75;
+        const x = ax + ux * d - uz * off;
+        const z = az + uz * d + ux * off;
+        if (near(x, z) || !isFree(x, z, 0.6)) continue;
+        taken.add(`${Math.floor(x / 16)},${Math.floor(z / 16)}`);
+        out.push([x, z]);
+      }
+      carry = d - len;
+    }
+  }
+  return out;
+})();

@@ -1,14 +1,26 @@
-/* CampusWindow — Carnegie Mellon, open world. Walk the campus as it is
-   mapped in OpenStreetMap, on the real hills, or take the flyover. Loaded
-   only when opened (Three.js is large), and it follows Settings → Appearance
-   like the rest of the desktop. */
+/* CampusWindow — Carnegie Mellon, open world. Run around the campus as it
+   is mapped in OpenStreetMap, on the real hills, or take the flyover.
+   Loaded only when opened (Three.js is large). It follows Settings →
+   Appearance like the rest of the desktop, and has graphics settings of its
+   own: quality, the time of day, and the camera. */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Canvas } from '@react-three/fiber';
+import * as THREE from 'three';
 import { useSettings } from '../../lib/settings';
 import CampusScene from './CampusScene';
 import { initialPlayer, viewpointFor, type Mode, type PlayerState } from './player';
-import { LANDMARKS } from './world';
+import { LANDMARKS, groundAt } from './world';
+import {
+  QUALITY,
+  QUALITY_LABEL,
+  TIME_LABEL,
+  setCampusGraphics,
+  useCampusGraphics,
+  type Quality,
+  type TimeOfDay,
+  type View,
+} from './graphics';
 
 /* Coats of paint the Fence gets, one per press */
 const PAINT = ['#c41230', '#1f4fa3', '#f2b705', '#2a8c4a', '#7b3fa0', '#ef6c1a', '#111111', '#e7e2d6'];
@@ -28,8 +40,38 @@ function useMedia(query: string): boolean {
   return match;
 }
 
+/** A row of choices, Mac segmented-control style */
+function Segmented<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: T;
+  options: Record<T, string>;
+  onChange: (v: T) => void;
+}) {
+  return (
+    <fieldset className="campus-setting">
+      <legend>{label}</legend>
+      <div className="settings-segmented campus-segmented" role="radiogroup" aria-label={label}>
+        {(Object.keys(options) as T[]).map((k) => (
+          <label key={k} className={value === k ? 'is-selected' : ''}>
+            <input type="radio" name={`campus-${label}`} checked={value === k} onChange={() => onChange(k)} />
+            {options[k]}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+const VIEW_LABEL: Record<View, string> = { behind: 'Behind', eyes: 'First person' };
+
 export default function CampusWindow() {
   const { theme } = useSettings();
+  const graphics = useCampusGraphics();
   const reducedMotion = useMedia('(prefers-reduced-motion: reduce)');
   const touch = useMedia('(pointer: coarse)');
   const player = useRef<PlayerState>(initialPlayer());
@@ -37,6 +79,7 @@ export default function CampusWindow() {
   const [place, setPlace] = useState<string | null>(null);
   const [nearFence, setNearFence] = useState(false);
   const [coat, setCoat] = useState(0);
+  const [panel, setPanel] = useState(false);
   const root = useRef<HTMLDivElement>(null);
 
   const onPlace = useCallback((name: string | null) => setPlace(name), []);
@@ -52,11 +95,20 @@ export default function CampusWindow() {
     const l = LANDMARKS.find((m) => m.n === name);
     if (!l) return;
     const v = viewpointFor(l.x, l.z, l.n);
+    const behind = graphics.view === 'behind';
     Object.assign(player.current, {
       x: v.x,
       z: v.z,
+      y: groundAt(v.x, v.z),
+      vx: 0,
+      vz: 0,
+      vy: 0,
+      airborne: false,
       yaw: v.yaw,
-      pitch: v.pitch,
+      facing: v.yaw,
+      // from behind, look a little lower so the runner and the landmark share the frame
+      pitch: behind ? THREE.MathUtils.clamp(v.pitch - 0.1, -1.1, 0.5) : v.pitch,
+      camY: groundAt(v.x, v.z) + 1.75,
       mode: 'walk' as Mode,
       goal: { n: name, x: v.x, z: v.z },
     });
@@ -64,8 +116,19 @@ export default function CampusWindow() {
     root.current?.focus();
   };
 
+  const toggleView = () => setCampusGraphics({ view: graphics.view === 'behind' ? 'eyes' : 'behind' });
+
   /* --- Keyboard: only while the campus has focus ------------------------- */
   const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.code === 'Space') {
+      e.preventDefault();
+      if (!e.repeat) player.current.jump = true;
+      return;
+    }
+    if (e.code === 'KeyV' && !e.repeat && !e.metaKey && !e.ctrlKey) {
+      toggleView();
+      return;
+    }
     if (!MOVE_KEYS.has(e.code)) return;
     e.preventDefault();
     player.current.keys.add(e.code);
@@ -78,6 +141,7 @@ export default function CampusWindow() {
   const onPointerDown = (e: React.PointerEvent) => {
     if ((e.target as HTMLElement).tagName !== 'CANVAS') return;
     root.current?.focus();
+    setPanel(false);
     drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
     (e.target as HTMLElement).setPointerCapture(e.pointerId);
     player.current.fly.dragging = true;
@@ -96,12 +160,13 @@ export default function CampusWindow() {
     player.current.fly.dragging = false;
   };
   const onWheel = (e: React.WheelEvent) => {
-    if (player.current.mode !== 'fly') return;
-    const f = player.current.fly;
-    f.radius = Math.max(180, Math.min(1100, f.radius + e.deltaY * 0.6));
+    if ((e.target as HTMLElement).tagName !== 'CANVAS') return;
+    const s = player.current;
+    if (s.mode === 'fly') s.fly.radius = Math.max(180, Math.min(1100, s.fly.radius + e.deltaY * 0.6));
+    else s.zoom = Math.max(2.4, Math.min(14, s.zoom * Math.exp(e.deltaY * 0.0012)));
   };
 
-  /* --- Touch: a stick in the corner to walk ------------------------------ */
+  /* --- Touch: a stick in the corner to run (push it to the edge to sprint) */
   const stick = useRef<HTMLDivElement>(null);
   const [knob, setKnob] = useState({ x: 0, y: 0 });
   const onStick = (e: React.PointerEvent) => {
@@ -124,6 +189,7 @@ export default function CampusWindow() {
   };
 
   const modern = theme === 'modern';
+  const q = QUALITY[graphics.quality];
 
   return (
     <div
@@ -134,7 +200,7 @@ export default function CampusWindow() {
       aria-roledescription="3D campus"
       aria-label={
         mode === 'walk'
-          ? 'Carnegie Mellon campus. Walk with W A S D or the arrow keys, hold Shift to run, drag to look around.'
+          ? 'Carnegie Mellon campus. Run with W A S D or the arrow keys, hold Shift to sprint, Space to jump, drag to look around, V to switch between the view from behind and first person.'
           : 'Carnegie Mellon campus, flyover. Drag to turn and climb; scroll to come closer.'
       }
       onKeyDown={onKeyDown}
@@ -148,13 +214,14 @@ export default function CampusWindow() {
     >
       <Canvas
         className="campus-canvas"
-        shadows
-        dpr={modern ? [1, 1.5] : 1}
-        gl={{ antialias: modern, powerPreference: 'high-performance' }}
-        camera={{ fov: 62, near: 0.5, far: 3200, position: [0, 30, 0] }}
+        shadows="percentage"
+        dpr={modern ? q.dpr : 1}
+        gl={{ antialias: false, powerPreference: 'high-performance', stencil: false }}
+        camera={{ fov: 58, near: 0.25, far: 3200, position: [0, 30, 0] }}
       >
         <CampusScene
           theme={theme}
+          graphics={graphics}
           reducedMotion={reducedMotion}
           player={player}
           fenceColour={PAINT[coat % PAINT.length]}
@@ -192,6 +259,15 @@ export default function CampusWindow() {
           </label>
           <button
             type="button"
+            className="mac-button campus-gear"
+            aria-expanded={panel}
+            aria-controls="campus-graphics"
+            onClick={() => setPanel((p) => !p)}
+          >
+            Graphics
+          </button>
+          <button
+            type="button"
             className="mac-button default"
             onClick={() => switchMode(mode === 'walk' ? 'fly' : 'walk')}
           >
@@ -199,21 +275,57 @@ export default function CampusWindow() {
           </button>
         </div>
 
+        {panel && (
+          <div className="campus-panel" id="campus-graphics" role="dialog" aria-label="Graphics">
+            <Segmented<Quality>
+              label="Quality"
+              value={graphics.quality}
+              options={QUALITY_LABEL}
+              onChange={(quality) => setCampusGraphics({ quality })}
+            />
+            <Segmented<TimeOfDay>
+              label="Time of day"
+              value={graphics.time}
+              options={TIME_LABEL}
+              onChange={(time) => setCampusGraphics({ time })}
+            />
+            <Segmented<View>
+              label="Camera"
+              value={graphics.view}
+              options={VIEW_LABEL}
+              onChange={(view) => setCampusGraphics({ view })}
+            />
+            {!modern && <p className="campus-panel-note">Classic draws in one bit, always by day.</p>}
+          </div>
+        )}
+
         {mode === 'walk' &&
           (touch ? (
-            <div
-              ref={stick}
-              className="campus-stick"
-              aria-hidden
-              onPointerDown={onStick}
-              onPointerMove={onStick}
-              onPointerUp={releaseStick}
-              onPointerCancel={releaseStick}
-            >
-              <span className="campus-stick-knob" style={{ transform: `translate(${knob.x * 26}px, ${knob.y * 26}px)` }} />
-            </div>
+            <>
+              <div
+                ref={stick}
+                className="campus-stick"
+                aria-hidden
+                onPointerDown={onStick}
+                onPointerMove={onStick}
+                onPointerUp={releaseStick}
+                onPointerCancel={releaseStick}
+              >
+                <span className="campus-stick-knob" style={{ transform: `translate(${knob.x * 26}px, ${knob.y * 26}px)` }} />
+              </div>
+              <button
+                type="button"
+                className="mac-button campus-jump"
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  player.current.jump = true;
+                }}
+              >
+                Jump
+              </button>
+            </>
           ) : (
-            <p className="campus-hint">WASD or arrows to walk · Shift to run · drag to look</p>
+            <p className="campus-hint">WASD to run · Shift to sprint · Space to jump · drag to look · scroll to zoom · V for first person</p>
           ))}
 
         <p className="campus-credit">
