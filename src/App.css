@@ -3370,16 +3370,31 @@
   pointer-events: none;
 }
 
-.campus-actions {
+/* The buttons, and under them whichever panel is open: one column, so the
+   panel clears the buttons however many rows they wrap to */
+.campus-side {
   position: absolute;
   top: 8px;
   right: 8px;
+  bottom: 40px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  max-width: 52%;
+  pointer-events: none;
+}
+
+.campus-side > * {
+  pointer-events: auto;
+}
+
+.campus-actions {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
   align-items: center;
   gap: 8px;
-  max-width: 52%;
 }
 
 .campus-goto select {
@@ -3457,11 +3472,10 @@
   font-size: 10px;
 }
 
-/* Graphics: quality, time of day, camera */
+/* Settings and the garage, under the buttons; long, so they scroll */
 .campus-panel {
-  position: absolute;
-  top: 50px;
-  right: 8px;
+  flex: 0 1 auto;
+  min-height: 0;
   z-index: 2;
   display: grid;
   gap: 10px;
@@ -3511,11 +3525,250 @@
   font-size: 15px;
 }
 
-.campus-jump {
+.campus-touch-buttons {
   position: absolute;
   left: 18px;
   bottom: 148px;
+  display: flex;
+  gap: 8px;
+}
+
+.campus-touch-buttons .mac-button {
   touch-action: none;
+}
+
+/* While the pointer is locked the mouse turns the view; no cursor */
+.campus-content.is-locked {
+  cursor: none;
+}
+
+.campus-hint {
+  max-width: calc(100% - 340px);
+}
+
+/* (drawn plainly: a blend mode over the WebGL canvas costs a lot to composite) */
+.campus-crosshair {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 18px;
+  height: 18px;
+  margin: -9px 0 0 -9px;
+  background:
+    linear-gradient(#ffffff, #ffffff) center / 2px 100% no-repeat,
+    linear-gradient(#ffffff, #ffffff) center / 100% 2px no-repeat,
+    linear-gradient(#000000, #000000) center / 4px 100% no-repeat,
+    linear-gradient(#000000, #000000) center / 100% 4px no-repeat;
+  opacity: 0.85;
+  pointer-events: none;
+}
+
+.campus-fps {
+  position: absolute;
+  top: 44px;
+  left: 10px;
+  margin: 0;
+  padding: 1px 6px;
+  background: #ffffff;
+  border: 1px solid #000000;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+/* Riding: the speed, and the drift's mini-turbo as it charges, in the
+   corner, clear of the ride */
+.campus-speedo {
+  position: absolute;
+  bottom: 40px;
+  right: 10px;
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: baseline;
+  justify-items: center;
+  column-gap: 6px;
+  min-width: 150px;
+  padding: 6px 12px 8px;
+  background: #ffffff;
+  border: 2px solid #000000;
+  box-shadow: 3px 3px 0 #000000;
+  pointer-events: none;
+}
+
+.campus-speed {
+  justify-self: end;
+  font-family: "Press Start 2P", monospace;
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+}
+
+.campus-speedo small {
+  justify-self: start;
+  font-size: 16px;
+}
+
+.campus-drift {
+  grid-column: 1 / -1;
+  min-height: 1.1em;
+  font-family: "Press Start 2P", monospace;
+  font-size: 8px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.campus-drift[data-state="tier1"] {
+  color: #1f7fe0;
+}
+
+.campus-drift[data-state="tier2"] {
+  color: #e36a00;
+}
+
+.campus-drift[data-state="tier3"] {
+  color: #9a2fe0;
+}
+
+.campus-drift[data-state="boost"] {
+  background: #000000;
+  color: #ffffff;
+  padding: 2px 6px;
+}
+
+/* The jetpack's fuel */
+.campus-fuel {
+  --fuel: 1;
+  position: absolute;
+  bottom: 40px;
+  right: 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  background: #ffffff;
+  border: 2px solid #000000;
+  font-family: "Press Start 2P", monospace;
+  font-size: 8px;
+  pointer-events: none;
+}
+
+.campus-fuel i {
+  width: 120px;
+  height: 10px;
+  border: 2px solid #000000;
+  background: linear-gradient(90deg, #000000 calc(var(--fuel) * 100%), transparent 0);
+}
+
+.campus-panel {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.campus-settings,
+.campus-garage {
+  width: 300px;
+  /* (wider than the column on a small window: it grows to the left) */
+  flex-shrink: 1;
+}
+
+.campus-panel-title {
+  margin: 2px 0 -2px;
+  font-family: "Press Start 2P", monospace;
+  font-size: 9px;
+  border-bottom: 2px solid #000000;
+  padding-bottom: 4px;
+}
+
+.campus-panel-title ~ .campus-panel-title {
+  margin-top: 8px;
+}
+
+.campus-slider {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  column-gap: 8px;
+  font-size: 18px;
+}
+
+.campus-slider label {
+  font-family: "Press Start 2P", monospace;
+  font-size: 8px;
+}
+
+.campus-slider output {
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+}
+
+.campus-slider input {
+  grid-column: 1 / -1;
+  width: 100%;
+}
+
+.campus-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-family: "Press Start 2P", monospace;
+  font-size: 8px;
+  cursor: pointer;
+}
+
+.campus-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.campus-swatches label {
+  position: relative;
+  display: block;
+  padding: 2px;
+  border: 2px solid transparent;
+  cursor: pointer;
+}
+
+.campus-swatches label.is-selected {
+  border-color: #000000;
+}
+
+.campus-swatch {
+  display: block;
+  width: 24px;
+  height: 24px;
+  border: 1px solid #000000;
+}
+
+.campus-stats {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+}
+
+.campus-stats div {
+  display: grid;
+  grid-template-columns: 1fr 130px;
+  align-items: center;
+  gap: 8px;
+}
+
+.campus-stats dt {
+  font-family: "Press Start 2P", monospace;
+  font-size: 8px;
+}
+
+.campus-stats dd {
+  margin: 0;
+}
+
+.campus-stat {
+  display: block;
+  height: 10px;
+  border: 2px solid #000000;
+  background:
+    repeating-linear-gradient(90deg, transparent 0 calc(100% / 6 - 2px), #ffffff calc(100% / 6 - 2px) calc(100% / 6)),
+    linear-gradient(90deg, #000000 calc(var(--v) * 100%), transparent 0);
 }
 
 @media (max-width: 560px) {
@@ -3523,11 +3776,19 @@
     max-width: calc(100% - 20px);
   }
 
-  .campus-actions {
-    top: auto;
-    bottom: 40px;
+  /* the buttons by the thumb, the panel above them */
+  .campus-side {
+    top: 52px;
+    left: 10px;
     right: 10px;
-    max-width: calc(100% - 140px);
+    max-width: none;
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+
+  .campus-actions {
+    align-self: flex-end;
+    max-width: calc(100% - 130px);
   }
 
   .campus-credit {
@@ -3535,9 +3796,16 @@
   }
 
   .campus-panel {
-    top: auto;
-    bottom: 150px;
-    left: 10px;
-    right: 10px;
+    width: auto;
+  }
+
+  .campus-speedo,
+  .campus-fuel {
+    bottom: auto;
+    top: 10px;
+  }
+
+  .campus-speedo {
+    min-width: 0;
   }
 }

@@ -1,0 +1,466 @@
+/* vehicle — the rides in the garage. Pick a body (a sport motorcycle, a
+   scooter or a kart), a set of wheels and a coat of paint, and every
+   combination drives a little differently: each part carries stats, the
+   stats add up, and the physics (drive.ts) reads the sum. The models are
+   built from smooth primitives like the runner, facing +z with their
+   origin on the ground between the wheels. */
+
+import * as THREE from 'three';
+
+export type Body = 'sport' | 'scooter' | 'kart';
+export type Wheels = 'standard' | 'slick' | 'monster' | 'neon';
+export type Paint = 'cmu' | 'tartan' | 'midnight' | 'green' | 'gold' | 'bubblegum' | 'pearl' | 'carbon';
+export type Garage = { body: Body; wheels: Wheels; paint: Paint };
+
+export const BODY_LABEL: Record<Body, string> = { sport: 'Motorcycle', scooter: 'Scooter', kart: 'Kart' };
+export const WHEEL_LABEL: Record<Wheels, string> = { standard: 'Standard', slick: 'Slicks', monster: 'Monster', neon: 'Neon' };
+
+type PaintSpec = { label: string; colour: string; metalness: number; roughness: number; pattern?: 'tartan' | 'carbon' };
+export const PAINTS: Record<Paint, PaintSpec> = {
+  cmu: { label: 'Carnegie Red', colour: '#c41230', metalness: 0.35, roughness: 0.32 },
+  tartan: { label: 'Tartan', colour: '#ffffff', metalness: 0.05, roughness: 0.6, pattern: 'tartan' },
+  midnight: { label: 'Midnight', colour: '#1c2347', metalness: 0.55, roughness: 0.28 },
+  green: { label: 'Racing Green', colour: '#0f4d2c', metalness: 0.4, roughness: 0.3 },
+  gold: { label: 'Gold', colour: '#d6a531', metalness: 0.9, roughness: 0.22 },
+  bubblegum: { label: 'Bubblegum', colour: '#ff74b4', metalness: 0.15, roughness: 0.35 },
+  pearl: { label: 'Pearl', colour: '#f1eee6', metalness: 0.2, roughness: 0.25 },
+  carbon: { label: 'Carbon', colour: '#ffffff', metalness: 0.3, roughness: 0.4, pattern: 'carbon' },
+};
+
+/* --- Stats, out of six, Mario Kart style ------------------------------------- */
+
+export type Stats = { speed: number; accel: number; handling: number; drift: number };
+export const STAT_LABEL: Record<keyof Stats, string> = { speed: 'Speed', accel: 'Acceleration', handling: 'Handling', drift: 'Drift' };
+
+const BODY_STATS: Record<Body, Stats> = {
+  sport: { speed: 4.75, accel: 3, handling: 3, drift: 3 },
+  scooter: { speed: 2.5, accel: 4.75, handling: 4.5, drift: 3.25 },
+  kart: { speed: 3.5, accel: 3.5, handling: 3.5, drift: 4.5 },
+};
+const WHEEL_STATS: Record<Wheels, Stats> = {
+  standard: { speed: 0, accel: 0.25, handling: 0.25, drift: 0 },
+  slick: { speed: 0.75, accel: 0, handling: -0.5, drift: -0.25 },
+  monster: { speed: -0.5, accel: 0.75, handling: -0.25, drift: -0.5 },
+  neon: { speed: -0.25, accel: 0, handling: 0.25, drift: 0.75 },
+};
+/* paint is mostly looks; the metallic ones are a touch heavier */
+const PAINT_STATS: Partial<Record<Paint, Partial<Stats>>> = {
+  gold: { speed: 0.25, accel: -0.25 },
+  carbon: { accel: 0.25, speed: 0.0, handling: 0.25, drift: -0.25 },
+  bubblegum: { drift: 0.25, speed: -0.25 },
+};
+
+export function statsFor(g: Garage): Stats {
+  const b = BODY_STATS[g.body];
+  const w = WHEEL_STATS[g.wheels];
+  const p = PAINT_STATS[g.paint] ?? {};
+  const f = (k: keyof Stats) => Math.min(6, Math.max(0.5, b[k] + w[k] + (p[k] ?? 0)));
+  return { speed: f('speed'), accel: f('accel'), handling: f('handling'), drift: f('drift') };
+}
+
+/* --- What the physics and the camera need to know ----------------------------- */
+
+export type Spec = {
+  body: Body;
+  /** top speed and acceleration, m/s and m/s² */
+  maxSpeed: number;
+  accel: number;
+  /** most yaw rate when steering, rad/s */
+  turn: number;
+  /** how fast a drift charges its mini-turbo, and how tight it turns */
+  driftCharge: number;
+  driftTurn: number;
+  /** how far it banks into a turn (1 a motorcycle, about 0 a kart) */
+  lean: number;
+  /** how far the front wheel or wheels turn, radians */
+  steerAngle: number;
+  wheelR: number;
+  wheelbase: number;
+  /** body radius, for bumping into things */
+  radius: number;
+  /** the rider's hips, in the ride's own space */
+  seat: [number, number, number];
+  /** the rider's eyes: height and forward offset */
+  eye: [number, number];
+};
+
+const WHEEL_SCALE: Record<Wheels, number> = { standard: 1, slick: 0.96, monster: 1.4, neon: 1 };
+const BASE_R: Record<Body, number> = { sport: 0.31, scooter: 0.21, kart: 0.17 };
+
+export function specFor(g: Garage): Spec {
+  const st = statsFor(g);
+  const R = BASE_R[g.body] * WHEEL_SCALE[g.wheels];
+  const shared = {
+    body: g.body,
+    maxSpeed: 14 + 2.2 * st.speed,
+    accel: 4.5 + 1.45 * st.accel,
+    turn: 1.45 + 0.3 * st.handling,
+    driftCharge: 0.7 + 0.14 * st.drift,
+    driftTurn: 0.92 + 0.07 * st.drift,
+    wheelR: R,
+  };
+  if (g.body === 'sport') {
+    const hip = R + 0.66;
+    return { ...shared, lean: 1, steerAngle: 0.32, wheelbase: 1.36, radius: 0.55, seat: [0, hip, -0.22], eye: [hip + 0.6, 0.12] };
+  }
+  if (g.body === 'scooter') {
+    const hip = R + 0.66;
+    return { ...shared, lean: 0.8, steerAngle: 0.4, wheelbase: 1.18, radius: 0.5, seat: [0, hip, -0.2], eye: [hip + 0.72, -0.12] };
+  }
+  const deck = R * 0.6 + 0.12;
+  const hip = deck + 0.16;
+  return { ...shared, lean: -0.06, steerAngle: 0.42, wheelbase: 1.24, radius: 0.72, seat: [0, hip, -0.22], eye: [hip + 0.7, -0.28] };
+}
+
+/* --- Saving the choice ---------------------------------------------------------- */
+
+const KEY = 'andyos-campus-garage-v1';
+export const DEFAULT_GARAGE: Garage = { body: 'sport', wheels: 'standard', paint: 'cmu' };
+
+export function loadGarage(): Garage {
+  try {
+    const g = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Record<keyof Garage, unknown>>;
+    return {
+      body: typeof g.body === 'string' && g.body in BODY_LABEL ? (g.body as Body) : DEFAULT_GARAGE.body,
+      wheels: typeof g.wheels === 'string' && g.wheels in WHEEL_LABEL ? (g.wheels as Wheels) : DEFAULT_GARAGE.wheels,
+      paint: typeof g.paint === 'string' && g.paint in PAINTS ? (g.paint as Paint) : DEFAULT_GARAGE.paint,
+    };
+  } catch {
+    return DEFAULT_GARAGE;
+  }
+}
+
+export function saveGarage(g: Garage) {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(g));
+  } catch {
+    /* private mode: for this visit only */
+  }
+}
+
+/* --- Paint patterns ----------------------------------------------------------- */
+
+function patternTexture(kind: 'tartan' | 'carbon'): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 128;
+  const g = canvas.getContext('2d')!;
+  if (kind === 'tartan') {
+    // Carnegie tartan, more or less: red ground, black and grey bands, a white line
+    g.fillStyle = '#b3122b';
+    g.fillRect(0, 0, 128, 128);
+    const band = (at: number, w: number, colour: string, alpha: number) => {
+      g.globalAlpha = alpha;
+      g.fillStyle = colour;
+      g.fillRect(at, 0, w, 128);
+      g.fillRect(0, at, 128, w);
+    };
+    band(10, 26, '#141414', 0.75);
+    band(78, 14, '#2a5a3a', 0.6);
+    band(48, 6, '#9a9a9a', 0.7);
+    band(104, 3, '#ffffff', 0.85);
+    band(60, 2, '#e8c23a', 0.8);
+    g.globalAlpha = 1;
+  } else {
+    // twill weave
+    for (let y = 0; y < 128; y += 8) {
+      for (let x = 0; x < 128; x += 8) {
+        const on = ((x + y) / 8) % 2 === 0;
+        const grad = g.createLinearGradient(x, y, x + (on ? 8 : 0), y + (on ? 0 : 8));
+        grad.addColorStop(0, on ? '#2a2c30' : '#141518');
+        grad.addColorStop(1, on ? '#141518' : '#2a2c30');
+        g.fillStyle = grad;
+        g.fillRect(x, y, 8, 8);
+      }
+    }
+  }
+  const t = new THREE.CanvasTexture(canvas);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(kind === 'tartan' ? 2 : 6, kind === 'tartan' ? 2 : 6);
+  t.anisotropy = 4;
+  return t;
+}
+
+/* --- The models ------------------------------------------------------------------ */
+
+export type VehicleRig = {
+  root: THREE.Group;
+  /** groups that turn with the bars or the front wheels */
+  steer: THREE.Group[];
+  /** a steering wheel, turned about its own (y) axis: the kart's */
+  steeringWheel: THREE.Group | null;
+  wheels: { group: THREE.Group; r: number }[];
+  /** where the rider's hips go */
+  seat: THREE.Object3D;
+  /** where the back tyres meet the road, for drift sparks */
+  rear: THREE.Object3D[];
+  /** the ends of the exhausts, for boost flames */
+  exhaust: THREE.Object3D[];
+  tail: THREE.MeshStandardMaterial;
+  dispose(): void;
+};
+
+export function buildVehicle(g: Garage): VehicleRig {
+  const spec = specFor(g);
+  const R = spec.wheelR;
+  const geometries: THREE.BufferGeometry[] = [];
+  const keep = <G extends THREE.BufferGeometry>(geo: G) => {
+    geometries.push(geo);
+    return geo;
+  };
+  const p = PAINTS[g.paint];
+  const map = p.pattern ? patternTexture(p.pattern) : null;
+  const paint = new THREE.MeshPhysicalMaterial({
+    color: p.colour,
+    map,
+    metalness: p.metalness,
+    roughness: p.roughness,
+    clearcoat: 1,
+    clearcoatRoughness: 0.08,
+  });
+  const dark = new THREE.MeshStandardMaterial({ color: '#1e1f23', roughness: 0.5, metalness: 0.35 });
+  const chrome = new THREE.MeshStandardMaterial({ color: '#dde1e6', roughness: 0.16, metalness: 1 });
+  const seatMat = new THREE.MeshStandardMaterial({ color: '#2a2421', roughness: 0.78 });
+  const tyre = new THREE.MeshStandardMaterial({ color: '#151515', roughness: 0.92 });
+  const rimColour = { standard: '#c5c9ce', slick: '#d9ad4e', monster: '#2b2b2b', neon: '#17181c' }[g.wheels];
+  const rim = new THREE.MeshStandardMaterial({ color: rimColour, roughness: 0.28, metalness: 0.9 });
+  const glow = new THREE.MeshStandardMaterial({ color: '#0d2a2e', emissive: '#3ef2ff', emissiveIntensity: 4.5, roughness: 0.4 });
+  const head = new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#fff4d6', emissiveIntensity: 2.2, roughness: 0.2 });
+  const tail = new THREE.MeshStandardMaterial({ color: '#5a0a0a', emissive: '#ff2a1a', emissiveIntensity: 1.4, roughness: 0.3 });
+  const glass = new THREE.MeshPhysicalMaterial({ color: '#9fb4c8', roughness: 0.05, metalness: 0, transparent: true, opacity: 0.45 });
+  const materials: THREE.Material[] = [paint, dark, chrome, seatMat, tyre, rim, glow, head, tail, glass];
+
+  const mesh = (geo: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0) => {
+    const o = new THREE.Mesh(keep(geo), m);
+    o.position.set(x, y, z);
+    o.castShadow = true;
+    o.receiveShadow = true;
+    return o;
+  };
+  const group = (x = 0, y = 0, z = 0) => {
+    const gr = new THREE.Group();
+    gr.position.set(x, y, z);
+    return gr;
+  };
+  /** a rod from a to b */
+  const rod = (a: [number, number, number], b: [number, number, number], r: number, m: THREE.Material) => {
+    const va = new THREE.Vector3(...a);
+    const vb = new THREE.Vector3(...b);
+    const len = va.distanceTo(vb);
+    const o = mesh(new THREE.CylinderGeometry(r, r, len, 10), m);
+    o.position.copy(va).add(vb).multiplyScalar(0.5);
+    o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), vb.sub(va).normalize());
+    return o;
+  };
+  const blob = (sx: number, sy: number, sz: number, m: THREE.Material, x: number, y: number, z: number, rx = 0) => {
+    const geo = new THREE.SphereGeometry(1, 24, 16);
+    geo.scale(sx, sy, sz);
+    const o = mesh(geo, m, x, y, z);
+    o.rotation.x = rx;
+    return o;
+  };
+
+  /** A wheel: tyre, rim and spokes, spinning about x */
+  const wheelOf = (r: number, wide: number) => {
+    const w = group();
+    const tube = g.wheels === 'monster' ? r * 0.3 : g.wheels === 'slick' ? r * 0.14 : r * 0.2;
+    const t = keep(new THREE.TorusGeometry(r - tube, tube, 12, 32));
+    t.rotateY(Math.PI / 2);
+    t.scale(wide * (g.wheels === 'monster' ? 1.7 : g.wheels === 'slick' ? 1.6 : 1.15), 1, 1);
+    w.add(mesh(t, tyre));
+    const rr = r - tube * 1.6;
+    const disc = keep(new THREE.CylinderGeometry(rr, rr, 0.05 * wide, 22));
+    disc.rotateZ(Math.PI / 2);
+    const d = mesh(disc, g.wheels === 'neon' ? dark : rim);
+    w.add(d);
+    const spokes = g.wheels === 'monster' ? 6 : 5;
+    for (let i = 0; i < spokes; i++) {
+      const a = (i / spokes) * Math.PI * 2;
+      const s = keep(new THREE.BoxGeometry(0.07 * wide, rr * 0.9, 0.035));
+      s.translate(0, rr * 0.45, 0);
+      const o = mesh(s, rim);
+      o.rotation.x = a;
+      o.position.x = 0.012 * wide;
+      w.add(o);
+    }
+    if (g.wheels === 'neon') {
+      const ring = keep(new THREE.TorusGeometry(rr * 0.92, 0.012, 6, 32));
+      ring.rotateY(Math.PI / 2);
+      for (const side of [-1, 1]) {
+        const o = new THREE.Mesh(ring, glow);
+        o.position.x = side * 0.03 * wide;
+        w.add(o);
+      }
+    }
+    const hub = keep(new THREE.CylinderGeometry(rr * 0.22, rr * 0.22, 0.09 * wide, 12));
+    hub.rotateZ(Math.PI / 2);
+    w.add(mesh(hub, chrome));
+    return w;
+  };
+
+  const root = group();
+  const steer: THREE.Group[] = [];
+  const wheels: VehicleRig['wheels'] = [];
+  const seat = new THREE.Object3D();
+  seat.position.set(...spec.seat);
+  root.add(seat);
+  const rear: THREE.Object3D[] = [];
+  const exhaust: THREE.Object3D[] = [];
+  const marker = (parent: THREE.Object3D, x: number, y: number, z: number, list: THREE.Object3D[]) => {
+    const o = new THREE.Object3D();
+    o.position.set(x, y, z);
+    parent.add(o);
+    list.push(o);
+  };
+  let steeringWheel: THREE.Group | null = null;
+
+  if (g.body === 'sport') {
+    const half = spec.wheelbase / 2;
+    // back wheel on its swingarm
+    const back = group(0, R, -half);
+    back.add(wheelOf(R, 1.15));
+    root.add(back);
+    wheels.push({ group: back.children[0] as THREE.Group, r: R });
+    for (const sx of [-0.09, 0.09]) root.add(rod([sx, R + 0.2, -0.12], [sx, R, -half], 0.022, dark));
+    // engine, frame, tank, seat, tail
+    root.add(mesh(new THREE.BoxGeometry(0.28, 0.3, 0.44), dark, 0, R + 0.2, 0.02));
+    for (const sx of [-0.1, 0.1]) root.add(rod([sx, R + 0.62, 0.46], [sx, R + 0.22, -0.18], 0.025, dark));
+    root.add(blob(0.2, 0.15, 0.32, paint, 0, R + 0.5, 0.1));
+    root.add(blob(0.16, 0.08, 0.34, paint, 0, R + 0.22, 0.12));
+    const seatGeo = new THREE.CapsuleGeometry(0.11, 0.28, 4, 12);
+    seatGeo.rotateX(Math.PI / 2);
+    seatGeo.scale(1.05, 0.45, 1);
+    root.add(mesh(seatGeo, seatMat, 0, R + 0.6, -0.26));
+    root.add(blob(0.13, 0.1, 0.36, paint, 0, R + 0.56, -0.56, 0.32));
+    root.add(mesh(new THREE.BoxGeometry(0.1, 0.05, 0.04), tail, 0, R + 0.62, -0.88));
+    // fairing, headlight, screen
+    root.add(blob(0.2, 0.2, 0.28, paint, 0, R + 0.52, 0.5));
+    root.add(blob(0.07, 0.05, 0.03, head, 0, R + 0.5, 0.77));
+    const screen = blob(0.15, 0.13, 0.03, glass, 0, R + 0.76, 0.6, -0.6);
+    screen.castShadow = false;
+    root.add(screen);
+    // exhaust
+    root.add(rod([-0.15, R + 0.06, -0.02], [-0.17, R + 0.26, -0.62], 0.04, chrome));
+    marker(root, -0.17, R + 0.27, -0.66, exhaust);
+    marker(root, 0, 0.03, -half, rear);
+    // the front: fork, wheel and bars, turning about the head
+    const front = group(0, R + 0.62, 0.48);
+    root.add(front);
+    steer.push(front);
+    for (const sx of [-0.08, 0.08]) front.add(rod([sx, 0, 0], [sx, -0.62, 0.2], 0.022, chrome));
+    const fw = group(0, -0.62, 0.2);
+    fw.add(wheelOf(R, 1));
+    front.add(fw);
+    wheels.push({ group: fw.children[0] as THREE.Group, r: R });
+    front.add(blob(0.07, 0.03, 0.22, paint, 0, -0.62 + R + 0.06, 0.2));
+    front.add(rod([-0.31, 0.12, -0.06], [0.31, 0.12, -0.06], 0.017, dark));
+    for (const sx of [-0.29, 0.29]) front.add(rod([sx * 0.88, 0.12, -0.06], [sx * 1.08, 0.12, -0.06], 0.026, seatMat));
+  } else if (g.body === 'scooter') {
+    const half = spec.wheelbase / 2;
+    const back = group(0, R, -half);
+    back.add(wheelOf(R, 1.25));
+    root.add(back);
+    wheels.push({ group: back.children[0] as THREE.Group, r: R });
+    // floorboard, rear body, seat, leg shield
+    root.add(mesh(new THREE.BoxGeometry(0.36, 0.06, 0.62), dark, 0, R + 0.06, 0.06));
+    root.add(blob(0.25, 0.24, 0.44, paint, 0, R + 0.32, -0.36));
+    const seatGeo = new THREE.CapsuleGeometry(0.13, 0.34, 4, 12);
+    seatGeo.rotateX(Math.PI / 2);
+    seatGeo.scale(1, 0.42, 1);
+    root.add(mesh(seatGeo, seatMat, 0, R + 0.58, -0.3));
+    const shield = new THREE.CapsuleGeometry(0.19, 0.46, 4, 14);
+    shield.scale(1, 1, 0.24);
+    const shieldMesh = mesh(shield, paint, 0, R + 0.46, 0.42);
+    shieldMesh.rotation.x = -0.16;
+    root.add(shieldMesh);
+    root.add(mesh(new THREE.BoxGeometry(0.12, 0.05, 0.04), tail, 0, R + 0.42, -0.79));
+    root.add(rod([0.17, R + 0.04, -0.3], [0.19, R + 0.1, -0.7], 0.035, chrome));
+    marker(root, 0.19, R + 0.1, -0.74, exhaust);
+    marker(root, 0, 0.03, -half, rear);
+    // steering column, bars and the front wheel
+    const front = group(0, R + 0.5, 0.5);
+    root.add(front);
+    steer.push(front);
+    front.add(rod([0, 0.42, -0.1], [0, -0.5, 0.09], 0.028, dark));
+    const fw = group(0, -0.5, 0.09);
+    fw.add(wheelOf(R, 1.1));
+    front.add(fw);
+    wheels.push({ group: fw.children[0] as THREE.Group, r: R });
+    front.add(blob(0.1, 0.06, 0.2, paint, 0, -0.5 + R + 0.06, 0.09));
+    front.add(blob(0.16, 0.08, 0.1, paint, 0, 0.42, -0.08));
+    front.add(blob(0.065, 0.065, 0.03, head, 0, 0.43, 0.02));
+    front.add(rod([-0.28, 0.44, -0.12], [0.28, 0.44, -0.12], 0.016, chrome));
+    for (const sx of [-0.26, 0.26]) front.add(rod([sx * 0.85, 0.44, -0.12], [sx * 1.1, 0.44, -0.12], 0.024, seatMat));
+  } else {
+    const deck = R * 0.6 + 0.12;
+    const tx = 0.58;
+    const half = spec.wheelbase / 2;
+    for (const sx of [-tx, tx]) {
+      const back = group(sx, R, -half);
+      back.add(wheelOf(R, 1.5));
+      root.add(back);
+      wheels.push({ group: back.children[0] as THREE.Group, r: R });
+      marker(root, sx, 0.03, -half, rear);
+      const f = group(sx, R, half);
+      const fw = wheelOf(R, 1.25);
+      f.add(fw);
+      root.add(f);
+      steer.push(f);
+      wheels.push({ group: fw, r: R });
+    }
+    // chassis tray, axles, side pods, nose, bumper, wing
+    root.add(mesh(new THREE.BoxGeometry(0.8, 0.04, 1.42), dark, 0, deck - 0.06, 0));
+    root.add(rod([-tx, R, -half], [tx, R, -half], 0.025, chrome));
+    root.add(rod([-tx + 0.05, R, half], [tx - 0.05, R, half], 0.02, dark));
+    const pod = new THREE.CapsuleGeometry(0.1, 0.56, 4, 12);
+    pod.rotateX(Math.PI / 2);
+    pod.scale(1, 0.8, 1);
+    for (const sx of [-0.38, 0.38]) root.add(mesh(pod.clone(), paint, sx, deck + 0.04, -0.02));
+    pod.dispose();
+    root.add(blob(0.3, 0.12, 0.36, paint, 0, deck + 0.04, 0.6));
+    root.add(blob(0.05, 0.04, 0.02, head, -0.14, deck + 0.08, 0.95));
+    root.add(blob(0.05, 0.04, 0.02, head, 0.14, deck + 0.08, 0.95));
+    root.add(rod([-0.42, deck, 0.92], [0.42, deck, 0.92], 0.025, chrome));
+    root.add(rod([-0.5, deck + 0.02, -0.82], [0.5, deck + 0.02, -0.82], 0.03, chrome));
+    root.add(mesh(new THREE.BoxGeometry(0.92, 0.035, 0.2), paint, 0, deck + 0.56, -0.74));
+    for (const sx of [-0.3, 0.3]) root.add(rod([sx, deck + 0.1, -0.68], [sx, deck + 0.55, -0.74], 0.02, dark));
+    root.add(mesh(new THREE.BoxGeometry(0.22, 0.05, 0.03), tail, 0, deck + 0.48, -0.85));
+    // seat, engine, exhaust
+    const bucket = new THREE.CapsuleGeometry(0.17, 0.12, 4, 14);
+    bucket.scale(1.1, 1, 0.75);
+    root.add(mesh(bucket, seatMat, 0, deck + 0.18, -0.32));
+    root.add(mesh(new THREE.BoxGeometry(0.26, 0.24, 0.24), dark, 0.2, deck + 0.14, -0.62));
+    root.add(rod([-0.16, deck + 0.18, -0.55], [-0.22, deck + 0.3, -0.86], 0.035, chrome));
+    marker(root, -0.22, deck + 0.31, -0.9, exhaust);
+    // steering column and wheel
+    root.add(rod([0, deck + 0.02, 0.6], [0, deck + 0.36, 0.2], 0.02, dark));
+    const column = group(0, deck + 0.38, 0.17);
+    column.rotation.x = -0.95;
+    const sw = keep(new THREE.TorusGeometry(0.13, 0.018, 8, 24));
+    sw.rotateX(Math.PI / 2);
+    steeringWheel = new THREE.Group();
+    steeringWheel.add(mesh(sw, dark));
+    steeringWheel.add(mesh(new THREE.BoxGeometry(0.24, 0.02, 0.03), dark));
+    column.add(steeringWheel);
+    root.add(column);
+  }
+
+  return {
+    root,
+    steer,
+    steeringWheel,
+    wheels,
+    seat,
+    rear,
+    exhaust,
+    tail,
+    dispose() {
+      geometries.forEach((geo) => geo.dispose());
+      root.traverse((o) => {
+        if (o instanceof THREE.Mesh && !geometries.includes(o.geometry)) o.geometry.dispose();
+      });
+      materials.forEach((m) => m.dispose());
+      map?.dispose();
+    },
+  };
+}
