@@ -469,6 +469,20 @@ export function floorAt(x: number, z: number, y = Infinity): { y: number; deck: 
   return { y: floor, deck };
 }
 
+/** The highest roof under a point no higher than a step above `y`, or −∞ */
+export function roofAt(x: number, z: number, y = Infinity): number {
+  let best = -Infinity;
+  for (const b of buildingGrid.at(x, z)) if (b.top <= y + STEP && b.top > best && contains(b, x, z)) best = b.top;
+  return best;
+}
+
+/** What you'd stand on: the floor (floorAt), or a roof you've landed on */
+export function standAt(x: number, z: number, y = Infinity): { y: number; deck: boolean; roof: boolean } {
+  const f = floorAt(x, z, y);
+  const r = roofAt(x, z, y);
+  return r > f.y ? { y: r, deck: false, roof: true } : { y: f.y, deck: f.deck, roof: false };
+}
+
 /* --- Trees ---------------------------------------------------------------------- */
 
 /** [x, z, scale] for every tree, mapped ones and the woods' */

@@ -1,0 +1,334 @@
+/* drive — riding: the motorcycle (or scooter, or kart) under you, and how
+   it moves. Throttle, brake and steer as you'd expect, and a drift as in a
+   kart racer: tap the drift button for a hop, hold it while steering and
+   the ride swings its tail out and slides round the corner, charging a
+   mini-turbo as it goes (sparks blue, then orange, then purple). Let go
+   for a boost: the longer the drift, the longer the boost. Steering into
+   the drift tightens it and charges it faster; steering out widens it.
+
+   The ride exists whether or not you're on it. Get off and it stays where
+   you left it (coasting to a stop if you jumped off at speed); get on
+   again from across campus and it comes to you. */
+
+import type { PlayerState } from './runner';
+import { floorAt, isFree, standAt } from './world';
+import type { Spec } from './vehicle';
+
+export type RideState = {
+  x: number;
+  z: number;
+  y: number;
+  vy: number;
+  /** the way it travels: 0 is north (−z), positive turns west, as `facing` */
+  heading: number;
+  /** m/s along the heading; negative in reverse */
+  speed: number;
+  /** −1…1, positive left, smoothed from the keys */
+  steer: number;
+  yawRate: number;
+  airborne: boolean;
+  onDeck: boolean;
+  /** the drift: 1 to the left, −1 to the right, 0 none */
+  drift: number;
+  driftTime: number;
+  /** the mini-turbo charged so far: 0, then 1 blue, 2 orange, 3 purple */
+  tier: number;
+  /** how far the body has swung out from the way it travels, radians */
+  slide: number;
+  /** seconds of boost left, and the colour of the turbo that gave it */
+  boost: number;
+  boostTier: number;
+  /** body attitude: nose up, and bank into the turn (positive left) */
+  pitch: number;
+  lean: number;
+  /** distance rolled, for the wheels */
+  rolled: number;
+  braking: boolean;
+  /** the drift button as it was last frame (a press hops) */
+  held: boolean;
+  /** vertical speed while on the ground, so a crest launches you */
+  groundVy: number;
+  /** a knock: 1 on hitting something, fading */
+  bump: number;
+};
+
+export type RideInput = { throttle: number; brake: number; steer: number; drift: boolean };
+
+/** Seconds of drifting for each mini-turbo, and seconds of boost each gives */
+export const DRIFT_TIERS = [0.65, 1.4, 2.3];
+const BOOST_TIME = [0, 0.7, 1.25, 1.9];
+const BOOST_SPEED = 7.5;
+const REVERSE = 6;
+const GRAVITY = 22;
+const HOP = 3.3;
+
+export function initialRide(x: number, z: number, heading: number): RideState {
+  return {
+    x,
+    z,
+    y: floorAt(x, z).y,
+    vy: 0,
+    heading,
+    speed: 0,
+    steer: 0,
+    yawRate: 0,
+    airborne: false,
+    onDeck: false,
+    drift: 0,
+    driftTime: 0,
+    tier: 0,
+    slide: 0,
+    boost: 0,
+    boostTier: 0,
+    pitch: 0,
+    lean: 0,
+    rolled: 0,
+    braking: false,
+    held: false,
+    groundVy: 0,
+    bump: 0,
+  };
+}
+
+/** The unit vector a heading points along, over the ground */
+export const along = (h: number) => ({ x: -Math.sin(h), z: -Math.cos(h) });
+
+/** Get on. If the ride is far off, it's brought to where you stand. */
+export function mount(s: PlayerState, spec: Spec) {
+  const r = s.ride;
+  const far = Math.hypot(r.x - s.x, r.z - s.z) > 6 || Math.abs(r.y - s.y) > 2.5;
+  if (far) {
+    let x = s.x;
+    let z = s.z;
+    // somewhere with room for it: where you stand, or a step aside
+    for (const [dx, dz] of [
+      [0, 0],
+      [1.2, 0],
+      [-1.2, 0],
+      [0, 1.2],
+      [0, -1.2],
+      [2.4, 0],
+      [-2.4, 0],
+    ]) {
+      if (isFree(s.x + dx, s.z + dz, spec.radius, s.y)) {
+        x = s.x + dx;
+        z = s.z + dz;
+        break;
+      }
+    }
+    const f = standAt(x, z, s.y + 0.5);
+    Object.assign(r, { x, z, y: f.y, onDeck: f.deck, heading: s.facing, speed: 0, vy: 0, airborne: false, pitch: 0, lean: 0 });
+  }
+  Object.assign(r, { drift: 0, tier: 0, driftTime: 0, slide: 0, steer: 0, held: true, bump: 0 });
+  Object.assign(s, { mode: 'ride', vx: 0, vz: 0, vy: 0, airborne: false, jump: false });
+  s.jet.thrust = 0;
+  syncRider(s);
+}
+
+/** Get off, to the left (or the right, or wherever there's room) */
+export function dismount(s: PlayerState) {
+  const r = s.ride;
+  const left = { x: -Math.cos(r.heading), z: Math.sin(r.heading) };
+  let x = r.x;
+  let z = r.z;
+  for (const side of [0.95, -0.95, 1.6, -1.6]) {
+    if (isFree(r.x + left.x * side, r.z + left.z * side, 0.38, r.y)) {
+      x = r.x + left.x * side;
+      z = r.z + left.z * side;
+      break;
+    }
+  }
+  const f = standAt(x, z, r.y + 0.5);
+  const v = along(r.heading);
+  Object.assign(s, {
+    mode: 'walk',
+    x,
+    z,
+    y: f.y,
+    onDeck: f.deck,
+    vx: v.x * r.speed * 0.25,
+    vz: v.z * r.speed * 0.25,
+    vy: 0,
+    airborne: false,
+    facing: r.heading,
+    camY: f.y + 1.75,
+  });
+  Object.assign(r, { drift: 0, tier: 0, driftTime: 0, boost: 0, held: false });
+}
+
+/** While riding, the player is wherever the ride is (the lamps, the shadows
+    and the place names follow the player) */
+export function syncRider(s: PlayerState) {
+  const r = s.ride;
+  s.x = r.x;
+  s.z = r.z;
+  s.y = r.y;
+  s.facing = r.heading;
+  s.speed = Math.abs(r.speed);
+  s.turnRate = r.yawRate;
+  s.airborne = r.airborne;
+}
+
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+/**
+ * One frame of the ride. `input` is null when nobody is riding: then it
+ * just coasts to a stop where it is.
+ */
+export function stepRide(r: RideState, spec: Spec, input: RideInput | null, dt: number) {
+  if (dt <= 0) return;
+  const inp = input ?? { throttle: 0, brake: 0, steer: 0, drift: false };
+
+  /* steering, eased (quicker back to centre than out) */
+  const steerRate = Math.abs(inp.steer) > Math.abs(r.steer) ? 7 : 11;
+  r.steer += (inp.steer - r.steer) * Math.min(1, dt * steerRate);
+
+  /* the drift button: a press hops; held on the ground while steering, it drifts */
+  const pressed = inp.drift && !r.held;
+  r.held = inp.drift;
+  if (pressed && !r.airborne && r.speed > 2) {
+    r.vy = HOP;
+    r.airborne = true;
+  }
+  if (!r.drift && inp.drift && !r.airborne && r.speed > 7 && Math.abs(r.steer) > 0.22) {
+    r.drift = Math.sign(r.steer);
+    r.driftTime = 0;
+    r.tier = 0;
+  }
+  if (r.drift) {
+    if (!inp.drift || r.speed < 5) {
+      // let go: the mini-turbo fires
+      if (r.tier > 0) {
+        r.boost = Math.max(r.boost, BOOST_TIME[r.tier]);
+        r.boostTier = r.tier;
+      }
+      r.drift = 0;
+      r.tier = 0;
+      r.driftTime = 0;
+    } else if (!r.airborne) {
+      const into = r.steer * r.drift;
+      r.driftTime += dt * spec.driftCharge * (0.75 + 0.55 * Math.max(0, into));
+      r.tier = r.driftTime > DRIFT_TIERS[2] ? 3 : r.driftTime > DRIFT_TIERS[1] ? 2 : r.driftTime > DRIFT_TIERS[0] ? 1 : 0;
+    }
+  }
+
+  /* speed */
+  const grounded = !r.airborne;
+  const boosting = r.boost > 0;
+  const top = spec.maxSpeed + (boosting ? BOOST_SPEED : 0);
+  r.braking = false;
+  if (boosting) {
+    r.boost = Math.max(0, r.boost - dt);
+    if (grounded) r.speed = Math.min(top, r.speed + 30 * dt);
+  }
+  if (!input) {
+    r.speed -= Math.sign(r.speed) * Math.min(Math.abs(r.speed), 7 * dt);
+    r.braking = Math.abs(r.speed) > 0.1;
+  } else if (grounded) {
+    if (inp.throttle > 0) {
+      if (r.speed < -0.3) r.speed = Math.min(0, r.speed + 16 * dt);
+      else if (r.speed < top) r.speed = Math.min(top, r.speed + spec.accel * inp.throttle * dt * Math.max(0.18, 1 - r.speed / top));
+    }
+    if (inp.brake > 0) {
+      if (r.speed > 0.3) {
+        r.speed = Math.max(0, r.speed - 21 * inp.brake * dt);
+        r.braking = true;
+      } else r.speed = Math.max(-REVERSE, r.speed - 7 * inp.brake * dt);
+    }
+    if (inp.throttle === 0 && inp.brake === 0 && !boosting) {
+      // rolling resistance and air
+      r.speed -= Math.sign(r.speed) * Math.min(Math.abs(r.speed), (1.5 + 0.011 * r.speed * r.speed) * dt);
+    }
+    if (r.drift) r.speed -= r.speed * 0.045 * dt;
+  }
+  if (r.speed > top) r.speed = Math.max(top, r.speed - 10 * dt);
+
+  /* turning: some speed needed to turn at all, a little less bite flat out */
+  const v = Math.abs(r.speed);
+  let yaw: number;
+  if (r.drift) {
+    const into = r.steer * r.drift; // −1 wide … 1 tight
+    yaw = r.drift * spec.turn * spec.driftTurn * (0.74 + 0.44 * into);
+  } else {
+    const bite = Math.min(1, v / 4.5) * (1 - 0.32 * clamp((v - 14) / 14, 0, 1));
+    yaw = r.steer * spec.turn * bite * (r.speed < 0 ? -1 : 1);
+  }
+  if (r.airborne) yaw *= 0.55;
+  r.yawRate += (yaw - r.yawRate) * Math.min(1, dt * 10);
+  r.heading += r.yawRate * dt;
+
+  // in a drift the body swings round, nose into the corner
+  const slide = r.drift * (0.4 + 0.14 * r.steer * r.drift);
+  r.slide += (slide - r.slide) * Math.min(1, dt * (r.drift ? 6 : 7));
+
+  /* move, a short step at a time, glancing off what's in the way */
+  const dir = along(r.heading);
+  const dist = r.speed * dt;
+  const steps = Math.max(1, Math.ceil(Math.abs(dist) / 0.45));
+  const free = (x: number, z: number) =>
+    isFree(x, z, spec.radius, r.y) && !(r.onDeck && r.y - floorAt(x, z, r.y).y > 1.2);
+  for (let i = 0; i < steps; i++) {
+    const dx = (dir.x * dist) / steps;
+    const dz = (dir.z * dist) / steps;
+    if (free(r.x + dx, r.z + dz)) {
+      r.x += dx;
+      r.z += dz;
+      continue;
+    }
+    const alongX = free(r.x + dx, r.z) && Math.abs(dx) > 1e-4;
+    const alongZ = !alongX && free(r.x, r.z + dz) && Math.abs(dz) > 1e-4;
+    if (alongX || alongZ) {
+      // scrape along it, losing speed by how square-on you hit
+      if (alongX) r.x += dx;
+      else r.z += dz;
+      const square = alongX ? Math.abs(dir.z) : Math.abs(dir.x);
+      r.speed *= 1 - Math.min(0.6, square * 4 * dt);
+      r.bump = Math.max(r.bump, square * 0.35);
+    } else {
+      // head on: bounce back, and the drift is lost
+      r.bump = Math.min(1, Math.abs(r.speed) / 14);
+      r.speed = -r.speed * 0.3;
+      r.drift = 0;
+      r.tier = 0;
+      r.driftTime = 0;
+      r.boost = 0;
+      break;
+    }
+  }
+  r.bump = Math.max(0, r.bump - dt * 3);
+  r.rolled += r.speed * dt;
+
+  /* up and down: follow the floor, fly off crests and kerbs */
+  const floor = standAt(r.x, r.z, r.y);
+  if (r.airborne) {
+    r.vy -= GRAVITY * dt;
+    r.y += r.vy * dt;
+    if (r.y <= floor.y) {
+      r.y = floor.y;
+      r.vy = 0;
+      r.airborne = false;
+      r.onDeck = floor.deck;
+      r.groundVy = 0;
+    }
+  } else if (r.y - floor.y > 0.45) {
+    r.airborne = true;
+    r.vy = clamp(r.groundVy, 0, 7);
+  } else {
+    const ny = r.y + (floor.y - r.y) * Math.min(1, dt * 22);
+    r.groundVy += ((ny - r.y) / dt - r.groundVy) * Math.min(1, dt * 12);
+    r.y = ny;
+    r.onDeck = floor.deck;
+  }
+
+  /* attitude: pitched to the slope under the wheels, banked into the turn */
+  const half = spec.wheelbase / 2;
+  if (!r.airborne) {
+    const fy = standAt(r.x + dir.x * half, r.z + dir.z * half, r.y + 0.6).y;
+    const by = standAt(r.x - dir.x * half, r.z - dir.z * half, r.y + 0.6).y;
+    r.pitch += (Math.atan2(fy - by, 2 * half) - r.pitch) * Math.min(1, dt * 12);
+  } else {
+    r.pitch += (clamp(r.vy * 0.025, -0.25, 0.2) - r.pitch) * Math.min(1, dt * 3);
+  }
+  const lean = clamp((r.yawRate * r.speed) / 9.8, -1, 1) * 0.8 * spec.lean;
+  r.lean += (clamp(lean, -0.6, 0.6) - r.lean) * Math.min(1, dt * 6);
+}

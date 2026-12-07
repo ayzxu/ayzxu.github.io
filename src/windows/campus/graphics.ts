@@ -1,6 +1,8 @@
 /* graphics — the campus's own settings (how hard to push the graphics
-   card, the time of day, where the camera sits; kept in localStorage so a
-   return visit looks the same), and the light for each time of day: where
+   card, the time of day, where the camera sits, and the view settings a
+   game would have: field of view, view bobbing, vignette, sharpness, texture
+   filtering, render distance, brightness, mouse sensitivity; kept in
+   localStorage so a return visit looks the same), and the light for each time of day: where
    the sun or the moon is, the colour of its light and of the sky, the haze,
    the exposure, and how dark it is, which turns on the windows, the street
    lamps and the stars. Pittsburgh in early autumn, more or less. */
@@ -12,7 +14,34 @@ export type Quality = 'balanced' | 'high' | 'ultra';
 export type TimeOfDay = 'morning' | 'afternoon' | 'golden' | 'night';
 export type View = 'behind' | 'eyes';
 
-export type CampusGraphics = { quality: Quality; time: TimeOfDay; view: View };
+export type Anisotropy = 1 | 2 | 4 | 8 | 16;
+
+export type CampusGraphics = {
+  quality: Quality;
+  time: TimeOfDay;
+  view: View;
+  /** vertical field of view, degrees */
+  fov: number;
+  /** how much the view widens with speed and boosts, 0…1 */
+  fovEffects: number;
+  /** the camera sways with each step */
+  bobbing: boolean;
+  /** darkening toward the corners, 0…1 */
+  vignette: number;
+  /** contrast-adaptive sharpening, 0…1 */
+  sharpness: number;
+  /** anisotropic texture filtering */
+  aniso: Anisotropy;
+  /** how far you can see, metres */
+  distance: number;
+  /** 0 moody … 0.5 normal … 1 bright */
+  brightness: number;
+  /** 0…1, 0.5 is normal */
+  sensitivity: number;
+  invertY: boolean;
+  clouds: boolean;
+  showFps: boolean;
+};
 
 export type QualitySpec = {
   /** device-pixel-ratio range for the canvas */
@@ -42,31 +71,94 @@ export const TIME_LABEL: Record<TimeOfDay, string> = {
   night: 'Night',
 };
 
+export const ANISO_LABEL: Record<`${Anisotropy}`, string> = { 1: 'Off', 2: '2×', 4: '4×', 8: '8×', 16: '16×' };
+
+/** The ranges the sliders cover */
+export const FOV_RANGE = [40, 110] as const;
+export const DISTANCE_RANGE = [300, 3200] as const;
+
+/** Mouse sensitivity as a multiplier: 0.5 is 1×, each end four times off */
+export const sensitivityScale = (v: number) => Math.pow(4, (v - 0.5) * 2);
+/** Brightness as a multiplier on the exposure */
+export const brightnessScale = (v: number) => 0.62 + 0.76 * v;
+
 const KEY = 'andyos-campus-v1';
 
 function defaults(): CampusGraphics {
   const phone = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
-  return { quality: phone ? 'balanced' : 'high', time: 'morning', view: 'behind' };
+  const still = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  return {
+    quality: phone ? 'balanced' : 'high',
+    time: 'morning',
+    view: 'behind',
+    fov: 60,
+    fovEffects: still ? 0 : 1,
+    bobbing: !still,
+    vignette: 0.35,
+    sharpness: 0.3,
+    aniso: 8,
+    distance: DISTANCE_RANGE[1],
+    brightness: 0.5,
+    sensitivity: 0.5,
+    invertY: false,
+    clouds: true,
+    showFps: false,
+  };
 }
+
+const clampTo = (v: unknown, lo: number, hi: number, d: number) =>
+  typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d;
+const bool = (v: unknown, d: boolean) => (typeof v === 'boolean' ? v : d);
 
 function load(): CampusGraphics {
   const base = defaults();
   try {
-    const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<CampusGraphics>;
+    const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Record<keyof CampusGraphics, unknown>>;
     return {
-      quality: saved.quality && saved.quality in QUALITY ? saved.quality : base.quality,
-      time: saved.time && saved.time in TIME_LABEL ? saved.time : base.time,
+      quality: typeof saved.quality === 'string' && saved.quality in QUALITY ? (saved.quality as Quality) : base.quality,
+      time: typeof saved.time === 'string' && saved.time in TIME_LABEL ? (saved.time as TimeOfDay) : base.time,
       view: saved.view === 'eyes' || saved.view === 'behind' ? saved.view : base.view,
+      fov: clampTo(saved.fov, FOV_RANGE[0], FOV_RANGE[1], base.fov),
+      fovEffects: clampTo(saved.fovEffects, 0, 1, base.fovEffects),
+      bobbing: bool(saved.bobbing, base.bobbing),
+      vignette: clampTo(saved.vignette, 0, 1, base.vignette),
+      sharpness: clampTo(saved.sharpness, 0, 1, base.sharpness),
+      aniso: ([1, 2, 4, 8, 16] as const).find((a) => a === saved.aniso) ?? base.aniso,
+      distance: clampTo(saved.distance, DISTANCE_RANGE[0], DISTANCE_RANGE[1], base.distance),
+      brightness: clampTo(saved.brightness, 0, 1, base.brightness),
+      sensitivity: clampTo(saved.sensitivity, 0, 1, base.sensitivity),
+      invertY: bool(saved.invertY, base.invertY),
+      clouds: bool(saved.clouds, base.clouds),
+      showFps: bool(saved.showFps, base.showFps),
     };
   } catch {
     return base;
   }
 }
 
+/** The view settings back as they came */
+export function resetViewSettings() {
+  const d = defaults();
+  setCampusGraphics({
+    fov: d.fov,
+    fovEffects: d.fovEffects,
+    bobbing: d.bobbing,
+    vignette: d.vignette,
+    sharpness: d.sharpness,
+    aniso: d.aniso,
+    distance: d.distance,
+    brightness: d.brightness,
+    sensitivity: d.sensitivity,
+    invertY: d.invertY,
+    clouds: d.clouds,
+    showFps: d.showFps,
+  });
+}
+
 let current = load();
 const listeners = new Set<() => void>();
 
-function getCampusGraphics(): CampusGraphics {
+export function getCampusGraphics(): CampusGraphics {
   return current;
 }
 

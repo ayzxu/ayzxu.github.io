@@ -1,0 +1,199 @@
+/* Snowballs — thrown from the right hand at whatever the middle of the view
+   is on, in an arc; they burst in a puff where they land and leave a white
+   splat on the ground or the wall they hit, which melts after a while. */
+
+import { useEffect, useMemo } from 'react';
+import { useFrame, useThree } from '@react-three/fiber';
+import * as THREE from 'three';
+import { solidAt, standAt } from './world';
+import { Particles } from './particles';
+import type { PlayerState } from './runner';
+
+const BALLS = 24;
+const SPLATS = 48;
+const SPEED = 23;
+const GRAVITY = 13;
+const COOLDOWN = 0.26;
+/** seconds a splat lasts, and how long it takes to melt at the end */
+const MELT_AT = 9;
+const MELT = 2.5;
+
+const WHITE = new THREE.Color('#ffffff');
+
+export function Snowballs({ player }: { player: React.RefObject<PlayerState> }) {
+  const { camera } = useThree();
+  const parts = useMemo(() => {
+    const ballGeo = new THREE.SphereGeometry(0.1, 14, 10);
+    const ballMat = new THREE.MeshStandardMaterial({ color: '#f7fbff', roughness: 0.8, emissive: '#dfe9f5', emissiveIntensity: 0.15 });
+    const balls = new THREE.InstancedMesh(ballGeo, ballMat, BALLS);
+    balls.castShadow = true;
+    balls.frustumCulled = false;
+    const splatGeo = new THREE.CircleGeometry(0.3, 18);
+    const splatMat = new THREE.MeshStandardMaterial({
+      color: '#f4f8fc',
+      roughness: 0.95,
+      transparent: true,
+      opacity: 0.94,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -6,
+      polygonOffsetUnits: -6,
+    });
+    const splats = new THREE.InstancedMesh(splatGeo, splatMat, SPLATS);
+    splats.receiveShadow = true;
+    splats.frustumCulled = false;
+    splats.renderOrder = 2;
+    splats.userData.noAO = true;
+    const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+    for (let i = 0; i < BALLS; i++) balls.setMatrixAt(i, zero);
+    for (let i = 0; i < SPLATS; i++) splats.setMatrixAt(i, zero);
+    return {
+      ballGeo,
+      ballMat,
+      balls,
+      splatGeo,
+      splatMat,
+      splats,
+      puffs: new Particles(240, 0.12, 9),
+      ball: Array.from({ length: BALLS }, () => ({ p: new THREE.Vector3(), v: new THREE.Vector3(), age: -1 })),
+      splat: Array.from({ length: SPLATS }, () => ({ p: new THREE.Vector3(), n: new THREE.Vector3(), size: 1, spin: 0, age: -1 })),
+      nextBall: 0,
+      nextSplat: 0,
+    };
+  }, []);
+  useEffect(
+    () => () => {
+      parts.ballGeo.dispose();
+      parts.ballMat.dispose();
+      parts.splatGeo.dispose();
+      parts.splatMat.dispose();
+      parts.puffs.dispose();
+    },
+    [parts],
+  );
+
+  const tmp = useMemo(
+    () => ({ dir: new THREE.Vector3(), hand: new THREE.Vector3(), aim: new THREE.Vector3(), o: new THREE.Object3D(), up: new THREE.Vector3(0, 1, 0) }),
+    [],
+  );
+
+  useFrame((_, delta) => {
+    const s = player.current;
+    if (!s) return;
+    const dt = Math.min(delta, 0.05);
+
+    /* a throw, if one was asked for (only on foot) */
+    if (s.throwAsk) {
+      s.throwAsk = false;
+      if (s.mode === 'walk' && s.throwT > COOLDOWN) {
+        s.throwT = 0;
+        const b = parts.ball[parts.nextBall];
+        parts.nextBall = (parts.nextBall + 1) % BALLS;
+        // from the right hand, over the shoulder
+        const right = { x: Math.cos(s.yaw), z: -Math.sin(s.yaw) };
+        const fwd = { x: -Math.sin(s.yaw), z: -Math.cos(s.yaw) };
+        tmp.hand.set(s.x + right.x * 0.26 + fwd.x * 0.3, s.y + 1.62, s.z + right.z * 0.26 + fwd.z * 0.3);
+        // toward what's in the middle of the view, a way off
+        camera.getWorldDirection(tmp.dir);
+        tmp.aim.copy(camera.position).addScaledVector(tmp.dir, 34);
+        b.v.copy(tmp.aim).sub(tmp.hand).normalize().multiplyScalar(SPEED);
+        b.v.y += 2.6;
+        b.v.x += s.vx * 0.6;
+        b.v.z += s.vz * 0.6;
+        b.v.y += Math.max(0, s.vy) * 0.4;
+        b.p.copy(tmp.hand);
+        b.age = 0;
+      }
+    }
+
+    /* the balls in flight */
+    const o = tmp.o;
+    for (let i = 0; i < BALLS; i++) {
+      const b = parts.ball[i];
+      if (b.age < 0) continue;
+      b.age += dt;
+      let hit: 'ground' | 'wall' | null = null;
+      let floorY = 0;
+      for (let k = 0; k < 3 && !hit; k++) {
+        const h = dt / 3;
+        b.v.y -= GRAVITY * h;
+        b.p.addScaledVector(b.v, h);
+        floorY = standAt(b.p.x, b.p.z, b.p.y + 0.4).y;
+        if (b.p.y - 0.08 <= floorY) hit = 'ground';
+        else if (solidAt(b.p.x, b.p.y, b.p.z)) hit = 'wall';
+      }
+      if (hit || b.age > 6) {
+        if (hit) {
+          const sp = parts.splat[parts.nextSplat];
+          parts.nextSplat = (parts.nextSplat + 1) % SPLATS;
+          if (hit === 'ground') {
+            sp.n.set(0, 1, 0);
+            sp.p.set(b.p.x, floorY + 0.02, b.p.z);
+          } else {
+            // the wall faces back the way the ball came
+            sp.n.set(-b.v.x, 0, -b.v.z).normalize();
+            sp.p.copy(b.p).addScaledVector(b.v.clone().normalize(), -0.14);
+          }
+          sp.size = 0.75 + Math.random() * 0.6;
+          sp.spin = Math.random() * Math.PI * 2;
+          sp.age = 0;
+          for (let k = 0; k < 16; k++) {
+            const a = Math.random() * Math.PI * 2;
+            const spread = 1 + Math.random() * 2.2;
+            parts.puffs.emit(
+              sp.p.x,
+              sp.p.y + 0.05,
+              sp.p.z,
+              sp.n.x * 2 + Math.cos(a) * spread,
+              sp.n.y * 2.2 + Math.random() * 1.6,
+              sp.n.z * 2 + Math.sin(a) * spread,
+              WHITE,
+              0.9,
+              0.35 + Math.random() * 0.35,
+            );
+          }
+        }
+        b.age = -1;
+        parts.balls.setMatrixAt(i, o.matrix.makeScale(0, 0, 0));
+        continue;
+      }
+      o.position.copy(b.p);
+      o.rotation.set(b.age * 9, b.age * 5, 0);
+      o.scale.setScalar(1);
+      o.updateMatrix();
+      parts.balls.setMatrixAt(i, o.matrix);
+    }
+    parts.balls.instanceMatrix.needsUpdate = true;
+
+    /* the splats, melting */
+    for (let i = 0; i < SPLATS; i++) {
+      const sp = parts.splat[i];
+      if (sp.age < 0) continue;
+      sp.age += dt;
+      const melt = sp.age < MELT_AT ? 1 : Math.max(0, 1 - (sp.age - MELT_AT) / MELT);
+      if (melt <= 0) {
+        sp.age = -1;
+        parts.splats.setMatrixAt(i, o.matrix.makeScale(0, 0, 0));
+        continue;
+      }
+      // a quick spread as it lands
+      const grow = Math.min(1, sp.age / 0.08);
+      o.position.copy(sp.p);
+      o.lookAt(tmp.aim.copy(sp.p).add(sp.n));
+      o.rotateZ(sp.spin);
+      o.scale.set(sp.size * grow * melt, sp.size * grow * melt * 0.85, 1);
+      o.updateMatrix();
+      parts.splats.setMatrixAt(i, o.matrix);
+    }
+    parts.splats.instanceMatrix.needsUpdate = true;
+    parts.puffs.update(dt);
+  });
+
+  return (
+    <>
+      <primitive object={parts.balls} />
+      <primitive object={parts.splats} />
+      <primitive object={parts.puffs.points} />
+    </>
+  );
+}

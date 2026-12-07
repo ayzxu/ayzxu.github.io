@@ -4,12 +4,15 @@
    Modern: the scene is drawn in high dynamic range with multisampling, then
    ambient occlusion darkens the corners and creases light can't reach
    (GTAO), the brightest pixels are capped, bloom lets the sun, glints and
-   lit windows glow, and the output pass tone-maps it for the screen.
+   lit windows glow, and the output pass tone-maps it for the screen. Last,
+   in display space, contrast-adaptive sharpening (after AMD's CAS) and the
+   vignette, as the view settings ask.
 
    Classic: the scene is drawn in colour off-screen, then every 2 × 2 block
    of pixels becomes black or white by a Bayer ordered dither (as in the
    Asteroids app), and ink lines are drawn where the depth jumps, so
-   buildings read as drawn outlines the way MacPaint art would. */
+   buildings read as drawn outlines the way MacPaint art would; the vignette
+   darkens the dither toward the corners. */
 
 import { useEffect, useMemo } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
@@ -21,6 +24,9 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import type { Lighting, QualitySpec } from './graphics';
+
+/** The view settings the finish reads */
+export type Finish = { vignette: number; sharpness: number };
 
 /* --- Modern --------------------------------------------------------------------- */
 
@@ -65,7 +71,44 @@ const CLAMP = {
   `,
 };
 
-export function ModernEffects({ quality, light }: { quality: QualitySpec; light: React.RefObject<Lighting> }) {
+/** Sharpening and vignette, in display space after the output pass */
+const FINISH = {
+  uniforms: { tDiffuse: { value: null }, uTexel: { value: new THREE.Vector2(1, 1) }, uSharp: { value: 0 }, uVignette: { value: 0 }, uAspect: { value: 1 } },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform vec2 uTexel;
+    uniform float uSharp;
+    uniform float uVignette;
+    uniform float uAspect;
+    varying vec2 vUv;
+    void main() {
+      vec3 c = texture2D(tDiffuse, vUv).rgb;
+      if (uSharp > 0.001) {
+        vec3 n = texture2D(tDiffuse, vUv + vec2(0.0, uTexel.y)).rgb;
+        vec3 s = texture2D(tDiffuse, vUv - vec2(0.0, uTexel.y)).rgb;
+        vec3 e = texture2D(tDiffuse, vUv + vec2(uTexel.x, 0.0)).rgb;
+        vec3 w = texture2D(tDiffuse, vUv - vec2(uTexel.x, 0.0)).rgb;
+        vec3 mn = min(c, min(min(n, s), min(e, w)));
+        vec3 mx = max(c, max(max(n, s), max(e, w)));
+        // sharpen less where the neighbourhood is already contrasty, so edges don't ring
+        vec3 amp = sqrt(clamp(min(mn, 1.0 - mx) / max(mx, vec3(1e-4)), 0.0, 1.0));
+        vec3 wt = -amp / mix(8.0, 4.5, uSharp);
+        vec3 sharp = (c + (n + s + e + w) * wt) / (1.0 + 4.0 * wt);
+        c = mix(c, clamp(sharp, 0.0, 1.0), smoothstep(0.0, 0.25, uSharp));
+      }
+      vec2 p = (vUv - 0.5) * vec2(uAspect, 1.0);
+      float r = length(p) / length(vec2(uAspect, 1.0) * 0.5);
+      c *= 1.0 - uVignette * 0.75 * smoothstep(0.35, 1.05, r);
+      gl_FragColor = vec4(c, 1.0);
+    }
+  `,
+};
+
+export function ModernEffects({ quality, light, finish }: { quality: QualitySpec; light: React.RefObject<Lighting>; finish: Finish }) {
   const { gl, scene, camera, size } = useThree();
 
   const chain = useMemo(() => {
@@ -84,7 +127,9 @@ export function ModernEffects({ quality, light }: { quality: QualitySpec; light:
     const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.15, 0.28, 4);
     composer.addPass(bloom);
     composer.addPass(new OutputPass());
-    return { composer, ao, bloom };
+    const last = new ShaderPass(FINISH);
+    composer.addPass(last);
+    return { composer, ao, bloom, last };
   }, [gl, scene, camera, quality]);
 
   useEffect(
@@ -99,6 +144,8 @@ export function ModernEffects({ quality, light }: { quality: QualitySpec; light:
     const dpr = gl.getPixelRatio();
     chain.composer.setPixelRatio(dpr);
     chain.composer.setSize(size.width, size.height);
+    chain.last.uniforms.uTexel.value.set(1 / (size.width * dpr), 1 / (size.height * dpr));
+    chain.last.uniforms.uAspect.value = size.width / Math.max(1, size.height);
     // occlusion can run below full resolution; it's soft anyway
     chain.ao?.setSize(Math.round(size.width * dpr * quality.ao), Math.round(size.height * dpr * quality.ao));
   }, [chain, size, gl, quality]);
@@ -118,6 +165,8 @@ export function ModernEffects({ quality, light }: { quality: QualitySpec; light:
       chain.bloom.strength = l.bloom;
       chain.bloom.threshold = l.bloomThreshold;
     }
+    chain.last.uniforms.uSharp.value = finish.sharpness;
+    chain.last.uniforms.uVignette.value = finish.vignette;
     gl.shadowMap.needsUpdate = true;
     chain.composer.render(delta);
   }, 1);
@@ -134,6 +183,7 @@ const ONE_BIT = /* glsl */ `
   uniform float uCell;
   uniform float uNear;
   uniform float uFar;
+  uniform float uVignette;
 
   // 4 × 4 Bayer threshold from two 2 × 2 levels
   float bayer2(vec2 a) { a = floor(a); return fract(dot(a, vec2(0.5, a.y * 0.75))); }
@@ -151,6 +201,9 @@ const ONE_BIT = /* glsl */ `
     vec3 c = pow(clamp(texture2D(tColor, uv).rgb, 0.0, 1.0), vec3(1.0 / 2.2));
     // lift the mid-tones a little so lawns and walls stay apart
     float lum = clamp((dot(c, vec3(0.299, 0.587, 0.114)) - 0.45) * 1.35 + 0.52, 0.0, 1.0);
+    vec2 p = (uv - 0.5) * vec2(uRes.x / uRes.y, 1.0);
+    float r = length(p) / length(vec2(uRes.x / uRes.y, 1.0) * 0.5);
+    lum *= 1.0 - uVignette * 0.7 * smoothstep(0.35, 1.05, r);
     float ink = lum > bayer4(cell) + 0.02 ? 1.0 : 0.0;
 
     // outlines where the next cell over is much nearer or farther
@@ -163,7 +216,7 @@ const ONE_BIT = /* glsl */ `
   }
 `;
 
-export function OneBitEffects() {
+export function OneBitEffects({ finish }: { finish: Finish }) {
   const { gl, size, scene, camera } = useThree();
   const pass = useMemo(() => {
     const target = new THREE.WebGLRenderTarget(1, 1, { depthTexture: new THREE.DepthTexture(1, 1) });
@@ -177,6 +230,7 @@ export function OneBitEffects() {
         uCell: { value: 2 },
         uNear: { value: 0.5 },
         uFar: { value: 3000 },
+        uVignette: { value: 0 },
       },
       depthTest: false,
       depthWrite: false,
@@ -209,6 +263,7 @@ export function OneBitEffects() {
     const cam = camera as THREE.PerspectiveCamera;
     pass.material.uniforms.uNear.value = cam.near;
     pass.material.uniforms.uFar.value = cam.far;
+    pass.material.uniforms.uVignette.value = finish.vignette;
     gl.setRenderTarget(pass.target);
     gl.render(scene, cam);
     gl.setRenderTarget(null);

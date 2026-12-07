@@ -1,8 +1,9 @@
 /* CampusScene — everything inside the campus canvas: the sky and the light
    for the time of day, the ground and its paths and bridges, the buildings,
-   trees, lamps and grass, the landmarks, the runner and the camera that
-   follows them (or the flyover). Modern finishes it in full colour, Classic
-   in one bit (Effects.tsx). */
+   trees, lamps and grass, the landmarks, the runner (on foot, on the
+   jetpack, or riding), the ride, snowballs, and the camera that follows
+   (or the flyover). Modern finishes it in full colour, Classic in one bit
+   (Effects.tsx). */
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
@@ -26,10 +27,15 @@ import {
   pathGeometry,
   placeNear,
   solidAt,
+  standAt,
   terrainGeometry,
   type BuildingStyle,
 } from './world';
-import { animateRunner, buildRunner, type PlayerState, type RunnerAnim } from './runner';
+import { animateRunner, buildRunner, poseRider, poseThrow, type PlayerState, type RunnerAnim } from './runner';
+import { along, stepRide, syncRider, type RideInput } from './drive';
+import { specFor, type Garage, type Spec } from './vehicle';
+import { Ride } from './Ride';
+import { Snowballs } from './Snowballs';
 import {
   CROWN_SHAPES,
   LEAF_MODERN,
@@ -42,7 +48,15 @@ import {
   trunkGeometry,
   windPatch,
 } from './materials';
-import { QUALITY, easeLighting, lightingFor, type CampusGraphics, type Lighting, type QualitySpec } from './graphics';
+import {
+  QUALITY,
+  brightnessScale,
+  easeLighting,
+  lightingFor,
+  type CampusGraphics,
+  type Lighting,
+  type QualitySpec,
+} from './graphics';
 import { ModernEffects, OneBitEffects } from './Effects';
 
 const FLY_CENTRE = { x: -150, z: 40 };
@@ -53,6 +67,14 @@ const RUN = 6.4;
 const SPRINT = 12.5;
 const JUMP = 6.3;
 const GRAVITY = 20;
+/* The jetpack: upward push (against GRAVITY), the fastest climb, seconds of
+   fuel, and how high above the ground it will take you */
+const JET_THRUST = 31;
+const JET_CLIMB = 9;
+const JET_FUEL = 6;
+const JET_CEILING = 180;
+/* Radians of turn per pixel of mouse (the window scales it by sensitivity) */
+const LOOK = 0.0042;
 
 function palettes(modern: boolean) {
   const c = (s: string) => new THREE.Color(s);
@@ -74,36 +96,138 @@ function palettes(modern: boolean) {
 
 /* --- The scene ------------------------------------------------------------------ */
 
+/** Parts of the HUD the scene writes to directly, every frame, rather than
+    through React: the speedometer, the drift charge, the fuel gauge, FPS */
+export type HudEls = {
+  speed: HTMLElement | null;
+  drift: HTMLElement | null;
+  fuel: HTMLElement | null;
+  fps: HTMLElement | null;
+};
+
 type SceneProps = {
   theme: Theme;
   graphics: CampusGraphics;
   reducedMotion: boolean;
   player: React.RefObject<PlayerState>;
+  garage: Garage;
+  hud: React.RefObject<HudEls>;
   fenceColour: string;
   onPlace: (name: string | null) => void;
   onNearFence: (near: boolean) => void;
 };
 
-export default function CampusScene({ theme, graphics, reducedMotion, player, fenceColour, onPlace, onNearFence }: SceneProps) {
+export default function CampusScene({
+  theme,
+  graphics,
+  reducedMotion,
+  player,
+  garage,
+  hud,
+  fenceColour,
+  onPlace,
+  onNearFence,
+}: SceneProps) {
   const modern = theme === 'modern';
   const quality = QUALITY[graphics.quality];
   const [initial] = useState(() => lightingFor(modern ? graphics.time : 'afternoon'));
   const light = useRef<Lighting>(initial);
+  const spec = useMemo(() => specFor(garage), [garage]);
+  const seat = useRef<THREE.Object3D | null>(null);
+  const finish = { vignette: graphics.vignette, sharpness: graphics.sharpness };
 
   return (
     <>
-      <Walker player={player} view={graphics.view} reducedMotion={reducedMotion} onPlace={onPlace} onNearFence={onNearFence} />
+      <Walker
+        player={player}
+        graphics={graphics}
+        spec={spec}
+        reducedMotion={reducedMotion}
+        onPlace={onPlace}
+        onNearFence={onNearFence}
+      />
       <Atmosphere modern={modern} still={reducedMotion} graphics={graphics} quality={quality} player={player} light={light} />
       <Ground modern={modern} />
       <Buildings modern={modern} light={light} />
       <Trees modern={modern} still={reducedMotion} />
       <Lamps modern={modern} light={light} player={player} />
       <Landmarks fenceColour={fenceColour} />
-      <Runner player={player} view={graphics.view} />
+      <Ride player={player} garage={garage} seat={seat} modern={modern} />
+      <Runner player={player} view={graphics.view} seat={seat} body={garage.body} />
+      <Snowballs player={player} />
       {modern && quality.grass > 0 && <Grass count={quality.grass} still={reducedMotion} />}
-      {modern ? <ModernEffects quality={quality} light={light} /> : <OneBitEffects />}
+      <HudFeed player={player} hud={hud} />
+      <Anisotropy level={graphics.aniso} modern={modern} garage={garage} />
+      {modern ? <ModernEffects quality={quality} light={light} finish={finish} /> : <OneBitEffects finish={finish} />}
     </>
   );
+}
+
+/* --- The HUD's live numbers ------------------------------------------------------- */
+
+const DRIFT_LABEL = ['Drift', 'Mini-turbo', 'Super mini-turbo', 'Ultra mini-turbo'];
+
+function HudFeed({ player, hud }: { player: React.RefObject<PlayerState>; hud: React.RefObject<HudEls> }) {
+  const last = useRef({ speed: '', drift: '', fuel: '', frames: 0, time: 0 });
+  useFrame((_, delta) => {
+    const s = player.current;
+    const h = hud.current;
+    if (!s || !h) return;
+    const l = last.current;
+    if (h.speed) {
+      const text = String(Math.round(Math.abs(s.ride.speed) * 3.6));
+      if (text !== l.speed) h.speed.textContent = l.speed = text;
+    }
+    if (h.drift) {
+      const r = s.ride;
+      const state = r.boost > 0 ? 'boost' : r.drift ? `tier${r.tier}` : '';
+      if (state !== l.drift) {
+        l.drift = state;
+        h.drift.dataset.state = state;
+        h.drift.textContent = r.boost > 0 ? 'Boost!' : r.drift ? DRIFT_LABEL[r.tier] : '';
+      }
+    }
+    if (h.fuel) {
+      const f = s.jet.fuel.toFixed(3);
+      if (f !== l.fuel) h.fuel.style.setProperty('--fuel', (l.fuel = f));
+    }
+    if (h.fps) {
+      l.frames++;
+      l.time += delta;
+      if (l.time >= 0.5) {
+        h.fps.textContent = `${Math.round(l.frames / l.time)} fps`;
+        l.frames = 0;
+        l.time = 0;
+      }
+    }
+  });
+  return null;
+}
+
+/* --- Anisotropic filtering, on every texture in the scene ----------------------------- */
+
+const TEXTURE_SLOTS = ['map', 'roughnessMap', 'metalnessMap', 'normalMap', 'emissiveMap', 'aoMap', 'bumpMap', 'alphaMap'];
+
+/* (run again whenever materials are made anew: a change of look, or of ride) */
+function Anisotropy({ level, modern, garage }: { level: number; modern: boolean; garage: Garage }) {
+  const { scene, gl } = useThree();
+  useEffect(() => {
+    const a = Math.max(1, Math.min(level, gl.capabilities.getMaxAnisotropy()));
+    scene.traverse((o) => {
+      const m = (o as THREE.Mesh).material;
+      if (!m) return;
+      for (const mat of Array.isArray(m) ? m : [m]) {
+        for (const slot of TEXTURE_SLOTS) {
+          const t = (mat as unknown as Record<string, unknown>)[slot];
+          if (t instanceof THREE.Texture && t.anisotropy !== a) {
+            t.anisotropy = a;
+            t.needsUpdate = true;
+          }
+        }
+      }
+    });
+  }, [level, modern, garage, scene, gl]);
+  return null;
 }
 
 /* --- Sky, sun and haze, eased between times of day ---------------------------------- */
@@ -271,7 +395,7 @@ function Atmosphere({ modern, still, graphics, quality, player, light }: Atmosph
     easeLighting(l, target, 1 - Math.exp(-Math.min(delta, 0.1) * 2.4));
 
     const u = sky.material.uniforms;
-    u.cloudCoverage.value = l.clouds;
+    u.cloudCoverage.value = graphics.clouds ? l.clouds : 0;
     if (!still) u.time.value = clock.elapsedTime;
     u.sunPosition.value.copy(l.skySun).multiplyScalar(1000);
     u.turbidity.value = l.turbidity;
@@ -281,7 +405,7 @@ function Atmosphere({ modern, still, graphics, quality, player, light }: Atmosph
 
     // the shadows follow whoever is looking, snapped to the shadow map's texels
     const s = player.current;
-    const walking = s?.mode === 'walk';
+    const walking = !!s && s.mode !== 'fly';
     const texel = (2 * quality.shadowSpan) / quality.shadow;
     focus.set(Math.round((walking ? s.x : FLY_CENTRE.x) / texel) * texel, 0, Math.round((walking ? s.z : FLY_CENTRE.z) / texel) * texel);
     focus.y = groundAt(focus.x, focus.z);
@@ -300,22 +424,28 @@ function Atmosphere({ modern, still, graphics, quality, player, light }: Atmosph
       h.intensity = modern ? l.hemiIntensity : 1.1;
     }
     const fog = scene.fog as THREE.Fog | null;
+    // the render distance draws the haze in, so the world ends in it
+    const reach = s?.mode === 'fly' ? Math.max(graphics.distance, 2200) : graphics.distance;
     if (fog) {
       // Classic: paper white, so the far campus fades to sparse dots
       fog.color.copy(modern ? l.fog : new THREE.Color('#ffffff'));
-      fog.near = modern ? l.fogNear : 260;
-      fog.far = modern ? l.fogFar : 1700;
+      fog.near = Math.min(modern ? l.fogNear : 260, reach * 0.3);
+      fog.far = Math.min(modern ? l.fogFar : 1700, reach);
     }
-    gl.toneMappingExposure = modern ? l.exposure : 0.9;
+    gl.toneMappingExposure = (modern ? l.exposure : 0.9) * brightnessScale(graphics.brightness);
     scene.environmentIntensity = l.envIntensity;
 
     const night = modern ? l.night : 0;
     (stars.material as THREE.PointsMaterial).opacity = THREE.MathUtils.smoothstep(night, 0.5, 1);
     stars.visible = night > 0.5;
     stars.position.copy(camera.position);
+    // the stars and the moon sit just inside the far plane, however near it is
+    const dome = Math.min(1, ((camera as THREE.PerspectiveCamera).far * 0.92) / 2400);
+    stars.scale.setScalar(dome);
     moon.material.opacity = THREE.MathUtils.smoothstep(night, 0.6, 1);
     moon.visible = night > 0.6;
-    moon.position.copy(camera.position).addScaledVector(l.light, 2300);
+    moon.position.copy(camera.position).addScaledVector(l.light, 2300 * dome);
+    moon.scale.setScalar(150 * dome);
   }, -1);
 
   return (
@@ -761,7 +891,17 @@ function Scotty({ x, z }: { x: number; z: number }) {
 
 /* --- The runner: posed each frame where the player is; hidden in first person ------------- */
 
-function Runner({ player, view }: { player: React.RefObject<PlayerState>; view: CampusGraphics['view'] }) {
+function Runner({
+  player,
+  view,
+  seat,
+  body,
+}: {
+  player: React.RefObject<PlayerState>;
+  view: CampusGraphics['view'];
+  seat: React.RefObject<THREE.Object3D | null>;
+  body: Garage['body'];
+}) {
   const rig = useMemo(() => buildRunner(), []);
   useEffect(() => () => rig.dispose(), [rig]);
   const anim = useRef<RunnerAnim>({ phase: 0, time: 0, air: 0, bank: 0 });
@@ -769,21 +909,44 @@ function Runner({ player, view }: { player: React.RefObject<PlayerState>; view: 
   useFrame((_, delta) => {
     const s = player.current;
     if (!s) return;
-    rig.root.visible = view === 'behind' || s.mode === 'fly';
+    const dt = Math.min(delta, 0.05);
+    rig.root.visible = view === 'behind' || s.mode === 'fly' || s.showroom;
+
+    // the jetpack in place of the backpack, its flames as hard as it fires
+    rig.jet.visible = s.jet.equipped;
+    for (const p of rig.pack) p.visible = !s.jet.equipped;
+    const t = s.jet.thrust;
+    for (let i = 0; i < rig.flames.length; i++) {
+      const f = rig.flames[i];
+      f.visible = t > 0.02;
+      const flicker = 0.8 + 0.35 * Math.random();
+      f.scale.set(0.75 + 0.35 * t, t * flicker * (i % 2 ? 1.1 : 1), 0.75 + 0.35 * t);
+    }
+
+    if (s.mode === 'ride' && seat.current) {
+      // sat on the ride, turned and banked with it
+      seat.current.getWorldPosition(rig.root.position);
+      seat.current.getWorldQuaternion(rig.root.quaternion);
+      poseRider(rig, anim.current, body, s.ride.steer, s.ride.lean, Math.abs(s.ride.speed), dt);
+      return;
+    }
     rig.root.position.set(s.x, s.y, s.z);
-    rig.root.rotation.y = s.facing + Math.PI;
+    rig.root.rotation.set(0, s.facing + Math.PI, 0);
+    rig.body.position.z = 0;
     const feet = s.y;
-    animateRunner(rig, anim.current, s.mode === 'walk' ? s.speed : 0, s.airborne, s.turnRate, Math.min(delta, 0.05), (x, z) => floorAt(x, z, feet).y);
+    animateRunner(rig, anim.current, s.mode === 'walk' ? s.speed : 0, s.airborne, s.turnRate, dt, (x, z) => standAt(x, z, feet).y);
+    poseThrow(rig, s.throwT);
   });
 
   return <primitive object={rig.root} />;
 }
 
-/* --- The runner's movement, and the camera that follows ----------------------------- */
+/* --- Movement on foot, on the jetpack and on the ride, and the camera ------------- */
 
 type WalkerProps = {
   player: React.RefObject<PlayerState>;
-  view: CampusGraphics['view'];
+  graphics: CampusGraphics;
+  spec: Spec;
   reducedMotion: boolean;
   onPlace: (name: string | null) => void;
   onNearFence: (near: boolean) => void;
@@ -792,35 +955,82 @@ type WalkerProps = {
 /** The shortest way round to an angle */
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
-function Walker({ player, view, reducedMotion, onPlace, onNearFence }: WalkerProps) {
+const held = (s: PlayerState, ...codes: string[]) => codes.some((c) => s.keys.has(c));
+
+/** The ride's controls, from the keys or the touch stick */
+function rideInput(s: PlayerState): RideInput {
+  let throttle = held(s, 'KeyW', 'ArrowUp') ? 1 : 0;
+  let brake = held(s, 'KeyS', 'ArrowDown') ? 1 : 0;
+  let steer = (held(s, 'KeyA', 'ArrowLeft') ? 1 : 0) - (held(s, 'KeyD', 'ArrowRight') ? 1 : 0);
+  // the stick: up to go, down to brake, across to steer
+  if (s.joy.y < -0.15) throttle = Math.max(throttle, Math.min(1, -s.joy.y * 1.3));
+  if (s.joy.y > 0.35) brake = Math.max(brake, s.joy.y);
+  steer = THREE.MathUtils.clamp(steer - s.joy.x * 1.25, -1, 1);
+  return { throttle, brake, steer, drift: held(s, 'ShiftLeft', 'ShiftRight', 'Space', 'Drift') };
+}
+
+/**
+ * A camera behind and above a point, looking along the yaw and pitch, that
+ * pulls in at once when something is in the way and eases back out
+ */
+function chase(camera: THREE.Camera, s: PlayerState, aimY: number, want: number, dt: number, settle: number) {
+  s.camY += (aimY - s.camY) * Math.min(1, dt * settle);
+  const cp = Math.cos(s.pitch);
+  const dx = -Math.sin(s.yaw) * cp;
+  const dy = Math.sin(s.pitch);
+  const dz = -Math.cos(s.yaw) * cp;
+  let room = want;
+  for (let t = 0.6; t <= want; t += 0.35) {
+    if (solidAt(s.x - dx * t, s.camY - dy * t - 0.3, s.z - dz * t)) {
+      room = Math.max(0.8, t - 0.45);
+      break;
+    }
+  }
+  s.camDist = room < s.camDist ? room : s.camDist + (room - s.camDist) * Math.min(1, dt * 2.5);
+  const cx = s.x - dx * s.camDist;
+  const cz = s.z - dz * s.camDist;
+  camera.position.set(cx, Math.max(s.camY - dy * s.camDist, groundAt(cx, cz) + 0.3), cz);
+  camera.lookAt(s.x, s.camY, s.z);
+}
+
+function Walker({ player, graphics, spec, reducedMotion, onPlace, onNearFence }: WalkerProps) {
   const { camera } = useThree();
   const lastPlace = useRef<string | null | undefined>(undefined);
   const lastNear = useRef(false);
   const since = useRef(1);
+  /** view bobbing: the step's phase, and how much of it shows */
+  const bob = useRef({ phase: 0, amount: 0 });
+  const show = useRef({ angle: 0.9, time: 0 });
 
   useFrame((_, delta) => {
     const s = player.current;
     if (!s) return;
     const dt = Math.min(delta, 0.05);
     const cam = camera as THREE.PerspectiveCamera;
-    const eyes = view === 'eyes';
-    // a wider view at a sprint, unless reduced motion is asked for
-    const kick = reducedMotion ? 0 : THREE.MathUtils.smoothstep(s.speed, RUN, SPRINT);
-    let fov = 58;
+    const eyes = graphics.view === 'eyes';
+    const effects = reducedMotion ? 0 : graphics.fovEffects;
+    const bobbing = graphics.bobbing && !reducedMotion;
+    s.lookIdle = s.lookDX || s.lookDY ? 0 : s.lookIdle + dt;
+    s.throwT += dt;
+    /** degrees to widen the view by, for speed */
+    let kick = 0;
+
+    // the ride runs whether or not it's ridden: left at speed, it coasts to a stop
+    const riding = s.mode === 'ride';
+    stepRide(s.ride, spec, riding ? rideInput(s) : null, dt);
 
     if (s.mode === 'walk') {
-      s.yaw -= s.lookDX * 0.0042;
-      s.pitch = THREE.MathUtils.clamp(s.pitch - s.lookDY * 0.0042, eyes ? -1.25 : -1.1, eyes ? 1.25 : 0.5);
+      s.yaw -= s.lookDX * LOOK;
+      s.pitch = THREE.MathUtils.clamp(s.pitch - s.lookDY * LOOK, eyes ? -1.25 : -1.1, eyes ? 1.25 : 0.5);
       s.lookDX = s.lookDY = 0;
 
       // which way, relative to the camera
-      const k = s.keys;
       let fwd = 0;
       let side = 0;
-      if (k.has('KeyW') || k.has('ArrowUp')) fwd += 1;
-      if (k.has('KeyS') || k.has('ArrowDown')) fwd -= 1;
-      if (k.has('KeyA') || k.has('ArrowLeft')) side -= 1;
-      if (k.has('KeyD') || k.has('ArrowRight')) side += 1;
+      if (held(s, 'KeyW', 'ArrowUp')) fwd += 1;
+      if (held(s, 'KeyS', 'ArrowDown')) fwd -= 1;
+      if (held(s, 'KeyA', 'ArrowLeft')) side -= 1;
+      if (held(s, 'KeyD', 'ArrowRight')) side += 1;
       fwd -= s.joy.y;
       side += s.joy.x;
       const mag = Math.hypot(fwd, side);
@@ -828,10 +1038,14 @@ function Walker({ player, view, reducedMotion, onPlace, onNearFence }: WalkerPro
         fwd /= mag;
         side /= mag;
       }
-      const top = k.has('ShiftLeft') || k.has('ShiftRight') || Math.hypot(s.joy.x, s.joy.y) > 0.94 ? SPRINT : RUN;
+      const jet = s.jet;
+      const sprint = held(s, 'ShiftLeft', 'ShiftRight') || Math.hypot(s.joy.x, s.joy.y) > 0.94;
+      // on the jetpack you can steer in the air, and a bit faster
+      const flying = jet.equipped && s.airborne;
+      const top = (sprint ? SPRINT : RUN) * (flying ? 1.25 : 1);
       const tx = (-Math.sin(s.yaw) * fwd + Math.cos(s.yaw) * side) * top;
       const tz = (-Math.cos(s.yaw) * fwd - Math.sin(s.yaw) * side) * top;
-      const grip = s.airborne ? 2.2 : mag > 0 ? 7 : 11;
+      const grip = s.airborne ? (flying ? 3.6 : 2.2) : mag > 0 ? 7 : 11;
       s.vx += (tx - s.vx) * Math.min(1, dt * grip);
       s.vz += (tz - s.vz) * Math.min(1, dt * grip);
 
@@ -845,21 +1059,33 @@ function Walker({ player, view, reducedMotion, onPlace, onNearFence }: WalkerPro
       else s.vz = 0;
       s.speed = Math.hypot(s.vx, s.vz);
 
-      // turn the body toward where it's going (or where the eyes look)
+      // turn the body toward where it's going (or where the eyes look, or
+      // where a snowball's just gone)
       const before = s.facing;
-      if (eyes) s.facing = s.yaw;
+      if (eyes || s.throwT < 0.3) s.facing += wrap(s.yaw - s.facing) * (eyes ? 1 : Math.min(1, dt * 18));
       else if (s.speed > 0.35) s.facing += wrap(Math.atan2(-s.vx, -s.vz) - s.facing) * Math.min(1, dt * 11);
       s.turnRate = dt > 0 ? wrap(s.facing - before) / dt : 0;
 
-      // feet on the floor; jumping and falling
-      const floor = floorAt(s.x, s.z, s.y);
+      // feet on the floor (or a roof); jumping, flying and falling
+      const floor = standAt(s.x, s.z, s.y);
       if (s.jump && !s.airborne) {
         s.vy = JUMP;
         s.airborne = true;
       }
       s.jump = false;
+      const thrust = jet.equipped && held(s, 'Space') && jet.fuel > 0 && s.y < groundAt(s.x, s.z) + JET_CEILING;
+      if (thrust) {
+        if (!s.airborne) {
+          s.airborne = true;
+          s.vy = Math.max(s.vy, 2.5);
+        }
+        s.vy = Math.min(JET_CLIMB, s.vy + JET_THRUST * dt);
+        jet.fuel = Math.max(0, jet.fuel - dt / JET_FUEL);
+      } else if (!s.airborne) jet.fuel = Math.min(1, jet.fuel + dt * 0.4);
+      jet.thrust += ((thrust ? 1 : 0) - jet.thrust) * Math.min(1, dt * 12);
       if (s.airborne) {
         s.vy -= GRAVITY * dt;
+        if (jet.equipped) s.vy = Math.max(s.vy, -20);
         s.y += s.vy * dt;
         if (s.y <= floor.y) {
           s.y = floor.y;
@@ -875,48 +1101,96 @@ function Walker({ player, view, reducedMotion, onPlace, onNearFence }: WalkerPro
         s.onDeck = floor.deck;
       }
 
+      // view bobbing: the camera keeps the runner's step (two steps a stride)
+      const cadence = s.airborne || s.speed < 0.05 ? 0 : Math.min(2.15, 0.85 + 0.12 * s.speed);
+      const b = bob.current;
+      b.phase = (b.phase + Math.PI * 2 * cadence * dt) % (Math.PI * 2);
+      const wantBob = bobbing && !s.airborne ? THREE.MathUtils.smoothstep(s.speed, 0.3, 5) : 0;
+      b.amount += (wantBob - b.amount) * Math.min(1, dt * 6);
+      const dip = Math.abs(Math.cos(b.phase)) * b.amount;
+      const sway = Math.sin(b.phase) * b.amount;
+
       if (eyes) {
-        camera.position.set(s.x, s.y + 1.66, s.z);
-        camera.rotation.set(s.pitch, s.yaw, 0, 'YXZ');
-        fov = 66 + 8 * kick;
+        const right = { x: Math.cos(s.yaw), z: -Math.sin(s.yaw) };
+        camera.position.set(s.x + right.x * sway * 0.035, s.y + 1.66 - dip * 0.06, s.z + right.z * sway * 0.035);
+        camera.rotation.set(s.pitch + dip * 0.012, s.yaw, sway * 0.012, 'YXZ');
       } else {
-        // aim over the runner's head and back off along the view, pulling in
-        // at once when something is in the way and easing back out
-        s.camY += (s.y + 1.75 - s.camY) * Math.min(1, dt * (s.airborne ? 4 : 10));
-        const cp = Math.cos(s.pitch);
-        const dx = -Math.sin(s.yaw) * cp;
-        const dy = Math.sin(s.pitch);
-        const dz = -Math.cos(s.yaw) * cp;
-        const want = s.zoom + s.speed * 0.1;
-        let room = want;
-        for (let t = 0.6; t <= want; t += 0.35) {
-          if (solidAt(s.x - dx * t, s.camY - dy * t - 0.3, s.z - dz * t)) {
-            room = Math.max(0.8, t - 0.45);
-            break;
-          }
-        }
-        s.camDist = room < s.camDist ? room : s.camDist + (room - s.camDist) * Math.min(1, dt * 2.5);
-        const cx = s.x - dx * s.camDist;
-        const cz = s.z - dz * s.camDist;
-        camera.position.set(cx, Math.max(s.camY - dy * s.camDist, groundAt(cx, cz) + 0.3), cz);
-        camera.lookAt(s.x, s.camY, s.z);
-        fov = 58 + 9 * kick;
+        // aim over the runner's head and back off along the view
+        chase(camera, s, s.y + 1.75 - dip * 0.03, s.zoom + s.speed * 0.1, dt, s.airborne ? 4 : 10);
+        if (b.amount > 0.001) camera.rotateZ(sway * 0.005);
       }
+      kick = THREE.MathUtils.smoothstep(s.speed, RUN, SPRINT) * 9 + jet.thrust * 4;
+    } else if (riding) {
+      syncRider(s);
+      const r = s.ride;
+      s.yaw -= s.lookDX * LOOK;
+      s.pitch = THREE.MathUtils.clamp(s.pitch - s.lookDY * LOOK, eyes ? -1.1 : -1.1, eyes ? 0.9 : 0.45);
+      s.lookDX = s.lookDY = 0;
+      // left alone, the view swings round behind the ride, leading into turns
+      // so a drift shows the ride's flank without losing the road ahead
+      if (s.lookIdle > 0.7) {
+        const k = Math.min(1, dt * (Math.abs(r.speed) > 1 ? 5 : 0.8));
+        s.yaw += wrap(r.heading + r.slide * 0.3 + r.yawRate * 0.13 - s.yaw) * k;
+        s.pitch += ((eyes ? -0.06 : -0.2) - s.pitch) * Math.min(1, dt * 1.6);
+      }
+      const shake = reducedMotion ? 0 : r.bump * 0.12 + (bobbing ? Math.min(1, Math.abs(r.speed) / 25) * 0.006 : 0);
+      if (eyes) {
+        // at the rider's eyes, leaning with the ride
+        const h = r.heading + r.slide;
+        const f = along(h);
+        const left = { x: -Math.cos(h), z: Math.sin(h) };
+        const up = spec.eye[0];
+        camera.position.set(
+          r.x + f.x * spec.eye[1] + left.x * Math.sin(r.lean) * up,
+          r.y + Math.cos(r.lean) * up + Math.sin(r.rolled * 2.3) * shake,
+          r.z + f.z * spec.eye[1] + left.z * Math.sin(r.lean) * up,
+        );
+        camera.rotation.set(s.pitch - r.pitch * 0.8, s.yaw, r.lean * 0.7, 'YXZ');
+      } else {
+        chase(camera, s, r.y + 1.3, s.zoom * 0.88 + Math.abs(r.speed) * 0.045, dt, r.airborne ? 5 : 12);
+        camera.position.y += Math.sin(r.rolled * 2.3) * shake;
+      }
+      kick = THREE.MathUtils.smoothstep(Math.abs(r.speed), 8, spec.maxSpeed + 3) * 8 + (r.boost > 0 ? 6 : 0);
     } else {
       s.speed = 0;
       s.fly.angle -= s.lookDX * 0.004;
       s.fly.height = Math.max(60, Math.min(600, s.fly.height + s.lookDY * 0.8));
       s.lookDX = s.lookDY = 0;
       // the flyover drifts on its own unless reduced motion is asked for
-      if (!reducedMotion && !s.fly.dragging) s.fly.angle += dt * 0.045;
+      if (!reducedMotion && !s.fly.dragging && s.lookIdle > 1.5) s.fly.angle += dt * 0.045;
       const gy = groundAt(FLY_CENTRE.x, FLY_CENTRE.z);
       camera.position.set(FLY_CENTRE.x + Math.sin(s.fly.angle) * s.fly.radius, gy + s.fly.height, FLY_CENTRE.z + Math.cos(s.fly.angle) * s.fly.radius);
       camera.lookAt(FLY_CENTRE.x, gy + 25, FLY_CENTRE.z);
     }
 
+    // the garage open: circle the ride, showroom style
+    if (s.showroom && s.mode !== 'fly') {
+      const r = s.ride;
+      const sh = show.current;
+      if (!reducedMotion) sh.angle += dt * 0.32;
+      const d = spec.body === 'kart' ? 3.3 : 3.6;
+      const a = r.heading + Math.PI + sh.angle;
+      const cx = r.x - Math.sin(a) * d;
+      const cz = r.z - Math.cos(a) * d;
+      camera.position.set(cx, Math.max(r.y + 1.25, groundAt(cx, cz) + 0.5), cz);
+      // keep the ride clear of the garage panel: it's on the right of a wide
+      // window, along the bottom of a narrow one
+      const wide = cam.aspect > 1.2;
+      const fx = r.x - cx;
+      const fz = r.z - cz;
+      const len = Math.hypot(fx, fz) || 1;
+      const shift = wide ? 1.15 : 0;
+      camera.lookAt(r.x - (fz / len) * shift, r.y + (wide ? 0.55 : 0.05), r.z + (fx / len) * shift);
+      kick = 0;
+    }
+
+    const fov = graphics.fov + kick * effects;
     const nextFov = cam.fov + (fov - cam.fov) * Math.min(1, dt * 4);
-    if (Math.abs(nextFov - cam.fov) > 0.01) {
+    // render distance: the far plane (the flyover always sees the whole campus)
+    const far = (s.mode === 'fly' ? Math.max(graphics.distance, 2200) : graphics.distance) * 1.06 + 40;
+    if (Math.abs(nextFov - cam.fov) > 0.01 || Math.abs(cam.far - far) > 0.5) {
       cam.fov = nextFov;
+      cam.far = far;
       cam.updateProjectionMatrix();
     }
 
@@ -924,16 +1198,17 @@ function Walker({ player, view, reducedMotion, onPlace, onNearFence }: WalkerPro
     since.current += delta;
     if (since.current > 0.3) {
       since.current = 0;
-      let place = s.mode === 'walk' ? placeNear(s.x, s.z) : null;
+      const grounded = s.mode !== 'fly';
+      let place = grounded ? placeNear(s.x, s.z) : null;
       if (s.goal) {
-        if (s.mode === 'walk' && Math.hypot(s.x - s.goal.x, s.z - s.goal.z) < 8) place = s.goal.n;
+        if (grounded && Math.hypot(s.x - s.goal.x, s.z - s.goal.z) < 8) place = s.goal.n;
         else s.goal = null;
       }
       if (place !== lastPlace.current) {
         lastPlace.current = place;
         onPlace(place);
       }
-      const near = s.mode === 'walk' && !!FENCE_CENTRE && Math.hypot(s.x - FENCE_CENTRE[0], s.z - FENCE_CENTRE[1]) < 16;
+      const near = grounded && !!FENCE_CENTRE && Math.hypot(s.x - FENCE_CENTRE[0], s.z - FENCE_CENTRE[1]) < 16;
       if (near !== lastNear.current) {
         lastNear.current = near;
         onNearFence(near);

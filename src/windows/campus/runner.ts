@@ -6,14 +6,17 @@
    against the legs, the body leaning into the run and into turns, breathing
    while standing, a tuck in the air. Each frame the body settles so the
    lowest point of either shoe rests on the floor under it, on slopes,
-   kerbs and bridge decks alike.
+   kerbs and bridge decks alike. On a ride they sit it, hands on the bars,
+   leaning with it; with the jetpack on, it takes the backpack's place.
 
    The figure faces +z in its own space; its left is +x. */
 
 import * as THREE from 'three';
-import { groundAt } from './world';
+import { groundAt, isFree } from './world';
+import { initialRide, type RideState } from './drive';
+import type { Body } from './vehicle';
 
-export type Mode = 'walk' | 'fly';
+export type Mode = 'walk' | 'fly' | 'ride';
 
 export type PlayerState = {
   x: number;
@@ -50,8 +53,19 @@ export type PlayerState = {
   lookDX: number;
   lookDY: number;
   fly: { angle: number; radius: number; height: number; dragging: boolean };
+  /** seconds since the view was last turned by hand */
+  lookIdle: number;
   /** the place you went to with Go to, named until you walk away from it */
   goal: { n: string; x: number; z: number } | null;
+  /** the motorcycle (or whatever the garage made it), ridden or parked */
+  ride: RideState;
+  /** the jetpack: worn or not, fuel 0…1, and how hard it's firing 0…1 */
+  jet: { equipped: boolean; fuel: number; thrust: number };
+  /** a snowball asked for, and seconds since the last one left the hand */
+  throwAsk: boolean;
+  throwT: number;
+  /** the garage is open: the camera circles the ride */
+  showroom: boolean;
 };
 
 /** Hamerschlag Hall, at the far end of the Mall */
@@ -87,8 +101,25 @@ export function initialPlayer(): PlayerState {
     lookDX: 0,
     lookDY: 0,
     fly: { angle: 0.6, radius: 520, height: 210, dragging: false },
+    lookIdle: 0,
     goal: null,
+    ride: parkBeside(x, z, toward),
+    jet: { equipped: false, fuel: 1, thrust: 0 },
+    throwAsk: false,
+    throwT: 9,
+    showroom: false,
   };
+}
+
+/** The ride waits a couple of steps to your right, pointing the way you look */
+export function parkBeside(x: number, z: number, facing: number): RideState {
+  const right = { x: Math.cos(facing), z: -Math.sin(facing) };
+  for (const d of [2.4, -2.4, 3.6, -3.6]) {
+    const px = x + right.x * d;
+    const pz = z + right.z * d;
+    if (isFree(px, pz, 0.7)) return initialRide(px, pz, facing);
+  }
+  return initialRide(x, z, facing);
 }
 
 /* --- The body ---------------------------------------------------------------- */
@@ -109,6 +140,10 @@ export type Rig = {
   elbow: Pair;
   /** heel and toe of each shoe's sole */
   soles: THREE.Object3D[];
+  /** the jetpack (hidden until worn), its flames, and the backpack it replaces */
+  jet: THREE.Group;
+  flames: THREE.Mesh[];
+  pack: THREE.Object3D[];
   dispose(): void;
 };
 
@@ -193,7 +228,7 @@ export function buildRunner(): Rig {
   const strap = new THREE.MeshStandardMaterial({ color: '#1b1d21', roughness: 0.6 });
   const eyeMat = new THREE.MeshStandardMaterial({ color: '#16110f', roughness: 0.25 });
   const cord = new THREE.MeshStandardMaterial({ color: '#f1ece4', roughness: 0.7 });
-  const materials = [skin, hoodie, hoodieDark, denim, shoeUpper, shoeSole, hairMat, packMat, strap, eyeMat, cord];
+  const materials: THREE.Material[] = [skin, hoodie, hoodieDark, denim, shoeUpper, shoeSole, hairMat, packMat, strap, eyeMat, cord];
 
   const mesh = (g: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0) => {
     const o = new THREE.Mesh(keep(g), m);
@@ -314,11 +349,47 @@ export function buildRunner(): Rig {
   // backpack and straps
   const bag = keep(new THREE.CapsuleGeometry(0.11, 0.2, 6, 14));
   bag.scale(1.25, 1, 0.62);
-  spine.add(mesh(bag, packMat, 0, 0.205, -0.175));
+  const bagMesh = mesh(bag, packMat, 0, 0.205, -0.175);
+  spine.add(bagMesh);
   const flap = keep(new THREE.CapsuleGeometry(0.09, 0.06, 4, 12));
   flap.rotateZ(Math.PI / 2);
   flap.scale(1, 1, 0.5);
-  spine.add(mesh(flap, strap, 0, 0.1, -0.235));
+  const flapMesh = mesh(flap, strap, 0, 0.1, -0.235);
+  spine.add(flapMesh);
+
+  /* the jetpack: two tanks with red caps, nozzles below, and their flames */
+  const jet = group(0, 0.17, -0.2);
+  jet.visible = false;
+  spine.add(jet);
+  const metal = new THREE.MeshStandardMaterial({ color: '#c9ced6', roughness: 0.25, metalness: 0.95 });
+  const capMat = new THREE.MeshStandardMaterial({ color: '#c41230', roughness: 0.35, metalness: 0.4 });
+  const flameOuter = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ff7a1a').multiplyScalar(5), transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
+  const flameInner = new THREE.MeshBasicMaterial({ color: new THREE.Color('#bfe6ff').multiplyScalar(7), transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false });
+  materials.push(metal, capMat, flameOuter, flameInner);
+  jet.add(mesh(new THREE.BoxGeometry(0.16, 0.26, 0.05), strap, 0, 0.02, 0.04));
+  const flames: THREE.Mesh[] = [];
+  for (const side of [1, -1]) {
+    jet.add(mesh(new THREE.CylinderGeometry(0.068, 0.068, 0.34, 18), metal, side * 0.085, 0.02, -0.03));
+    jet.add(mesh(new THREE.SphereGeometry(0.068, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), capMat, side * 0.085, 0.19, -0.03));
+    jet.add(mesh(new THREE.CylinderGeometry(0.035, 0.06, 0.07, 14), strap, side * 0.085, -0.185, -0.03));
+    const outer = keep(new THREE.ConeGeometry(0.05, 0.42, 14, 1, true));
+    outer.rotateX(Math.PI);
+    outer.translate(0, -0.21, 0);
+    const inner = keep(new THREE.ConeGeometry(0.028, 0.24, 10, 1, true));
+    inner.rotateX(Math.PI);
+    inner.translate(0, -0.12, 0);
+    for (const [g, m] of [
+      [outer, flameOuter],
+      [inner, flameInner],
+    ] as const) {
+      const f = new THREE.Mesh(g, m);
+      f.position.set(side * 0.085, -0.22, -0.03);
+      f.renderOrder = 3;
+      f.userData.noAO = true;
+      jet.add(f);
+      flames.push(f);
+    }
+  }
   for (const side of [1, -1]) {
     const band = keep(new THREE.TorusGeometry(0.16, 0.011, 5, 20, Math.PI * 1.15));
     band.rotateY(Math.PI / 2);
@@ -397,6 +468,9 @@ export function buildRunner(): Rig {
     shoulder: [arms[0].shoulder, arms[1].shoulder],
     elbow: [arms[0].elbow, arms[1].elbow],
     soles,
+    jet,
+    flames,
+    pack: [bagMesh, flapMesh],
     dispose() {
       geometries.forEach((g) => g.dispose());
       materials.forEach((m) => m.dispose());
@@ -535,4 +609,71 @@ export function animateRunner(
   const settle = airborne ? Math.max(0, -clearance) : -clearance;
   // (it may rise further than it sinks: a toe over a drop shouldn't pull the body down)
   rig.body.position.y += THREE.MathUtils.clamp(settle, -0.35, 0.8);
+}
+
+/* --- Riding --------------------------------------------------------------------- */
+
+type RiderPose = {
+  spine: number;
+  hip: number;
+  splay: number;
+  knee: number;
+  ankle: number;
+  shoulder: number;
+  armSplay: number;
+  elbow: number;
+  neck: number;
+};
+
+/** Seated on each ride, with the hips at the seat: tucked over the tank of
+    the motorcycle, upright on the scooter, legs out in the kart */
+const RIDER: Record<Body, RiderPose> = {
+  sport: { spine: 0.62, hip: -1.25, splay: 0.3, knee: 2.0, ankle: -0.55, shoulder: -1.5, armSplay: 0.2, elbow: -0.35, neck: -0.62 },
+  scooter: { spine: 0.08, hip: -1.5, splay: 0.12, knee: 1.55, ankle: -0.05, shoulder: -1.3, armSplay: 0.22, elbow: -0.4, neck: -0.06 },
+  kart: { spine: -0.15, hip: -1.4, splay: 0.2, knee: 0.25, ankle: 0.2, shoulder: -0.9, armSplay: 0.16, elbow: -0.25, neck: 0.12 },
+};
+
+/**
+ * Pose the runner riding: rig.root has been put at the seat, turned and
+ * banked with the ride. steer −1…1 (positive left), lean the ride's bank.
+ */
+export function poseRider(rig: Rig, a: RunnerAnim, body: Body, steer: number, lean: number, speed: number, dt: number) {
+  a.time += dt;
+  a.air = 0;
+  a.bank = 0;
+  const P = RIDER[body];
+  const buzz = Math.min(1, speed / 20) * 0.012 * Math.sin(a.time * 47);
+  rig.body.position.set(0, buzz, 0);
+  rig.pelvis.rotation.set(0, 0, 0);
+  for (let i = 0; i < 2; i++) {
+    const side = i === 0 ? 1 : -1;
+    rig.hip[i].rotation.set(P.hip, 0, side * P.splay);
+    rig.knee[i].rotation.x = P.knee;
+    rig.ankle[i].rotation.x = P.ankle;
+    // steering pulls one grip in and pushes the other out
+    rig.shoulder[i].rotation.set(P.shoulder + steer * side * 0.16, 0, side * P.armSplay);
+    rig.elbow[i].rotation.x = P.elbow - Math.max(0, steer * side) * 0.25;
+  }
+  rig.spine.rotation.set(P.spine + buzz * 2, steer * 0.08, -lean * 0.35);
+  rig.neck.rotation.set(P.neck, steer * 0.28, lean * 0.45);
+}
+
+/** The throwing arm, over the top of whatever else the body is doing: a
+    flick from behind the head through to the follow-through, then back */
+export function poseThrow(rig: Rig, t: number) {
+  if (t > 0.5) return;
+  const sh = rig.shoulder[1].rotation;
+  const el = rig.elbow[1].rotation;
+  if (t < 0.13) {
+    const u = t / 0.13;
+    sh.x = mix(-3.3, -0.75, u * u);
+    sh.z = -0.25;
+    el.x = mix(-1.7, -0.2, u);
+    rig.spine.rotation.y += mix(0.35, -0.3, u);
+  } else {
+    const u = smooth(0.13, 0.5, t);
+    sh.x = mix(-0.75, sh.x, u);
+    el.x = mix(-0.2, el.x, u);
+    rig.spine.rotation.y += mix(-0.3, 0, u);
+  }
 }
