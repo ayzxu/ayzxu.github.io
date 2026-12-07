@@ -1,0 +1,492 @@
+/* materials — what the campus is made of. Facades are painted on canvases,
+   one per building style, with roughness and metal maps so the glass
+   reflects the sky and a glow map for the windows lit after dark. The
+   ground colours itself from the map's mask (world.ts): crisp lawn edges,
+   mottled grass, woods. Blades of grass grow only on the lawns, in a tile
+   that follows the camera, bent by the wind. Tree crowns are spheres pushed
+   into lumps of foliage by noise, in three shapes, swaying a little. */
+
+import * as THREE from 'three';
+import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { groundMask, terrainTexture, type BuildingStyle } from './world';
+
+/* --- Facades ------------------------------------------------------------------ */
+
+type Facade = {
+  wall: string;
+  /** brick or stone texture: 0 smooth render, 1 brick, 2 ashlar blocks */
+  grain: 0 | 1 | 2;
+  /** the window opening inside one 64-px bay × floor cell */
+  win: { x: number; y: number; w: number; h: number };
+  frame: string;
+  /** a band of trim at each floor line */
+  band?: string;
+};
+
+const FACADES: Record<BuildingStyle, Facade> = {
+  // CMU's buff brick with stone trim, tall windows (Hornbostel's campus)
+  cmu: { wall: '#cfa96f', grain: 1, win: { x: 17, y: 9, w: 30, h: 40 }, frame: '#efe4c8', band: '#e3d3ad' },
+  // Oakland's grey stone: Pitt, the museum, churches
+  stone: { wall: '#a9a397', grain: 2, win: { x: 22, y: 10, w: 20, h: 38 }, frame: '#cfc9bc' },
+  // Pittsburgh's red-brick houses
+  house: { wall: '#9a4c3d', grain: 1, win: { x: 20, y: 16, w: 24, h: 28 }, frame: '#efeae2' },
+  // everything else: render with ribbon windows
+  plain: { wall: '#cdc5b3', grain: 0, win: { x: 6, y: 14, w: 52, h: 26 }, frame: '#a39c8e' },
+};
+
+export type FacadeMaps = {
+  /** the colour picture */
+  map: THREE.CanvasTexture;
+  /** roughness in green, metalness in blue: the glass is smooth and mirror-like */
+  orm: THREE.CanvasTexture;
+  /** the windows that are lit after dark */
+  glow: THREE.CanvasTexture;
+};
+
+const cache = new Map<BuildingStyle, FacadeMaps>();
+
+/** Deterministic noise, so the facades are the same on every visit */
+function rng(seed: number) {
+  let s = seed;
+  return () => ((s = (s * 16807) % 2147483647) / 2147483647);
+}
+
+const NIGHT_LIGHTS = ['#ffd08a', '#ffe2b0', '#ffc36e', '#e9f0ff', '#fff3d6'];
+
+function paint(style: BuildingStyle, maxAnisotropy: number): FacadeMaps {
+  const f = FACADES[style];
+  const size = 256;
+  const cell = size / 4;
+  const make = () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = size;
+    return { canvas, g: canvas.getContext('2d')! };
+  };
+  const colour = make();
+  const orm = make();
+  const glow = make();
+  const g = colour.g;
+  const rand = rng(style.length * 7919 + 17);
+
+  g.fillStyle = f.wall;
+  g.fillRect(0, 0, size, size);
+  // walls: rough, not metal
+  orm.g.fillStyle = 'rgb(0, 232, 0)';
+  orm.g.fillRect(0, 0, size, size);
+  glow.g.fillStyle = '#000';
+  glow.g.fillRect(0, 0, size, size);
+
+  // the wall's grain
+  if (f.grain === 1) {
+    for (let y = 0; y < size; y += 4) {
+      const off = (y / 4) % 2 ? 4 : 0;
+      for (let x = -off; x < size; x += 8) {
+        g.fillStyle = `rgba(${rand() < 0.5 ? '0,0,0' : '255,255,255'},${0.03 + rand() * 0.06})`;
+        g.fillRect(x, y, 7, 3);
+      }
+    }
+  } else if (f.grain === 2) {
+    for (let y = 0; y < size; y += 16) {
+      const off = (y / 16) % 2 ? 12 : 0;
+      for (let x = -off; x < size; x += 24) {
+        g.fillStyle = `rgba(0,0,0,${0.03 + rand() * 0.05})`;
+        g.fillRect(x, y, 23, 15);
+      }
+    }
+  }
+
+  for (let fy = 0; fy < 4; fy++) {
+    // trim at the floor line
+    if (f.band) {
+      g.fillStyle = f.band;
+      g.fillRect(0, fy * cell + cell - 4, size, 3);
+    }
+    for (let bx = 0; bx < 4; bx++) {
+      const x = bx * cell + f.win.x;
+      const y = fy * cell + f.win.y;
+      // frame / surround
+      g.fillStyle = f.frame;
+      g.fillRect(x - 2, y - 2, f.win.w + 4, f.win.h + 4);
+      // glass: sky reflected at the top, darker below; a few lit or shaded
+      const grad = g.createLinearGradient(0, y, 0, y + f.win.h);
+      const lit = rand() < 0.12;
+      const shade = rand() < 0.2;
+      grad.addColorStop(0, lit ? '#e9d9a6' : shade ? '#c9c4b8' : '#9fb4c4');
+      grad.addColorStop(0.45, lit ? '#d1b878' : shade ? '#b7b1a3' : '#4f6576');
+      grad.addColorStop(1, lit ? '#b89654' : shade ? '#a59f91' : '#2c3b48');
+      g.fillStyle = grad;
+      g.fillRect(x, y, f.win.w, f.win.h);
+      // the glass is smooth and reflects (blinds drawn are matte)
+      orm.g.fillStyle = shade ? 'rgb(0, 150, 40)' : 'rgb(0, 26, 150)';
+      orm.g.fillRect(x, y, f.win.w, f.win.h);
+      // after dark: some rooms lit, warm or cool, brighter at the top
+      if (lit || rand() < 0.4) {
+        const tone = NIGHT_LIGHTS[Math.floor(rand() * NIGHT_LIGHTS.length)];
+        const lg = glow.g.createLinearGradient(0, y, 0, y + f.win.h);
+        lg.addColorStop(0, tone);
+        lg.addColorStop(1, shade ? '#5a4a30' : '#8a6a3a');
+        glow.g.globalAlpha = 0.55 + rand() * 0.45;
+        glow.g.fillStyle = lg;
+        glow.g.fillRect(x, y, f.win.w, f.win.h);
+        glow.g.globalAlpha = 1;
+      }
+      // mullions, on every map
+      for (const c of [g, orm.g, glow.g]) {
+        const fill = c === g ? f.frame : c === orm.g ? 'rgb(0, 200, 0)' : '#000';
+        c.fillStyle = fill;
+        if (f.win.w > 26) c.fillRect(x + f.win.w / 2 - 1, y, 2, f.win.h);
+        if (f.win.h > 30) c.fillRect(x, y + f.win.h * 0.38, f.win.w, 2);
+      }
+      // stone sill
+      g.fillStyle = 'rgba(255,255,255,0.35)';
+      g.fillRect(x - 3, y + f.win.h + 2, f.win.w + 6, 2);
+    }
+  }
+
+  const texture = (canvas: HTMLCanvasElement, srgb: boolean) => {
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    tex.anisotropy = maxAnisotropy;
+    return tex;
+  };
+  return { map: texture(colour.canvas, true), orm: texture(orm.canvas, false), glow: texture(glow.canvas, true) };
+}
+
+export function facadeMaps(style: BuildingStyle, maxAnisotropy = 8): FacadeMaps {
+  const hit = cache.get(style);
+  if (hit) return hit;
+  const maps = paint(style, maxAnisotropy);
+  cache.set(style, maps);
+  return maps;
+}
+
+export const ROOF_COLOURS: Record<BuildingStyle, string> = {
+  cmu: '#8c8f8f', // grey membrane, some copper-green trim reads as grey from afar
+  stone: '#7e7a72',
+  house: '#5f5048',
+  plain: '#9b9a95',
+};
+
+/* --- Trees ------------------------------------------------------------------- */
+
+/** Smooth 3D value noise, enough for lumps */
+function noise3(x: number, y: number, z: number, seed: number): number {
+  const h = (i: number, j: number, k: number) => {
+    const n = Math.sin(i * 127.1 + j * 311.7 + k * 74.7 + seed * 13.3) * 43758.5453;
+    return n - Math.floor(n);
+  };
+  const xi = Math.floor(x);
+  const yi = Math.floor(y);
+  const zi = Math.floor(z);
+  const f = (t: number) => t * t * (3 - 2 * t);
+  const u = f(x - xi);
+  const v = f(y - yi);
+  const w = f(z - zi);
+  const l = (a: number, b: number, t: number) => a + (b - a) * t;
+  return l(
+    l(l(h(xi, yi, zi), h(xi + 1, yi, zi), u), l(h(xi, yi + 1, zi), h(xi + 1, yi + 1, zi), u), v),
+    l(l(h(xi, yi, zi + 1), h(xi + 1, yi, zi + 1), u), l(h(xi, yi + 1, zi + 1), h(xi + 1, yi + 1, zi + 1), u), v),
+    w,
+  );
+}
+
+export type CrownShape = { seed: number; scale: [number, number, number] };
+
+export const CROWN_SHAPES: CrownShape[] = [
+  { seed: 1, scale: [1, 0.92, 1] }, // round
+  { seed: 2, scale: [0.82, 1.18, 0.82] }, // tall
+  { seed: 3, scale: [1.2, 0.78, 1.15] }, // spreading
+];
+
+/** A unit-ish crown, centred on the origin, with vertex colours for shading */
+export function crownGeometry(shape: CrownShape): THREE.BufferGeometry {
+  let g: THREE.BufferGeometry = new THREE.IcosahedronGeometry(1, 2);
+  g.deleteAttribute('normal');
+  g.deleteAttribute('uv');
+  g = mergeVertices(g);
+  const pos = g.getAttribute('position') as THREE.BufferAttribute;
+  const colour = new Float32Array(pos.count * 3);
+  const v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i).normalize();
+    const big = noise3(v.x * 1.6 + 5, v.y * 1.6, v.z * 1.6, shape.seed);
+    const small = noise3(v.x * 4.2, v.y * 4.2 + 3, v.z * 4.2, shape.seed + 7);
+    const r = 0.78 + 0.32 * big + 0.12 * small;
+    // flatter underneath, as a crown is
+    const y = v.y < 0 ? v.y * 0.72 : v.y;
+    pos.setXYZ(i, v.x * r * shape.scale[0], y * r * shape.scale[1], v.z * r * shape.scale[2]);
+    const shade = THREE.MathUtils.clamp(0.55 + 0.32 * (v.y * 0.5 + 0.5) + 0.35 * (r - 0.95), 0.35, 1.05);
+    colour[i * 3] = colour[i * 3 + 1] = colour[i * 3 + 2] = shade;
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(colour, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
+/** A trunk 1 unit of scale tall to the crown, forking into three limbs */
+export function trunkGeometry(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const trunk = new THREE.CylinderGeometry(0.15, 0.27, 3.6, 8, 1);
+  trunk.translate(0, 1.8, 0);
+  parts.push(trunk);
+  for (const [a, lean] of [
+    [0.3, 0.55],
+    [2.4, 0.5],
+    [4.3, 0.62],
+  ]) {
+    const limb = new THREE.CylinderGeometry(0.06, 0.12, 2.2, 6, 1);
+    limb.translate(0, 1.1, 0);
+    limb.rotateZ(lean);
+    limb.rotateY(a);
+    limb.translate(0, 3.1, 0);
+    parts.push(limb);
+  }
+  const merged = mergeGeometries(parts.map((p) => p.toNonIndexed()));
+  parts.forEach((p) => p.dispose());
+  merged.computeVertexNormals();
+  return merged;
+}
+
+/** Leaf colours: mostly summer-into-autumn greens, a few trees turning */
+export const LEAF_MODERN = ['#5f8f3a', '#4f7f31', '#6e9a45', '#587f36', '#7a9d3f', '#c58a2a', '#b35a24', '#d2a43a'];
+export const LEAF_TURNING_FROM = 5; // indices from here are the turning trees
+
+/** Sway a material's vertices with the wind, more the higher they are.
+    `time` is shared and updated by the caller. */
+export function windPatch(material: THREE.Material, time: { value: number }, amount: number, key: string) {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uWindTime = time;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uWindTime;')
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        #ifdef USE_INSTANCING
+          vec3 rootPos = instanceMatrix[3].xyz;
+        #else
+          vec3 rootPos = vec3(0.0);
+        #endif
+        float sway = sin(uWindTime * 1.15 + rootPos.x * 0.07 + rootPos.z * 0.05) * 0.6
+                   + sin(uWindTime * 2.3 + rootPos.z * 0.11) * 0.3;
+        float lift = max(0.0, transformed.y + 1.0);
+        transformed.x += sway * ${amount.toFixed(3)} * lift;
+        transformed.z += cos(uWindTime * 1.7 + rootPos.x * 0.09) * ${(amount * 0.6).toFixed(3)} * lift;`,
+      );
+  };
+  material.customProgramCacheKey = () => key;
+  material.needsUpdate = true;
+}
+
+/* --- The ground and the grass ---------------------------------------------------- */
+
+const NOISE = /* glsl */ `
+  float gHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  float gNoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(gHash(i), gHash(i + vec2(1.0, 0.0)), u.x), mix(gHash(i + vec2(0.0, 1.0)), gHash(i + vec2(1.0, 1.0)), u.x), u.y);
+  }
+  float gFbm(vec2 p) {
+    float v = 0.0;
+    float a = 0.5;
+    for (int i = 0; i < 4; i++) { v += a * gNoise(p); p *= 2.03; a *= 0.5; }
+    return v;
+  }
+`;
+
+export type GroundColours = { pavement: THREE.Color; lawn: THREE.Color; lawnDry: THREE.Color; woods: THREE.Color };
+
+/** Teach a ground material to colour itself from the mask, with mottling
+    so a lawn isn't a flat sheet of green */
+export function patchGroundMaterial(material: THREE.MeshStandardMaterial, colours: GroundColours) {
+  const m = groundMask();
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uMask = { value: m.texture };
+    shader.uniforms.uMaskOrigin = { value: m.origin };
+    shader.uniforms.uMaskSize = { value: m.size };
+    shader.uniforms.uPave = { value: colours.pavement };
+    shader.uniforms.uLawn = { value: colours.lawn };
+    shader.uniforms.uLawnDry = { value: colours.lawnDry };
+    shader.uniforms.uWoods = { value: colours.woods };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vGround;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGround = (modelMatrix * vec4(transformed, 1.0)).xz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec2 vGround;
+        uniform sampler2D uMask;
+        uniform vec2 uMaskOrigin;
+        uniform vec2 uMaskSize;
+        uniform vec3 uPave;
+        uniform vec3 uLawn;
+        uniform vec3 uLawnDry;
+        uniform vec3 uWoods;
+        ${NOISE}`,
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        vec4 groundMask = texture2D(uMask, (vGround - uMaskOrigin) / uMaskSize);
+        float broad = gFbm(vGround * 0.045);
+        float fine = gNoise(vGround * 0.9);
+        vec3 lawn = mix(uLawn, uLawnDry, smoothstep(0.35, 0.8, broad)) * (0.9 + 0.18 * fine);
+        vec3 pave = uPave * (0.93 + 0.12 * gNoise(vGround * 0.35));
+        vec3 woods = uWoods * (0.8 + 0.35 * broad);
+        vec3 ground = mix(pave, lawn, groundMask.g);
+        ground = mix(ground, woods, groundMask.b * (1.0 - groundMask.g));
+        diffuseColor.rgb = ground;`,
+      );
+  };
+  material.customProgramCacheKey = () => 'campus-ground';
+  material.needsUpdate = true;
+}
+
+/* --- The grass --------------------------------------------------------------- */
+
+export type Grass = {
+  mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.MeshStandardMaterial>;
+  /** call each frame with the time and the point the tile centres on */
+  update(time: number, centreX: number, centreZ: number): void;
+  dispose(): void;
+};
+
+/** About this many blades a square metre */
+const DENSITY = 70;
+
+export function createGrass(count: number, colours: { base: THREE.Color; tip: THREE.Color }): Grass {
+  const tile = Math.sqrt(count / DENSITY);
+
+  // one blade: a tapering strip in 4 segments, 0…1 tall, centred on x
+  const levels = [0, 0.3, 0.58, 0.82, 1];
+  const widths = [1, 0.86, 0.64, 0.36, 0];
+  const pos: number[] = [];
+  levels.forEach((y, i) => {
+    if (widths[i] === 0) pos.push(0, y, 0);
+    else pos.push(-0.5 * widths[i], y, 0, 0.5 * widths[i], y, 0);
+  });
+  const index: number[] = [];
+  for (let i = 0; i < 3; i++) {
+    const a = i * 2;
+    index.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+  }
+  index.push(6, 7, 8);
+  const geometry = new THREE.InstancedBufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geometry.setIndex(index);
+  const seeds = new Float32Array(count * 4);
+  let s = 1234567;
+  const rand = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < count; i++) {
+    seeds[i * 4] = rand();
+    seeds[i * 4 + 1] = rand();
+    seeds[i * 4 + 2] = 0.09 + rand() * rand() * 0.2; // height, mostly short
+    seeds[i * 4 + 3] = rand();
+  }
+  geometry.setAttribute('aBlade', new THREE.InstancedBufferAttribute(seeds, 4));
+  geometry.instanceCount = count;
+
+  const m = groundMask();
+  const t = terrainTexture();
+  const uniforms = {
+    uTime: { value: 0 },
+    uCentre: { value: new THREE.Vector2() },
+    uTile: { value: tile },
+    uMask: { value: m.texture },
+    uMaskOrigin: { value: m.origin },
+    uMaskSize: { value: m.size },
+    uHeights: { value: t.texture },
+    uGridOrigin: { value: t.origin },
+    uGridCell: { value: t.cell },
+    uGridSize: { value: t.size },
+    uBase: { value: colours.base },
+    uTip: { value: colours.tip },
+  };
+
+  const material = new THREE.MeshStandardMaterial({ roughness: 0.92, side: THREE.DoubleSide });
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        attribute vec4 aBlade;
+        uniform float uTime;
+        uniform vec2 uCentre;
+        uniform float uTile;
+        uniform sampler2D uMask;
+        uniform vec2 uMaskOrigin;
+        uniform vec2 uMaskSize;
+        uniform sampler2D uHeights;
+        uniform vec2 uGridOrigin;
+        uniform float uGridCell;
+        uniform vec2 uGridSize;
+        varying float vTip;
+        varying float vTone;
+        float groundHeight(vec2 p) {
+          vec2 g = (p - uGridOrigin) / uGridCell;
+          vec2 c = clamp(floor(g), vec2(0.0), uGridSize - 2.0);
+          vec2 f = clamp(g - c, 0.0, 1.0);
+          ivec2 i = ivec2(c);
+          float a = texelFetch(uHeights, i, 0).r;
+          float b = texelFetch(uHeights, i + ivec2(1, 0), 0).r;
+          float d = texelFetch(uHeights, i + ivec2(0, 1), 0).r;
+          float e = texelFetch(uHeights, i + ivec2(1, 1), 0).r;
+          return mix(mix(a, b, f.x), mix(d, e, f.x), f.y);
+        }`,
+      )
+      .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);')
+      .replace(
+        '#include <begin_vertex>',
+        `vec2 spot = uCentre + (fract(aBlade.xy - uCentre / uTile) - 0.5) * uTile;
+        vec4 here = texture2D(uMask, (spot - uMaskOrigin) / uMaskSize);
+        float away = length(spot - uCentre);
+        float grow = smoothstep(0.45, 0.75, here.r) * smoothstep(uTile * 0.5, uTile * 0.18, away);
+        float tall = aBlade.z * grow;
+        float turn = aBlade.w * 6.2831853;
+        vec3 blade = vec3(position.x * (0.028 + 0.02 * fract(aBlade.w * 7.13)), position.y * tall, 0.0);
+        vec3 transformed = vec3(blade.x * cos(turn), blade.y, blade.x * sin(turn));
+        float gust = sin(uTime * 1.6 + spot.x * 0.21 + spot.y * 0.13) * 0.6 + sin(uTime * 3.1 + spot.x * 0.83 - spot.y * 0.41) * 0.25;
+        float bend = (0.32 + 0.28 * gust) * position.y * position.y * tall;
+        transformed.xz += vec2(0.83, 0.45) * bend + vec2(cos(turn * 3.0), sin(turn * 3.0)) * 0.12 * tall * position.y;
+        transformed.y -= bend * 0.35;
+        transformed += vec3(spot.x, groundHeight(spot) + 0.015, spot.y);
+        vTip = position.y;
+        vTone = fract(aBlade.w * 13.7);`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform vec3 uBase;
+        uniform vec3 uTip;
+        varying float vTip;
+        varying float vTone;`,
+      )
+      .replace(
+        'vec4 diffuseColor = vec4( diffuse, opacity );',
+        'vec4 diffuseColor = vec4( mix(uBase, uTip, vTip) * (0.86 + 0.24 * vTone), opacity );',
+      );
+  };
+  material.customProgramCacheKey = () => 'campus-grass';
+
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.frustumCulled = false;
+  mesh.receiveShadow = true;
+  mesh.userData.noAO = true;
+
+  return {
+    mesh,
+    update(time, cx, cz) {
+      uniforms.uTime.value = time;
+      uniforms.uCentre.value.set(cx, cz);
+    },
+    dispose() {
+      geometry.dispose();
+      material.dispose();
+    },
+  };
+}

@@ -1,8 +1,15 @@
-/* Effects — the Modern look's finishing: the scene is drawn in high dynamic
-   range with multisampling, then ambient occlusion darkens the corners and
-   creases where light can't reach (GTAO), bloom lets the sun, glints and
-   lit windows glow, and the output pass tone-maps it for the screen. Takes
-   over rendering from the canvas while mounted. */
+/* Effects — how the campus is finished for the screen; each takes over
+   rendering from the canvas while it's mounted.
+
+   Modern: the scene is drawn in high dynamic range with multisampling, then
+   ambient occlusion darkens the corners and creases light can't reach
+   (GTAO), the brightest pixels are capped, bloom lets the sun, glints and
+   lit windows glow, and the output pass tone-maps it for the screen.
+
+   Classic: the scene is drawn in colour off-screen, then every 2 × 2 block
+   of pixels becomes black or white by a Bayer ordered dither (as in the
+   Asteroids app), and ink lines are drawn where the depth jumps, so
+   buildings read as drawn outlines the way MacPaint art would. */
 
 import { useEffect, useMemo } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
@@ -13,8 +20,9 @@ import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
-import type { QualitySpec } from './graphics';
-import type { Lighting } from './sky';
+import type { Lighting, QualitySpec } from './graphics';
+
+/* --- Modern --------------------------------------------------------------------- */
 
 /** GTAO, minus whatever is marked userData.noAO (the grass is placed by its
     own shader, which the occlusion pass's normal material doesn't run) */
@@ -57,9 +65,7 @@ const CLAMP = {
   `,
 };
 
-type Props = { quality: QualitySpec; light: React.RefObject<Lighting> };
-
-export default function Effects({ quality, light }: Props) {
+export function ModernEffects({ quality, light }: { quality: QualitySpec; light: React.RefObject<Lighting> }) {
   const { gl, scene, camera, size } = useThree();
 
   const chain = useMemo(() => {
@@ -78,15 +84,13 @@ export default function Effects({ quality, light }: Props) {
     const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.15, 0.28, 4);
     composer.addPass(bloom);
     composer.addPass(new OutputPass());
-    return { composer, ao, bloom, target };
+    return { composer, ao, bloom };
   }, [gl, scene, camera, quality]);
 
   useEffect(
     () => () => {
+      chain.composer.passes.forEach((p) => p.dispose());
       chain.composer.dispose();
-      chain.target.dispose();
-      chain.ao?.dispose();
-      chain.bloom.dispose();
     },
     [chain],
   );
@@ -118,5 +122,97 @@ export default function Effects({ quality, light }: Props) {
     chain.composer.render(delta);
   }, 1);
 
+  return null;
+}
+
+/* --- Classic: one bit ---------------------------------------------------------------- */
+
+const ONE_BIT = /* glsl */ `
+  uniform sampler2D tColor;
+  uniform sampler2D tDepth;
+  uniform vec2 uRes;
+  uniform float uCell;
+  uniform float uNear;
+  uniform float uFar;
+
+  // 4 × 4 Bayer threshold from two 2 × 2 levels
+  float bayer2(vec2 a) { a = floor(a); return fract(dot(a, vec2(0.5, a.y * 0.75))); }
+  float bayer4(vec2 a) { return bayer2(0.5 * a) * 0.25 + bayer2(a); }
+
+  float viewDepth(vec2 uv) {
+    float z = texture2D(tDepth, uv).x * 2.0 - 1.0;
+    return (2.0 * uNear * uFar) / (uFar + uNear - z * (uFar - uNear));
+  }
+
+  void main() {
+    vec2 cell = floor(gl_FragCoord.xy / uCell);
+    vec2 uv = (cell + 0.5) * uCell / uRes;
+    // the off-screen frame is linear light; encode it as the eye sees it
+    vec3 c = pow(clamp(texture2D(tColor, uv).rgb, 0.0, 1.0), vec3(1.0 / 2.2));
+    // lift the mid-tones a little so lawns and walls stay apart
+    float lum = clamp((dot(c, vec3(0.299, 0.587, 0.114)) - 0.45) * 1.35 + 0.52, 0.0, 1.0);
+    float ink = lum > bayer4(cell) + 0.02 ? 1.0 : 0.0;
+
+    // outlines where the next cell over is much nearer or farther
+    vec2 step = uCell / uRes;
+    float d0 = viewDepth(uv);
+    float jump = max(abs(viewDepth(uv + vec2(step.x, 0.0)) - d0), abs(viewDepth(uv + vec2(0.0, step.y)) - d0)) / max(d0, 0.001);
+    if (jump > 0.09 && d0 < uFar * 0.55) ink = 0.0;
+
+    gl_FragColor = vec4(vec3(ink), 1.0);
+  }
+`;
+
+export function OneBitEffects() {
+  const { gl, size, scene, camera } = useThree();
+  const pass = useMemo(() => {
+    const target = new THREE.WebGLRenderTarget(1, 1, { depthTexture: new THREE.DepthTexture(1, 1) });
+    const material = new THREE.ShaderMaterial({
+      vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: ONE_BIT,
+      uniforms: {
+        tColor: { value: target.texture },
+        tDepth: { value: target.depthTexture },
+        uRes: { value: new THREE.Vector2(1, 1) },
+        uCell: { value: 2 },
+        uNear: { value: 0.5 },
+        uFar: { value: 3000 },
+      },
+      depthTest: false,
+      depthWrite: false,
+    });
+    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
+    quad.frustumCulled = false;
+    const screen = new THREE.Scene();
+    screen.add(quad);
+    return { target, material, quad, screen, screenCamera: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1) };
+  }, []);
+  useEffect(
+    () => () => {
+      pass.target.depthTexture?.dispose();
+      pass.target.dispose();
+      pass.material.dispose();
+      pass.quad.geometry.dispose();
+    },
+    [pass],
+  );
+  useEffect(() => {
+    const dpr = gl.getPixelRatio();
+    const w = Math.round(size.width * dpr);
+    const h = Math.round(size.height * dpr);
+    pass.target.setSize(w, h);
+    pass.material.uniforms.uRes.value.set(w, h);
+    pass.material.uniforms.uCell.value = Math.max(2, Math.round(2 * dpr));
+  }, [gl, size, pass]);
+
+  useFrame(() => {
+    const cam = camera as THREE.PerspectiveCamera;
+    pass.material.uniforms.uNear.value = cam.near;
+    pass.material.uniforms.uFar.value = cam.far;
+    gl.setRenderTarget(pass.target);
+    gl.render(scene, cam);
+    gl.setRenderTarget(null);
+    gl.render(pass.screen, pass.screenCamera);
+  }, 1);
   return null;
 }

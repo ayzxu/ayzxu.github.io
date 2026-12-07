@@ -1,13 +1,97 @@
-/* runner — the student you run around campus as. Built from smooth,
-   tapered shapes hung on a skeleton of joints, and animated by hand rather
-   than from motion capture: a walk that becomes a run that becomes a sprint,
-   arms swinging against the legs, the body leaning into the run and into
-   turns, breathing while standing, a tuck in the air. The feet are kept on
-   the ground by working out each leg's reach every frame.
+/* runner — the student you run around campus as: their state (shared by
+   the window, which feeds it keys and drags, and the scene, which moves
+   them and the camera), and their body. The body is smooth, tapered shapes
+   hung on a skeleton of joints, animated by hand rather than from motion
+   capture: a walk that becomes a run that becomes a sprint, arms swinging
+   against the legs, the body leaning into the run and into turns, breathing
+   while standing, a tuck in the air. Each frame the body settles so the
+   lowest point of either shoe rests on the floor under it, on slopes,
+   kerbs and bridge decks alike.
 
    The figure faces +z in its own space; its left is +x. */
 
 import * as THREE from 'three';
+import { groundAt } from './world';
+
+export type Mode = 'walk' | 'fly';
+
+export type PlayerState = {
+  x: number;
+  z: number;
+  /** height of the feet */
+  y: number;
+  /** velocity over the ground and up, m/s */
+  vx: number;
+  vz: number;
+  vy: number;
+  speed: number;
+  airborne: boolean;
+  /** standing on a bridge deck, with a drop beside it */
+  onDeck: boolean;
+  /** a jump asked for, taken on the next frame if on the ground */
+  jump: boolean;
+  /** the way the runner faces: 0 is north (−z), positive turns west */
+  facing: number;
+  /** how fast the facing is turning, rad/s (the body leans into it) */
+  turnRate: number;
+  /** the camera: which way it looks (0 north, positive west) and up/down */
+  yaw: number;
+  pitch: number;
+  /** how far behind the runner the camera would like to be, and is */
+  zoom: number;
+  camDist: number;
+  /** the camera's aim height, smoothed so steps and jumps don't jolt it */
+  camY: number;
+  mode: Mode;
+  keys: Set<string>;
+  /** the touch stick, −1…1 (y down is forward) */
+  joy: { x: number; y: number };
+  /** drag since the last frame, in pixels */
+  lookDX: number;
+  lookDY: number;
+  fly: { angle: number; radius: number; height: number; dragging: boolean };
+  /** the place you went to with Go to, named until you walk away from it */
+  goal: { n: string; x: number; z: number } | null;
+};
+
+/** Hamerschlag Hall, at the far end of the Mall */
+const HAMERSCHLAG = { x: -333.6, z: 93.2 };
+
+/** Where you arrive: on the Mall by the College of Fine Arts, looking up it
+    to Hamerschlag Hall, the view on half the brochures */
+export function initialPlayer(): PlayerState {
+  const x = -61.5;
+  const z = 167.4;
+  const toward = Math.atan2(-(HAMERSCHLAG.x - x), -(HAMERSCHLAG.z - z));
+  return {
+    x,
+    z,
+    y: groundAt(x, z),
+    vx: 0,
+    vz: 0,
+    vy: 0,
+    speed: 0,
+    airborne: false,
+    onDeck: false,
+    jump: false,
+    facing: toward,
+    turnRate: 0,
+    yaw: toward,
+    pitch: -0.14,
+    zoom: 5.2,
+    camDist: 5.2,
+    camY: groundAt(x, z) + 1.75,
+    mode: 'walk',
+    keys: new Set(),
+    joy: { x: 0, y: 0 },
+    lookDX: 0,
+    lookDY: 0,
+    fly: { angle: 0.6, radius: 520, height: 210, dragging: false },
+    goal: null,
+  };
+}
+
+/* --- The body ---------------------------------------------------------------- */
 
 type Pair = [THREE.Group, THREE.Group];
 
@@ -23,6 +107,8 @@ export type Rig = {
   ankle: Pair;
   shoulder: Pair;
   elbow: Pair;
+  /** heel and toe of each shoe's sole */
+  soles: THREE.Object3D[];
   dispose(): void;
 };
 
@@ -125,6 +211,7 @@ export function buildRunner(): Rig {
   const root = group();
   const body = group(0, HIP_Y, 0);
   root.add(body);
+  const soles: THREE.Object3D[] = [];
 
   /* Pelvis: jeans */
   const pelvis = group();
@@ -165,6 +252,12 @@ export function buildRunner(): Rig {
     sole.rotateX(Math.PI / 2);
     sole.scale(1.04, 0.24, 1.02);
     ankle.add(mesh(sole, shoeSole, 0, -0.078, 0.046));
+    for (const z of [-0.075, 0.17]) {
+      const mark = new THREE.Object3D();
+      mark.position.set(0, -FOOT, z);
+      ankle.add(mark);
+      soles.push(mark);
+    }
     return { hip, knee, ankle };
   });
 
@@ -303,6 +396,7 @@ export function buildRunner(): Rig {
     ankle: [legs[0].ankle, legs[1].ankle],
     shoulder: [arms[0].shoulder, arms[1].shoulder],
     elbow: [arms[0].elbow, arms[1].elbow],
+    soles,
     dispose() {
       geometries.forEach((g) => g.dispose());
       materials.forEach((m) => m.dispose());
@@ -323,12 +417,23 @@ function reach(hip: number, knee: number) {
   return THIGH * Math.cos(hip) + SHIN * Math.cos(hip + knee) + FOOT;
 }
 
+const solePoint = new THREE.Vector3();
+
 /**
- * Pose the runner for this frame.
+ * Pose the runner for this frame, standing where rig.root has been put.
  * speed: metres a second over the ground; turnRate: radians a second;
- * airborne: off the ground (jumping or falling).
+ * airborne: off the ground (jumping or falling); floor: the height of the
+ * floor at a point, so the shoes rest on it rather than in or above it.
  */
-export function animateRunner(rig: Rig, a: RunnerAnim, speed: number, airborne: boolean, turnRate: number, dt: number) {
+export function animateRunner(
+  rig: Rig,
+  a: RunnerAnim,
+  speed: number,
+  airborne: boolean,
+  turnRate: number,
+  dt: number,
+  floor: (x: number, z: number) => number,
+) {
   a.time += dt;
   a.air += ((airborne ? 1 : 0) - a.air) * Math.min(1, dt * (airborne ? 9 : 14));
   const move = smooth(0.08, 1.1, speed);
@@ -418,4 +523,16 @@ export function animateRunner(rig: Rig, a: RunnerAnim, speed: number, airborne: 
   const targetBank = THREE.MathUtils.clamp(-turnRate * speed * 0.022, -0.32, 0.32);
   a.bank += (targetBank - a.bank) * Math.min(1, dt * 8);
   rig.root.rotation.z = a.bank;
+
+  /* settle the body so the lowest heel or toe rests on the floor under it;
+     in the air, only keep the shoes out of the ground */
+  rig.root.updateMatrixWorld(true);
+  let clearance = Infinity;
+  for (const m of rig.soles) {
+    m.getWorldPosition(solePoint);
+    clearance = Math.min(clearance, solePoint.y - floor(solePoint.x, solePoint.z));
+  }
+  const settle = airborne ? Math.max(0, -clearance) : -clearance;
+  // (it may rise further than it sinks: a toe over a drop shouldn't pull the body down)
+  rig.body.position.y += THREE.MathUtils.clamp(settle, -0.35, 0.8);
 }

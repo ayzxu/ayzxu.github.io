@@ -1,40 +1,49 @@
 /* CampusScene — everything inside the campus canvas: the sky and the light
-   for the time of day, the ground, the buildings, trees, lamps and grass,
-   the landmarks, the runner and the camera that follows them (or the
-   flyover). Modern draws it in full colour through Effects; Classic draws
-   the same scene through the 1-bit pass. */
+   for the time of day, the ground and its paths and bridges, the buildings,
+   trees, lamps and grass, the landmarks, the runner and the camera that
+   follows them (or the flyover). Modern finishes it in full colour, Classic
+   in one bit (Effects.tsx). */
 
-import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Theme } from '../../lib/settings';
 import {
   BUILDINGS,
   FENCE,
+  FENCE_CENTRE,
+  LAMPS,
   LANDMARKS,
   TREES,
-  buildingAt,
+  bridgeGeometry,
   buildingGeometry,
-  flatAreaGeometry,
+  floorAt,
   groundAt,
   isFree,
+  lotGeometry,
   pathGeometry,
   placeNear,
+  solidAt,
   terrainGeometry,
   type BuildingStyle,
 } from './world';
-import type { PlayerState } from './player';
-import { ROOF_COLOURS, facadeMaps } from './textures';
-import { createOneBitPass } from './oneBit';
-import { patchGroundMaterial } from './grass';
-import { CROWN_SHAPES, LEAF_MODERN, LEAF_TURNING_FROM, crownGeometry, trunkGeometry, windPatch } from './trees';
-import { QUALITY, type CampusGraphics, type QualitySpec } from './graphics';
-import { easeLighting, lightingFor, type Lighting } from './sky';
-import Character from './Character';
-import GrassField from './GrassField';
-import Effects from './Effects';
-import Lamps from './Lamps';
+import { animateRunner, buildRunner, type PlayerState, type RunnerAnim } from './runner';
+import {
+  CROWN_SHAPES,
+  LEAF_MODERN,
+  LEAF_TURNING_FROM,
+  ROOF_COLOURS,
+  createGrass,
+  crownGeometry,
+  facadeMaps,
+  patchGroundMaterial,
+  trunkGeometry,
+  windPatch,
+} from './materials';
+import { QUALITY, easeLighting, lightingFor, type CampusGraphics, type Lighting, type QualitySpec } from './graphics';
+import { ModernEffects, OneBitEffects } from './Effects';
 
 const FLY_CENTRE = { x: -150, z: 40 };
 const STYLES: BuildingStyle[] = ['cmu', 'stone', 'house', 'plain'];
@@ -49,15 +58,17 @@ function palettes(modern: boolean) {
   const c = (s: string) => new THREE.Color(s);
   return modern
     ? {
-        ground: { pavement: c('#b2ada1'), lawn: c('#557f34'), lawnDry: c('#728a3f'), woods: c('#3d5a2a'), field: c('#5ca244'), water: c('#4f7ea6') },
+        ground: { pavement: c('#b2ada1'), lawn: c('#557f34'), lawnDry: c('#728a3f'), woods: c('#3d5a2a') },
         paths: { road: c('#4d5055'), walk: c('#d3ccbe'), deck: c('#c7c0b2') },
         lots: { parking: c('#7f8184'), plaza: c('#cbc3b2') },
+        concrete: '#a9a49b',
       }
     : {
         // greys chosen so each surface dithers to its own density
-        ground: { pavement: c('#dcdcdc'), lawn: c('#9c9c9c'), lawnDry: c('#a9a9a9'), woods: c('#5c5c5c'), field: c('#b4b4b4'), water: c('#7c7c7c') },
+        ground: { pavement: c('#dcdcdc'), lawn: c('#9c9c9c'), lawnDry: c('#a9a9a9'), woods: c('#5c5c5c') },
         paths: { road: c('#474747'), walk: c('#f4f4f4'), deck: c('#ececec') },
         lots: { parking: c('#8a8a8a'), plaza: c('#e6e6e6') },
+        concrete: '#c4c4c4',
       };
 }
 
@@ -76,35 +87,26 @@ type SceneProps = {
 export default function CampusScene({ theme, graphics, reducedMotion, player, fenceColour, onPlace, onNearFence }: SceneProps) {
   const modern = theme === 'modern';
   const quality = QUALITY[graphics.quality];
-  const light = useRef<Lighting>(lightingFor(modern ? graphics.time : 'afternoon'));
+  const [initial] = useState(() => lightingFor(modern ? graphics.time : 'afternoon'));
+  const light = useRef<Lighting>(initial);
 
   return (
     <>
       <Walker player={player} view={graphics.view} reducedMotion={reducedMotion} onPlace={onPlace} onNearFence={onNearFence} />
-      <Atmosphere modern={modern} graphics={graphics} quality={quality} player={player} light={light} still={reducedMotion} />
+      <Atmosphere modern={modern} still={reducedMotion} graphics={graphics} quality={quality} player={player} light={light} />
       <Ground modern={modern} />
       <Buildings modern={modern} light={light} />
-      <Trees modern={modern} reducedMotion={reducedMotion} />
-      <Lamps light={light} modern={modern} player={player} />
+      <Trees modern={modern} still={reducedMotion} />
+      <Lamps modern={modern} light={light} player={player} />
       <Landmarks fenceColour={fenceColour} />
-      <Character player={player} view={graphics.view} />
-      {modern && quality.grass > 0 && <GrassField count={quality.grass} still={reducedMotion} />}
-      {modern ? <Effects quality={quality} light={light} /> : <OneBit />}
+      <Runner player={player} view={graphics.view} />
+      {modern && quality.grass > 0 && <Grass count={quality.grass} still={reducedMotion} />}
+      {modern ? <ModernEffects quality={quality} light={light} /> : <OneBitEffects />}
     </>
   );
 }
 
 /* --- Sky, sun and haze, eased between times of day ---------------------------------- */
-
-type AtmosphereProps = {
-  modern: boolean;
-  /** reduced motion: the clouds hold still */
-  still: boolean;
-  graphics: CampusGraphics;
-  quality: QualitySpec;
-  player: React.RefObject<PlayerState>;
-  light: React.RefObject<Lighting>;
-};
 
 function starField(): THREE.Points {
   const n = 2600;
@@ -124,30 +126,23 @@ function starField(): THREE.Points {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  const m = new THREE.PointsMaterial({
-    size: 1.25,
-    sizeAttenuation: false,
-    vertexColors: true,
-    transparent: true,
-    opacity: 0,
-    depthWrite: false,
-    fog: false,
-  });
-  const p = new THREE.Points(g, m);
+  const p = new THREE.Points(
+    g,
+    new THREE.PointsMaterial({ size: 1.25, sizeAttenuation: false, vertexColors: true, transparent: true, opacity: 0, depthWrite: false, fog: false }),
+  );
   p.frustumCulled = false;
   return p;
 }
 
 function moonSprite(): THREE.Sprite {
-  const size = 128;
   const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = size;
+  canvas.width = canvas.height = 128;
   const g = canvas.getContext('2d')!;
   const halo = g.createRadialGradient(64, 64, 18, 64, 64, 64);
   halo.addColorStop(0, 'rgba(220,228,255,0.35)');
   halo.addColorStop(1, 'rgba(220,228,255,0)');
   g.fillStyle = halo;
-  g.fillRect(0, 0, size, size);
+  g.fillRect(0, 0, 128, 128);
   g.fillStyle = '#f3efe2';
   g.beginPath();
   g.arc(64, 64, 20, 0, Math.PI * 2);
@@ -170,6 +165,16 @@ function moonSprite(): THREE.Sprite {
   sprite.scale.setScalar(150);
   return sprite;
 }
+
+type AtmosphereProps = {
+  modern: boolean;
+  /** reduced motion: the clouds hold still */
+  still: boolean;
+  graphics: CampusGraphics;
+  quality: QualitySpec;
+  player: React.RefObject<PlayerState>;
+  light: React.RefObject<Lighting>;
+};
 
 function Atmosphere({ modern, still, graphics, quality, player, light }: AtmosphereProps) {
   const { scene, gl, camera } = useThree();
@@ -276,48 +281,30 @@ function Atmosphere({ modern, still, graphics, quality, player, light }: Atmosph
 
     // the shadows follow whoever is looking, snapped to the shadow map's texels
     const s = player.current;
-    const fx = s && s.mode === 'walk' ? s.x : FLY_CENTRE.x;
-    const fz = s && s.mode === 'walk' ? s.z : FLY_CENTRE.z;
+    const walking = s?.mode === 'walk';
     const texel = (2 * quality.shadowSpan) / quality.shadow;
-    focus.set(Math.round(fx / texel) * texel, 0, Math.round(fz / texel) * texel);
+    focus.set(Math.round((walking ? s.x : FLY_CENTRE.x) / texel) * texel, 0, Math.round((walking ? s.z : FLY_CENTRE.z) / texel) * texel);
     focus.y = groundAt(focus.x, focus.z);
     const d = sun.current;
     if (d) {
       d.position.copy(focus).addScaledVector(l.light, 700);
       d.target.position.copy(focus);
       d.target.updateMatrixWorld();
-      if (modern) {
-        d.color.copy(l.lightColor);
-        d.intensity = l.lightIntensity;
-      } else {
-        d.color.set('#ffffff');
-        d.intensity = 2.4;
-      }
+      d.color.copy(modern ? l.lightColor : new THREE.Color('#ffffff'));
+      d.intensity = modern ? l.lightIntensity : 2.4;
     }
     const h = hemi.current;
     if (h) {
-      if (modern) {
-        h.color.copy(l.hemiSky);
-        h.groundColor.copy(l.hemiGround);
-        h.intensity = l.hemiIntensity;
-      } else {
-        h.color.set('#ffffff');
-        h.groundColor.set('#888888');
-        h.intensity = 1.1;
-      }
+      h.color.copy(modern ? l.hemiSky : new THREE.Color('#ffffff'));
+      h.groundColor.copy(modern ? l.hemiGround : new THREE.Color('#888888'));
+      h.intensity = modern ? l.hemiIntensity : 1.1;
     }
     const fog = scene.fog as THREE.Fog | null;
     if (fog) {
-      if (modern) {
-        fog.color.copy(l.fog);
-        fog.near = l.fogNear;
-        fog.far = l.fogFar;
-      } else {
-        // paper white: the far campus fades to sparse dots
-        fog.color.set('#ffffff');
-        fog.near = 260;
-        fog.far = 1700;
-      }
+      // Classic: paper white, so the far campus fades to sparse dots
+      fog.color.copy(modern ? l.fog : new THREE.Color('#ffffff'));
+      fog.near = modern ? l.fogNear : 260;
+      fog.far = modern ? l.fogFar : 1700;
     }
     gl.toneMappingExposure = modern ? l.exposure : 0.9;
     scene.environmentIntensity = l.envIntensity;
@@ -342,22 +329,34 @@ function Atmosphere({ modern, still, graphics, quality, player, light }: Atmosph
   );
 }
 
-/* --- The ground: terrain, car parks and plazas, roads and paths ---------------------- */
+/* --- The ground: terrain, car parks and plazas, roads, paths and bridges ------------- */
 
 function Ground({ modern }: { modern: boolean }) {
   const pal = useMemo(() => palettes(modern), [modern]);
-  const terrain = useMemo(() => terrainGeometry(pal.ground), [pal]);
+  const terrain = useMemo(() => terrainGeometry(), []);
+  const bridges = useMemo(() => bridgeGeometry(), []);
   const paths = useMemo(() => pathGeometry(pal.paths), [pal]);
-  const lots = useMemo(() => flatAreaGeometry(['parking', 'plaza'], pal.lots), [pal]);
+  const lots = useMemo(() => lotGeometry(pal.lots), [pal]);
   const groundMat = useMemo(() => {
-    const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
+    const m = new THREE.MeshStandardMaterial({ roughness: 1 });
     patchGroundMaterial(m, pal.ground);
     return m;
   }, [pal]);
-  useEffect(() => () => terrain.dispose(), [terrain]);
-  useEffect(() => () => paths.dispose(), [paths]);
-  useEffect(() => () => lots.dispose(), [lots]);
-  useEffect(() => () => groundMat.dispose(), [groundMat]);
+  useEffect(
+    () => () => {
+      terrain.dispose();
+      bridges.dispose();
+    },
+    [terrain, bridges],
+  );
+  useEffect(
+    () => () => {
+      paths.dispose();
+      lots.dispose();
+      groundMat.dispose();
+    },
+    [paths, lots, groundMat],
+  );
 
   return (
     <>
@@ -367,6 +366,9 @@ function Ground({ modern }: { modern: boolean }) {
       </mesh>
       <mesh geometry={paths} receiveShadow>
         <meshStandardMaterial vertexColors roughness={0.9} polygonOffset polygonOffsetFactor={-2} polygonOffsetUnits={-2} />
+      </mesh>
+      <mesh geometry={bridges} castShadow receiveShadow>
+        <meshStandardMaterial color={pal.concrete} roughness={0.85} />
       </mesh>
     </>
   );
@@ -387,10 +389,10 @@ function Buildings({ modern, light }: { modern: boolean; light: React.RefObject<
     [geometry],
   );
   const materials = useMemo(() => {
-    const aniso = gl.capabilities.getMaxAnisotropy();
+    const aniso = Math.min(8, gl.capabilities.getMaxAnisotropy());
     return Object.fromEntries(
       STYLES.map((s) => {
-        const maps = facadeMaps(s, Math.min(8, aniso));
+        const maps = facadeMaps(s, aniso);
         const walls = modern
           ? new THREE.MeshStandardMaterial({
               map: maps.map,
@@ -403,8 +405,7 @@ function Buildings({ modern, light }: { modern: boolean; light: React.RefObject<
               emissiveIntensity: 0,
             })
           : new THREE.MeshStandardMaterial({ map: maps.map, roughness: 0.88 });
-        const roofs = new THREE.MeshStandardMaterial({ color: ROOF_COLOURS[s], roughness: 0.9 });
-        return [s, { walls, roofs }];
+        return [s, { walls, roofs: new THREE.MeshStandardMaterial({ color: ROOF_COLOURS[s], roughness: 0.9 }) }];
       }),
     ) as Record<BuildingStyle, { walls: THREE.MeshStandardMaterial; roofs: THREE.MeshStandardMaterial }>;
   }, [modern, gl]);
@@ -440,7 +441,7 @@ function Buildings({ modern, light }: { modern: boolean; light: React.RefObject<
 
 const CLASSIC_LEAF = ['#6a6a6a', '#5a5a5a', '#747474', '#626262'];
 
-function Trees({ modern, reducedMotion }: { modern: boolean; reducedMotion: boolean }) {
+function Trees({ modern, still }: { modern: boolean; still: boolean }) {
   const crownRefs = useRef<(THREE.InstancedMesh | null)[]>([]);
   const trunks = useRef<THREE.InstancedMesh>(null);
   const crowns = useMemo(() => CROWN_SHAPES.map(crownGeometry), []);
@@ -478,22 +479,21 @@ function Trees({ modern, reducedMotion }: { modern: boolean; reducedMotion: bool
     const colour = new THREE.Color();
     const leaf = modern ? LEAF_MODERN : CLASSIC_LEAF;
     TREES.forEach(([x, z, s], i) => {
-      const g = groundAt(x, z);
       q.setFromAxisAngle(up, (i * 2.399) % (Math.PI * 2));
-      m.compose(p.set(x, g, z), q, sc.set(s, s, s));
+      m.compose(p.set(x, groundAt(x, z), z), q, sc.set(s, s, s));
       trunks.current!.setMatrixAt(i, m);
     });
     byShape.forEach((list, k) => {
       const mesh = crownRefs.current[k]!;
       list.forEach((i, j) => {
         const [x, z, s] = TREES[i];
-        const g = groundAt(x, z);
         q.setFromAxisAngle(up, (i * 1.7) % (Math.PI * 2));
-        m.compose(p.set(x, g + 5.4 * s, z), q, sc.set(3.1 * s, 3.1 * s, 3.1 * s));
+        m.compose(p.set(x, groundAt(x, z) + 5.4 * s, z), q, sc.set(3.1 * s, 3.1 * s, 3.1 * s));
         mesh.setMatrixAt(j, m);
         // most trees green; about one in seven turning for autumn
         const h = ((i * 2654435761) >>> 0) % 1000;
-        const pick = modern && h < 140 ? LEAF_TURNING_FROM + (h % (leaf.length - LEAF_TURNING_FROM)) : h % (modern ? LEAF_TURNING_FROM : leaf.length);
+        const pick =
+          modern && h < 140 ? LEAF_TURNING_FROM + (h % (leaf.length - LEAF_TURNING_FROM)) : h % (modern ? LEAF_TURNING_FROM : leaf.length);
         mesh.setColorAt(j, colour.set(leaf[pick]));
       });
       mesh.instanceMatrix.needsUpdate = true;
@@ -505,7 +505,7 @@ function Trees({ modern, reducedMotion }: { modern: boolean; reducedMotion: bool
   }, [modern, byShape]);
 
   useFrame(({ clock }) => {
-    if (!reducedMotion) wind.value = clock.elapsedTime;
+    if (!still) wind.value = clock.elapsedTime;
   });
 
   return (
@@ -526,6 +526,143 @@ function Trees({ modern, reducedMotion }: { modern: boolean; reducedMotion: bool
   );
 }
 
+/* --- Grass: blades on the lawns, centred a little ahead of the camera ---------------------- */
+
+const ahead = new THREE.Vector3();
+
+function Grass({ count, still }: { count: number; still: boolean }) {
+  const grass = useMemo(() => createGrass(count, { base: new THREE.Color('#4d7a30'), tip: new THREE.Color('#8aab4f') }), [count]);
+  useEffect(() => () => grass.dispose(), [grass]);
+  useFrame(({ camera, clock }) => {
+    camera.getWorldDirection(ahead);
+    ahead.y = 0;
+    ahead.normalize();
+    grass.update(still ? 0 : clock.elapsedTime, camera.position.x + ahead.x * 9, camera.position.z + ahead.z * 9);
+  });
+  return <primitive object={grass.mesh} />;
+}
+
+/* --- Lamps along the footpaths ------------------------------------------------------- */
+
+/** Real lights in the lamps nearest the runner, so after dark they light the
+    runner and the path around them; the rest throw painted pools of light */
+const LIT = 4;
+
+function poolTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 128;
+  const g = canvas.getContext('2d')!;
+  const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  grad.addColorStop(0, 'rgba(255,255,255,1)');
+  grad.addColorStop(0.35, 'rgba(255,255,255,0.45)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 128, 128);
+  const t = new THREE.CanvasTexture(canvas);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+function Lamps({ modern, light, player }: { modern: boolean; light: React.RefObject<Lighting>; player: React.RefObject<PlayerState> }) {
+  const posts = useRef<THREE.InstancedMesh>(null);
+  const glass = useRef<THREE.InstancedMesh>(null);
+  const pools = useRef<THREE.InstancedMesh>(null);
+  const bulbs = useRef<(THREE.PointLight | null)[]>([]);
+  const since = useRef(1);
+
+  const parts = useMemo(() => {
+    const pole = new THREE.CylinderGeometry(0.05, 0.075, 4, 8).translate(0, 2, 0);
+    const base = new THREE.CylinderGeometry(0.12, 0.14, 0.5, 8).translate(0, 0.25, 0);
+    const cap = new THREE.ConeGeometry(0.24, 0.2, 8).translate(0, 4.5, 0);
+    const collar = new THREE.CylinderGeometry(0.07, 0.07, 0.12, 8).translate(0, 4.02, 0);
+    const metal = mergeGeometries([pole, base, cap, collar].map((g) => g.toNonIndexed()));
+    [pole, base, cap, collar].forEach((g) => g.dispose());
+    const map = poolTexture();
+    return {
+      metal,
+      lantern: new THREE.CylinderGeometry(0.17, 0.11, 0.38, 8).translate(0, 4.27, 0),
+      pool: new THREE.PlaneGeometry(11, 11).rotateX(-Math.PI / 2),
+      map,
+      metalMat: new THREE.MeshStandardMaterial({ color: '#1d1f22', roughness: 0.45, metalness: 0.6 }),
+      glassMat: new THREE.MeshStandardMaterial({ color: '#efe4cf', roughness: 0.2, emissive: '#ffc27a', emissiveIntensity: 0 }),
+      poolMat: new THREE.MeshBasicMaterial({
+        map,
+        color: '#ffb766',
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -4,
+        polygonOffsetUnits: -4,
+      }),
+    };
+  }, []);
+  useEffect(
+    () => () => {
+      for (const v of Object.values(parts)) v.dispose();
+    },
+    [parts],
+  );
+
+  useLayoutEffect(() => {
+    const m = new THREE.Matrix4();
+    LAMPS.forEach(([x, z], i) => {
+      const g = groundAt(x, z);
+      m.makeTranslation(x, g, z);
+      posts.current!.setMatrixAt(i, m);
+      glass.current!.setMatrixAt(i, m);
+      m.makeTranslation(x, g + 0.32, z);
+      pools.current!.setMatrixAt(i, m);
+    });
+    for (const r of [posts, glass, pools]) {
+      r.current!.instanceMatrix.needsUpdate = true;
+      r.current!.computeBoundingSphere();
+    }
+  }, []);
+
+  useFrame((_, delta) => {
+    const night = modern ? (light.current?.night ?? 0) : 0;
+    parts.glassMat.emissiveIntensity = night * 9;
+    parts.poolMat.opacity = night * 0.6;
+    pools.current!.visible = night > 0.03;
+
+    // twice a second, move the real lights to the lamps nearest the runner
+    since.current += delta;
+    const s = player.current;
+    if (since.current > 0.5 && s) {
+      since.current = 0;
+      const near = LAMPS.map(([x, z], i) => [(x - s.x) ** 2 + (z - s.z) ** 2, i]).sort((a, b) => a[0] - b[0]);
+      bulbs.current.forEach((b, k) => {
+        const lamp = LAMPS[near[k]?.[1] ?? -1];
+        if (b && lamp) b.position.set(lamp[0], groundAt(lamp[0], lamp[1]) + 4.1, lamp[1]);
+      });
+    }
+    // always there, dark by day: adding lights later would recompile every material
+    for (const b of bulbs.current) if (b) b.intensity = night * 60;
+  });
+
+  return (
+    <>
+      {Array.from({ length: LIT }, (_, k) => (
+        <pointLight
+          key={k}
+          ref={(el) => {
+            bulbs.current[k] = el;
+          }}
+          color="#ffb873"
+          distance={22}
+          decay={2}
+          intensity={0}
+        />
+      ))}
+      <instancedMesh ref={posts} args={[parts.metal, parts.metalMat, LAMPS.length]} castShadow />
+      <instancedMesh ref={glass} args={[parts.lantern, parts.glassMat, LAMPS.length]} />
+      <instancedMesh ref={pools} args={[parts.pool, parts.poolMat, LAMPS.length]} renderOrder={2} userData={{ noAO: true }} />
+    </>
+  );
+}
+
 /* --- Landmarks --------------------------------------------------------------------- */
 
 function Landmarks({ fenceColour }: { fenceColour: string }) {
@@ -537,11 +674,7 @@ function Landmarks({ fenceColour }: { fenceColour: string }) {
       {sky && <WalkingToTheSky x={sky.x} z={sky.z} />}
       {scotty && <Scotty x={scotty.x} z={scotty.z} />}
       {BUILDINGS.filter((b) => b.spire).map((b) => (
-        <mesh
-          key={b.name}
-          position={[b.centre[0], b.top + (b.spire! - (b.top - b.base)) / 2, b.centre[1]]}
-          castShadow
-        >
+        <mesh key={b.name} position={[b.centre[0], b.top + (b.spire! - (b.top - b.base)) / 2, b.centre[1]]} castShadow>
           <coneGeometry args={[3.6, b.spire! - (b.top - b.base), 8]} />
           <meshStandardMaterial color="#8a8478" roughness={0.9} />
         </mesh>
@@ -608,9 +741,8 @@ function WalkingToTheSky({ x, z }: { x: number; z: number }) {
 
 /** The Scottish terrier, in bronze on his plinth */
 function Scotty({ x, z }: { x: number; z: number }) {
-  const g = groundAt(x, z);
   return (
-    <group position={[x, g, z]}>
+    <group position={[x, groundAt(x, z), z]}>
       <mesh position={[0, 0.55, 0]} castShadow receiveShadow>
         <boxGeometry args={[1.6, 1.1, 1.0]} />
         <meshStandardMaterial color="#9d968a" roughness={0.9} />
@@ -627,6 +759,26 @@ function Scotty({ x, z }: { x: number; z: number }) {
   );
 }
 
+/* --- The runner: posed each frame where the player is; hidden in first person ------------- */
+
+function Runner({ player, view }: { player: React.RefObject<PlayerState>; view: CampusGraphics['view'] }) {
+  const rig = useMemo(() => buildRunner(), []);
+  useEffect(() => () => rig.dispose(), [rig]);
+  const anim = useRef<RunnerAnim>({ phase: 0, time: 0, air: 0, bank: 0 });
+
+  useFrame((_, delta) => {
+    const s = player.current;
+    if (!s) return;
+    rig.root.visible = view === 'behind' || s.mode === 'fly';
+    rig.root.position.set(s.x, s.y, s.z);
+    rig.root.rotation.y = s.facing + Math.PI;
+    const feet = s.y;
+    animateRunner(rig, anim.current, s.mode === 'walk' ? s.speed : 0, s.airborne, s.turnRate, Math.min(delta, 0.05), (x, z) => floorAt(x, z, feet).y);
+  });
+
+  return <primitive object={rig.root} />;
+}
+
 /* --- The runner's movement, and the camera that follows ----------------------------- */
 
 type WalkerProps = {
@@ -637,16 +789,7 @@ type WalkerProps = {
   onNearFence: (near: boolean) => void;
 };
 
-function centreOf(points: [number, number][]): [number, number] {
-  return points.reduce<[number, number]>(
-    (a, [x, z]) => [a[0] + x / points.length, a[1] + z / points.length],
-    [0, 0],
-  );
-}
-
-const fenceCentre = FENCE ? centreOf(FENCE) : null;
-
-/** The shortest way round from angle a to angle b */
+/** The shortest way round to an angle */
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 function Walker({ player, view, reducedMotion, onPlace, onNearFence }: WalkerProps) {
@@ -661,6 +804,8 @@ function Walker({ player, view, reducedMotion, onPlace, onNearFence }: WalkerPro
     const dt = Math.min(delta, 0.05);
     const cam = camera as THREE.PerspectiveCamera;
     const eyes = view === 'eyes';
+    // a wider view at a sprint, unless reduced motion is asked for
+    const kick = reducedMotion ? 0 : THREE.MathUtils.smoothstep(s.speed, RUN, SPRINT);
     let fov = 58;
 
     if (s.mode === 'walk') {
@@ -678,28 +823,25 @@ function Walker({ player, view, reducedMotion, onPlace, onNearFence }: WalkerPro
       if (k.has('KeyD') || k.has('ArrowRight')) side += 1;
       fwd -= s.joy.y;
       side += s.joy.x;
-      let mag = Math.hypot(fwd, side);
+      const mag = Math.hypot(fwd, side);
       if (mag > 1) {
         fwd /= mag;
         side /= mag;
-        mag = 1;
       }
-      const sprinting = k.has('ShiftLeft') || k.has('ShiftRight') || Math.hypot(s.joy.x, s.joy.y) > 0.94;
-      const top = sprinting ? SPRINT : RUN;
-      const sin = Math.sin(s.yaw);
-      const cos = Math.cos(s.yaw);
-      const tx = (-sin * fwd + cos * side) * top;
-      const tz = (-cos * fwd - sin * side) * top;
+      const top = k.has('ShiftLeft') || k.has('ShiftRight') || Math.hypot(s.joy.x, s.joy.y) > 0.94 ? SPRINT : RUN;
+      const tx = (-Math.sin(s.yaw) * fwd + Math.cos(s.yaw) * side) * top;
+      const tz = (-Math.cos(s.yaw) * fwd - Math.sin(s.yaw) * side) * top;
       const grip = s.airborne ? 2.2 : mag > 0 ? 7 : 11;
       s.vx += (tx - s.vx) * Math.min(1, dt * grip);
       s.vz += (tz - s.vz) * Math.min(1, dt * grip);
 
-      // slide along walls: try each axis on its own
-      const nx = s.x + s.vx * dt;
-      if (isFree(nx, s.z, 0.38)) s.x = nx;
+      // slide along walls, one axis at a time; on a bridge, the parapets
+      // keep you on the deck
+      const canStand = (x: number, z: number) =>
+        isFree(x, z, 0.38, s.y) && !(s.onDeck && s.y - floorAt(x, z, s.y).y > 1.2);
+      if (canStand(s.x + s.vx * dt, s.z)) s.x += s.vx * dt;
       else s.vx = 0;
-      const nz = s.z + s.vz * dt;
-      if (isFree(s.x, nz, 0.38)) s.z = nz;
+      if (canStand(s.x, s.z + s.vz * dt)) s.z += s.vz * dt;
       else s.vz = 0;
       s.speed = Math.hypot(s.vx, s.vz);
 
@@ -709,8 +851,8 @@ function Walker({ player, view, reducedMotion, onPlace, onNearFence }: WalkerPro
       else if (s.speed > 0.35) s.facing += wrap(Math.atan2(-s.vx, -s.vz) - s.facing) * Math.min(1, dt * 11);
       s.turnRate = dt > 0 ? wrap(s.facing - before) / dt : 0;
 
-      // feet on the ground; jumping and falling
-      const ground = groundAt(s.x, s.z);
+      // feet on the floor; jumping and falling
+      const floor = floorAt(s.x, s.z, s.y);
       if (s.jump && !s.airborne) {
         s.vy = JUMP;
         s.airborne = true;
@@ -719,24 +861,27 @@ function Walker({ player, view, reducedMotion, onPlace, onNearFence }: WalkerPro
       if (s.airborne) {
         s.vy -= GRAVITY * dt;
         s.y += s.vy * dt;
-        if (s.y <= ground) {
-          s.y = ground;
+        if (s.y <= floor.y) {
+          s.y = floor.y;
           s.vy = 0;
           s.airborne = false;
+          s.onDeck = floor.deck;
         }
-      } else if (s.y - ground > 0.5) {
+      } else if (s.y - floor.y > 0.5) {
         s.airborne = true;
         s.vy = 0;
       } else {
-        s.y += (ground - s.y) * Math.min(1, dt * 20);
+        s.y += (floor.y - s.y) * Math.min(1, dt * 20);
+        s.onDeck = floor.deck;
       }
 
       if (eyes) {
         camera.position.set(s.x, s.y + 1.66, s.z);
         camera.rotation.set(s.pitch, s.yaw, 0, 'YXZ');
-        fov = 66 + 8 * THREE.MathUtils.smoothstep(s.speed, RUN, SPRINT);
+        fov = 66 + 8 * kick;
       } else {
-        // aim over the runner's head, and back off along the view
+        // aim over the runner's head and back off along the view, pulling in
+        // at once when something is in the way and easing back out
         s.camY += (s.y + 1.75 - s.camY) * Math.min(1, dt * (s.airborne ? 4 : 10));
         const cp = Math.cos(s.pitch);
         const dx = -Math.sin(s.yaw) * cp;
@@ -745,23 +890,17 @@ function Walker({ player, view, reducedMotion, onPlace, onNearFence }: WalkerPro
         const want = s.zoom + s.speed * 0.1;
         let room = want;
         for (let t = 0.6; t <= want; t += 0.35) {
-          const px = s.x - dx * t;
-          const py = s.camY - dy * t;
-          const pz = s.z - dz * t;
-          const b = buildingAt(px, pz);
-          if ((b && py < b.top + 0.6) || py < groundAt(px, pz) + 0.25) {
+          if (solidAt(s.x - dx * t, s.camY - dy * t - 0.3, s.z - dz * t)) {
             room = Math.max(0.8, t - 0.45);
             break;
           }
         }
-        // pull in at once when something's in the way; ease back out
         s.camDist = room < s.camDist ? room : s.camDist + (room - s.camDist) * Math.min(1, dt * 2.5);
         const cx = s.x - dx * s.camDist;
         const cz = s.z - dz * s.camDist;
-        const cy = Math.max(s.camY - dy * s.camDist, groundAt(cx, cz) + 0.3);
-        camera.position.set(cx, cy, cz);
+        camera.position.set(cx, Math.max(s.camY - dy * s.camDist, groundAt(cx, cz) + 0.3), cz);
         camera.lookAt(s.x, s.camY, s.z);
-        fov = 58 + 9 * THREE.MathUtils.smoothstep(s.speed, RUN, SPRINT);
+        fov = 58 + 9 * kick;
       }
     } else {
       s.speed = 0;
@@ -771,15 +910,10 @@ function Walker({ player, view, reducedMotion, onPlace, onNearFence }: WalkerPro
       // the flyover drifts on its own unless reduced motion is asked for
       if (!reducedMotion && !s.fly.dragging) s.fly.angle += dt * 0.045;
       const gy = groundAt(FLY_CENTRE.x, FLY_CENTRE.z);
-      camera.position.set(
-        FLY_CENTRE.x + Math.sin(s.fly.angle) * s.fly.radius,
-        gy + s.fly.height,
-        FLY_CENTRE.z + Math.cos(s.fly.angle) * s.fly.radius,
-      );
+      camera.position.set(FLY_CENTRE.x + Math.sin(s.fly.angle) * s.fly.radius, gy + s.fly.height, FLY_CENTRE.z + Math.cos(s.fly.angle) * s.fly.radius);
       camera.lookAt(FLY_CENTRE.x, gy + 25, FLY_CENTRE.z);
     }
 
-    // a wider view at a sprint, eased
     const nextFov = cam.fov + (fov - cam.fov) * Math.min(1, dt * 4);
     if (Math.abs(nextFov - cam.fov) > 0.01) {
       cam.fov = nextFov;
@@ -799,7 +933,7 @@ function Walker({ player, view, reducedMotion, onPlace, onNearFence }: WalkerPro
         lastPlace.current = place;
         onPlace(place);
       }
-      const near = s.mode === 'walk' && !!fenceCentre && Math.hypot(s.x - fenceCentre[0], s.z - fenceCentre[1]) < 16;
+      const near = s.mode === 'walk' && !!FENCE_CENTRE && Math.hypot(s.x - FENCE_CENTRE[0], s.z - FENCE_CENTRE[1]) < 16;
       if (near !== lastNear.current) {
         lastNear.current = near;
         onNearFence(near);
@@ -807,20 +941,5 @@ function Walker({ player, view, reducedMotion, onPlace, onNearFence }: WalkerPro
     }
   }, -2);
 
-  return null;
-}
-
-/* --- Classic: the 1-bit pass ---------------------------------------------------------- */
-
-function OneBit() {
-  const { gl, size, scene, camera } = useThree();
-  const pass = useMemo(() => createOneBitPass(), []);
-  useEffect(() => () => pass.dispose(), [pass]);
-  useEffect(() => {
-    const dpr = gl.getPixelRatio();
-    pass.setSize(Math.round(size.width * dpr), Math.round(size.height * dpr), Math.max(2, Math.round(2 * dpr)));
-  }, [gl, size, pass]);
-  // priority 1: this takes over rendering from the canvas
-  useFrame(() => pass.render(gl, scene, camera as THREE.PerspectiveCamera), 1);
   return null;
 }

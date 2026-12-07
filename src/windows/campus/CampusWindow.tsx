@@ -9,8 +9,8 @@ import { Canvas } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useSettings } from '../../lib/settings';
 import CampusScene from './CampusScene';
-import { initialPlayer, viewpointFor, type Mode, type PlayerState } from './player';
-import { LANDMARKS, groundAt } from './world';
+import { initialPlayer, type Mode, type PlayerState } from './runner';
+import { LANDMARKS, floorAt, viewpointFor } from './world';
 import {
   QUALITY,
   QUALITY_LABEL,
@@ -96,19 +96,21 @@ export default function CampusWindow() {
     if (!l) return;
     const v = viewpointFor(l.x, l.z, l.n);
     const behind = graphics.view === 'behind';
+    const floor = floorAt(v.x, v.z);
     Object.assign(player.current, {
       x: v.x,
       z: v.z,
-      y: groundAt(v.x, v.z),
+      y: floor.y,
       vx: 0,
       vz: 0,
       vy: 0,
       airborne: false,
+      onDeck: floor.deck,
       yaw: v.yaw,
       facing: v.yaw,
       // from behind, look a little lower so the runner and the landmark share the frame
       pitch: behind ? THREE.MathUtils.clamp(v.pitch - 0.1, -1.1, 0.5) : v.pitch,
-      camY: groundAt(v.x, v.z) + 1.75,
+      camY: floor.y + 1.75,
       mode: 'walk' as Mode,
       goal: { n: name, x: v.x, z: v.z },
     });
@@ -118,8 +120,10 @@ export default function CampusWindow() {
 
   const toggleView = () => setCampusGraphics({ view: graphics.view === 'behind' ? 'eyes' : 'behind' });
 
-  /* --- Keyboard: only while the campus has focus ------------------------- */
+  /* --- Keyboard: only while the view itself has focus, so Space, the arrows
+     and V still work the HUD's buttons, menu and radios ------------------- */
   const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.target !== e.currentTarget) return;
     if (e.code === 'Space') {
       e.preventDefault();
       if (!e.repeat) player.current.jump = true;

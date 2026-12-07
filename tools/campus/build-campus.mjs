@@ -143,9 +143,12 @@ function groundAt(x, z) {
 const osm = JSON.parse(readFileSync(join(cache, 'osm.json'), 'utf8'));
 const nodes = new Map();
 const ways = new Map();
+const relations = new Map();
+// Overpass repeats an element when it is both matched and recursed into;
+// the repeat carries no tags, so it must never replace the tagged one
 for (const e of osm.elements) {
-  if (e.type === 'node') nodes.set(e.id, e);
-  else if (e.type === 'way') ways.set(e.id, e);
+  const into = { node: nodes, way: ways, relation: relations }[e.type];
+  if (into && !(into.get(e.id)?.tags && !e.tags)) into.set(e.id, e);
 }
 
 const toLocal = (ids) => {
@@ -242,6 +245,7 @@ const CMU_HEIGHTS = {
   'Gates Center for Computer Science': 38,
   'Gates and Hillman Centers': 38,
   'Hillman Center for Future Generation Technologies': 26,
+  'Scott Hall': 22,
   'Newell-Simon Hall': 24,
   'Hunt Library': 22,
   'Baker Hall': 20,
@@ -267,7 +271,31 @@ const CMU_HEIGHTS = {
   'Cathedral of Learning': 163,
   'Heinz Memorial Chapel': 34,
   'Carnegie Music Hall': 24,
+  // topped out in July 2026, opening in 2027; OSM still maps it as a site
+  'Richard King Mellon Hall of Sciences': 26,
 };
+
+/** Oakland's big neighbours, where OSM's storey counts are plainly short */
+const OAKLAND_HEIGHTS = {
+  'Hillman Library': 22,
+  'William Pitt Union': 22,
+  'Carnegie Museum of Art': 24,
+  'Carnegie Museum of Natural History': 24,
+  'Carnegie Library of Pittsburgh - Main (Oakland)': 24,
+};
+
+/** Stone, not CMU's buff brick; and CMU's glass-and-metal newer buildings */
+const STONE = new Set(['Mellon Institute', ...Object.keys(OAKLAND_HEIGHTS)]);
+const MODERN = new Set([
+  'Gates Center for Computer Science',
+  'Gates and Hillman Centers',
+  'Hillman Center for Future Generation Technologies',
+  'Scott Hall',
+  'Richard King Mellon Hall of Sciences',
+]);
+
+/** Buildings OSM has under another name or none */
+const NAME_BY_ID = { 1511149577: 'Richard King Mellon Hall of Sciences' };
 
 /** Spires and towers that stand above the main block */
 const SPIRES = { 'Heinz Memorial Chapel': 77 };
@@ -278,8 +306,9 @@ const KIND_HEIGHT = {
   university: 15, college: 15, school: 12, hospital: 20, office: 16, parking: 12, yes: 10,
 };
 
-function heightOf(tags) {
-  if (CMU_HEIGHTS[tags.name]) return CMU_HEIGHTS[tags.name];
+function heightOf(tags, part = false) {
+  if (!part && CMU_HEIGHTS[tags.name]) return CMU_HEIGHTS[tags.name];
+  if (!part && OAKLAND_HEIGHTS[tags.name]) return OAKLAND_HEIGHTS[tags.name];
   const h = parseFloat(tags.height);
   if (h > 0) return h;
   const lv = parseFloat(tags['building:levels']);
@@ -291,6 +320,8 @@ function heightOf(tags) {
     red brick, everything else a neutral render */
 function styleOf(tags, cx) {
   const kind = tags.building;
+  if (STONE.has(tags.name)) return 'stone';
+  if (MODERN.has(tags.name)) return 'plain';
   if (['house', 'detached', 'residential', 'apartments', 'terrace', 'semidetached_house', 'garage', 'garages', 'shed'].includes(kind))
     return 'house';
   if (kind === 'university' || kind === 'college' || CMU_HEIGHTS[tags.name]) {
@@ -301,39 +332,144 @@ function styleOf(tags, cx) {
   return 'plain';
 }
 
+function ringHas(x, z, ring) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, zi] = ring[i];
+    const [xj, zj] = ring[j];
+    if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+/* Where OSM splits a building into parts of their own heights (the Cathedral
+   of Learning's setbacks, the Litchfield Towers), the parts are drawn
+   instead of its outline */
+const parts = [];
+for (const w of ways.values()) {
+  const t = w.tags;
+  if (!t?.['building:part'] || t['building:part'] === 'no' || w.nodes[0] !== w.nodes[w.nodes.length - 1]) continue;
+  const ring = cleanRing(toLocal(w.nodes));
+  if (ring.length < 3) continue;
+  const cx = ring.reduce((a, p) => a + p[0], 0) / ring.length;
+  const cz = ring.reduce((a, p) => a + p[1], 0) / ring.length;
+  parts.push({ tags: t, ring, cx, cz, used: false });
+}
+const isPart = new WeakSet();
+
 const buildings = [];
-function addBuilding(tags, outer, holes = []) {
+const footprints = new Map(); // the same outline mapped twice (a way and its relation)
+function addBuilding(tags, outer, holes = [], part = false) {
   let ring = cleanRing(outer);
   if (ring.length < 3) return;
   const cx = ring.reduce((a, p) => a + p[0], 0) / ring.length;
   const cz = ring.reduce((a, p) => a + p[1], 0) / ring.length;
   if (!inBounds([cx, cz])) return;
   if (Math.abs(signedArea(ring)) < 12) return; // sheds and slivers
+  if (!part) {
+    const inside = parts.filter((p) => !p.used && ringHas(p.cx, p.cz, ring));
+    if (inside.length) {
+      for (const p of inside) {
+        p.used = true;
+        const own = parseFloat(p.tags.height) > 0 || parseFloat(p.tags['building:levels']) > 0;
+        const height = own ? {} : { height: String(heightOf(tags)) };
+        addBuilding({ ...p.tags, ...height, name: tags.name, building: tags.building }, p.ring, [], true);
+      }
+      return;
+    }
+  }
   ring = orient(ring, true);
   const inner = holes.map(cleanRing).filter((h) => h.length >= 3).map((h) => orient(h, false));
   // stand it on the lowest ground under its walls, so no wall floats
   let ground = Infinity;
   for (const [x, z] of ring) ground = Math.min(ground, groundAt(x, z));
-  const h = heightOf(tags);
-  const min = parseFloat(tags.min_height) || 0;
+  const h = heightOf(tags, part);
+  // raised parts (skybridges, upper storeys over a passage) start above the ground
+  const min = parseFloat(tags.min_height) || (parseFloat(tags['building:min_level']) || 0) * 3.5;
   const b = { h: Math.round(h * 10) / 10, y: Math.round(ground * 10) / 10, s: styleOf(tags, cx), p: flat(ring) };
   if (inner.length) b.q = inner.map(flat);
-  if (min) b.m = min;
+  if (min > 0 && min < h) b.m = Math.round(min * 10) / 10;
   if (tags.name) b.n = tags.name;
   if (SPIRES[tags.name]) b.t = SPIRES[tags.name];
+  const key = [...b.p].sort((a, c) => a - c).join(',');
+  const twin = footprints.get(key);
+  if (twin !== undefined) {
+    if (b.n && !buildings[twin].n) buildings[twin] = b;
+    return;
+  }
+  footprints.set(key, buildings.length);
+  if (part) isPart.add(b);
   buildings.push(b);
+}
+
+/** A covered footbridge between two buildings: a box held up off the ground,
+    level with the higher end, and at least a storey over the lowest ground */
+function addSkybridge(outer) {
+  const ring = cleanRing(outer);
+  if (ring.length < 3) return;
+  let low = Infinity;
+  let high = -Infinity;
+  for (const [x, z] of ring) {
+    low = Math.min(low, groundAt(x, z));
+    high = Math.max(high, groundAt(x, z));
+  }
+  const floor = Math.max(high + 0.5, low + 4.5);
+  buildings.push({
+    h: Math.round((floor + 4 - low) * 10) / 10,
+    y: Math.round(low * 10) / 10,
+    m: Math.round((floor - low) * 10) / 10,
+    s: 'plain',
+    p: flat(orient(ring, true)),
+  });
 }
 
 for (const w of ways.values()) {
   const t = w.tags;
-  if (!t || !t.building || t.building === 'no') continue;
-  if (w.nodes[0] !== w.nodes[w.nodes.length - 1]) continue;
-  addBuilding(t, toLocal(w.nodes));
+  if (!t || w.nodes[0] !== w.nodes[w.nodes.length - 1]) continue;
+  if (t.man_made === 'bridge' && t.bridge === 'covered') addSkybridge(toLocal(w.nodes));
+  if (!t.building || t.building === 'no') continue;
+  addBuilding(NAME_BY_ID[w.id] ? { ...t, name: NAME_BY_ID[w.id], building: 'university' } : t, toLocal(w.nodes));
 }
-for (const r of osm.elements.filter((e) => e.type === 'relation' && e.tags?.building)) {
-  const outers = assembleRings(r.members.filter((m) => m.type === 'way' && m.role !== 'inner').map((m) => ways.get(m.ref)).filter(Boolean));
-  const inners = assembleRings(r.members.filter((m) => m.type === 'way' && m.role === 'inner').map((m) => ways.get(m.ref)).filter(Boolean));
+/** A relation's member ways by role, following relations nested inside it
+    (Gates is a relation within a relation); bridges are never walls */
+function memberWays(r, inner, seen = new Set()) {
+  if (seen.has(r.id)) return [];
+  seen.add(r.id);
+  return r.members.flatMap((m) => {
+    if (m.type === 'relation') return relations.has(m.ref) ? memberWays(relations.get(m.ref), inner, seen) : [];
+    const w = m.type === 'way' && (m.role === 'inner') === inner ? ways.get(m.ref) : null;
+    return w && w.tags?.man_made !== 'bridge' ? [w] : [];
+  });
+}
+
+for (const r of relations.values()) {
+  if (!r.tags?.building) continue;
+  const outers = assembleRings(memberWays(r, false));
+  const inners = assembleRings(memberWays(r, true));
   for (const o of outers) addBuilding(r.tags, toLocal(o), inners.map(toLocal));
+}
+
+// parts mapped without an outline around them stand on their own
+for (const p of parts) if (!p.used) addBuilding({ ...p.tags, building: 'yes' }, p.ring, [], true);
+
+/* Every piece of a named building shares the roof of its largest piece, so
+   a porch on higher ground doesn't rise above the rest */
+const largest = new Map();
+const area = (b) => {
+  let a = 0;
+  for (let i = 0; i < b.p.length; i += 2) {
+    const j = (i + 2) % b.p.length;
+    a += b.p[i] * b.p[j + 1] - b.p[j] * b.p[i + 1];
+  }
+  return Math.abs(a);
+};
+for (const b of buildings) {
+  if (b.n && !b.m && !isPart.has(b) && (!largest.has(b.n) || area(b) > area(largest.get(b.n)))) largest.set(b.n, b);
+}
+for (const b of buildings) {
+  const main = largest.get(b.n);
+  if (!main || main === b || b.m || isPart.has(b)) continue;
+  b.h = Math.round(Math.max(4, main.y + main.h - b.y) * 10) / 10;
 }
 
 /* --- Roads and paths ------------------------------------------------------------- */
@@ -355,11 +491,16 @@ for (const w of ways.values()) {
   const kind = ['footway', 'path', 'cycleway', 'steps', 'track', 'pedestrian'].includes(t.highway) ? 'walk' : 'road';
   const p = { k: kind, w: width, p: flat(pts) };
   if (t.bridge === 'yes') {
+    // The deck runs straight between the ground at its two ends, where that
+    // is a real grade. Steeper means the 30 m terrain has sagged into the
+    // gap the bridge spans (or the bridge enters a building on an upper
+    // floor), so the deck stays level with the higher end.
     p.b = 1;
-    // a deck at the height of its two ends' ground, never lower than the
-    // ground it crosses
+    let length = 0;
+    for (let i = 1; i < pts.length; i++) length += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
     const ends = [groundAt(...pts[0]), groundAt(...pts[pts.length - 1])];
-    p.y = Math.round(Math.max(...ends) * 10) / 10;
+    const level = Math.abs(ends[0] - ends[1]) > 0.06 * Math.max(length, 1);
+    p.y = (level ? [Math.max(...ends), Math.max(...ends)] : ends).map((v) => Math.round(v * 10) / 10);
   }
   if (t.name) p.n = t.name;
   paths.push(p);
@@ -389,41 +530,6 @@ for (const w of ways.values()) {
   const a = { k, p: flat(orient(ring, true)) };
   if (w.tags.name) a.n = w.tags.name;
   areas.push(a);
-}
-
-/* --- What the ground is, per terrain cell ------------------------------------------
-   0 pavement and town, 1 lawn, 2 woods, 3 sports field, 4 water. Car parks
-   and plazas stay 0 and get crisp shapes of their own in the app. Later
-   kinds win where areas overlap. */
-
-const GROUND_CLASS = { grass: 1, wood: 2, field: 3, water: 4 };
-const groundCls = new Uint8Array(cols * rows);
-for (const kind of ['grass', 'wood', 'field', 'water']) {
-  for (const a of areas.filter((a) => a.k === kind)) {
-    const ring = [];
-    for (let i = 0; i < a.p.length; i += 2) ring.push([a.p[i] / 10, a.p[i + 1] / 10]);
-    const xs = ring.map((p) => p[0]);
-    const zs = ring.map((p) => p[1]);
-    const c0 = Math.max(0, Math.floor((Math.min(...xs) - minX) / CELL));
-    const c1 = Math.min(cols - 1, Math.ceil((Math.max(...xs) - minX) / CELL));
-    const r0 = Math.max(0, Math.floor((Math.min(...zs) - minZ) / CELL));
-    const r1 = Math.min(rows - 1, Math.ceil((Math.max(...zs) - minZ) / CELL));
-    for (let r = r0; r <= r1; r++) {
-      for (let c = c0; c <= c1; c++) {
-        if (pointInRing(minX + c * CELL, minZ + r * CELL, ring)) groundCls[r * cols + c] = GROUND_CLASS[kind];
-      }
-    }
-  }
-}
-
-function pointInRing(x, z, ring) {
-  let inside = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [xi, zi] = ring[i];
-    const [xj, zj] = ring[j];
-    if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
-  }
-  return inside;
 }
 
 /* --- Trees ----------------------------------------------------------------------- */
@@ -528,7 +634,6 @@ const world = {
     cell: CELL,
     base,
     dm: Buffer.from(terrainDm.buffer).toString('base64'),
-    cls: Buffer.from(groundCls.buffer).toString('base64'),
   },
   buildings,
   paths,

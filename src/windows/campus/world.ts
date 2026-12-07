@@ -1,6 +1,8 @@
-/* world — the Carnegie Mellon campus as Three.js geometry, decoded from
+/* world — the Carnegie Mellon campus as data and geometry, decoded from
    src/data/campus.json (built from OpenStreetMap and AWS terrain tiles by
-   tools/campus/build-campus.mjs).
+   tools/campus/build-campus.mjs), and the rules of the place: where the
+   floor is (ground, paths, bridge decks), what you bump into, what a spot
+   is called, and where to stand to see a landmark.
 
    Units are metres in a frame centred on the Cut: x east, z south, y up
    (metres above the lowest ground in the area). Geometry is merged by
@@ -13,28 +15,10 @@ export type BuildingStyle = 'cmu' | 'stone' | 'house' | 'plain';
 type AreaKind = 'grass' | 'wood' | 'field' | 'parking' | 'water' | 'plaza';
 
 type RawWorld = {
-  meta: { origin: [number, number]; generated: string; credit: string };
-  terrain: {
-    cols: number;
-    rows: number;
-    x0: number;
-    z0: number;
-    cell: number;
-    base: number;
-    dm: string;
-    cls: string;
-  };
-  buildings: {
-    h: number;
-    y: number;
-    s: BuildingStyle;
-    p: number[];
-    q?: number[][];
-    m?: number;
-    n?: string;
-    t?: number;
-  }[];
-  paths: { k: 'road' | 'walk'; w: number; p: number[]; b?: 1; y?: number; n?: string }[];
+  terrain: { cols: number; rows: number; x0: number; z0: number; cell: number; dm: string };
+  buildings: { h: number; y: number; s: BuildingStyle; p: number[]; q?: number[][]; m?: number; n?: string; t?: number }[];
+  /** b: a bridge, with its deck's height at either end in y */
+  paths: { k: 'road' | 'walk'; w: number; p: number[]; b?: 1; y?: [number, number]; n?: string }[];
   areas: { k: AreaKind; p: number[]; n?: string }[];
   trees: number[];
   woodTrees: number[];
@@ -44,15 +28,6 @@ type RawWorld = {
 
 const data = raw as unknown as RawWorld;
 
-export const CREDIT = data.meta.credit;
-
-function decodeBase64(s: string): Uint8Array {
-  const bin = atob(s);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
-}
-
 /** decimetre pairs → metre [x, z] points */
 function points(flat: number[]): [number, number][] {
   const out: [number, number][] = [];
@@ -60,18 +35,55 @@ function points(flat: number[]): [number, number][] {
   return out;
 }
 
+function inRing(x: number, z: number, ring: [number, number][]): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, zi] = ring[i];
+    const [xj, zj] = ring[j];
+    if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+/** Distance from a point to a segment, and how far along it the nearest point is */
+function toSegment(x: number, z: number, ax: number, az: number, bx: number, bz: number) {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+  return { d: Math.hypot(ax + dx * t - x, az + dz * t - z), t };
+}
+
+/** A spatial hash: things listed under every cell their box touches */
+function grid<T>(cell: number) {
+  const cells = new Map<string, T[]>();
+  return {
+    add(item: T, x0: number, z0: number, x1: number, z1: number) {
+      for (let gx = Math.floor(x0 / cell); gx <= Math.floor(x1 / cell); gx++) {
+        for (let gz = Math.floor(z0 / cell); gz <= Math.floor(z1 / cell); gz++) {
+          const k = `${gx},${gz}`;
+          const list = cells.get(k);
+          if (list) list.push(item);
+          else cells.set(k, [item]);
+        }
+      }
+    },
+    at(x: number, z: number): T[] {
+      return cells.get(`${Math.floor(x / cell)},${Math.floor(z / cell)}`) ?? [];
+    },
+  };
+}
+
 /* --- Terrain ---------------------------------------------------------------- */
 
 const T = data.terrain;
 const heights = (() => {
-  const dm = new Int16Array(decodeBase64(T.dm).buffer);
-  const h = new Float32Array(dm.length);
-  for (let i = 0; i < dm.length; i++) h[i] = dm[i] / 10;
-  return h;
+  const bin = atob(T.dm);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return Float32Array.from(new Int16Array(bytes.buffer), (v) => v / 10);
 })();
-const groundClass = decodeBase64(T.cls);
 
-export const BOUNDS = {
+const BOUNDS = {
   minX: T.x0,
   minZ: T.z0,
   maxX: T.x0 + (T.cols - 1) * T.cell,
@@ -93,32 +105,12 @@ export function groundAt(x: number, z: number): number {
   );
 }
 
-export type GroundPalette = {
-  pavement: THREE.Color;
-  lawn: THREE.Color;
-  woods: THREE.Color;
-  field: THREE.Color;
-  water: THREE.Color;
-};
-
-export function terrainGeometry(palette: GroundPalette): THREE.BufferGeometry {
-  const n = T.cols * T.rows;
-  const pos = new Float32Array(n * 3);
-  const col = new Float32Array(n * 3);
-  const byClass = [palette.pavement, palette.lawn, palette.woods, palette.field, palette.water];
-  const tmp = new THREE.Color();
+export function terrainGeometry(): THREE.BufferGeometry {
+  const pos = new Float32Array(T.cols * T.rows * 3);
   for (let r = 0; r < T.rows; r++) {
     for (let c = 0; c < T.cols; c++) {
       const i = r * T.cols + c;
-      pos[i * 3] = T.x0 + c * T.cell;
-      pos[i * 3 + 1] = heights[i];
-      pos[i * 3 + 2] = T.z0 + r * T.cell;
-      // a little variation so lawns and woods aren't flat colour
-      const jitter = 0.94 + (((c * 73856093) ^ (r * 19349663)) & 255) / 255 / 8;
-      tmp.copy(byClass[groundClass[i]] ?? palette.pavement).multiplyScalar(jitter);
-      col[i * 3] = tmp.r;
-      col[i * 3 + 1] = tmp.g;
-      col[i * 3 + 2] = tmp.b;
+      pos.set([T.x0 + c * T.cell, heights[i], T.z0 + r * T.cell], i * 3);
     }
   }
   const index: number[] = [];
@@ -130,29 +122,43 @@ export function terrainGeometry(palette: GroundPalette): THREE.BufferGeometry {
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
   g.setIndex(index);
   g.computeVertexNormals();
   return g;
+}
+
+let heightTex: THREE.DataTexture | null = null;
+
+/** The terrain heights as a float texture (for the grass shader), with the
+    grid it covers */
+export function terrainTexture() {
+  if (!heightTex) {
+    heightTex = new THREE.DataTexture(heights, T.cols, T.rows, THREE.RedFormat, THREE.FloatType);
+    heightTex.magFilter = heightTex.minFilter = THREE.NearestFilter;
+    heightTex.needsUpdate = true;
+  }
+  return { texture: heightTex, origin: new THREE.Vector2(T.x0, T.z0), cell: T.cell, size: new THREE.Vector2(T.cols, T.rows) };
 }
 
 /* --- Buildings -------------------------------------------------------------- */
 
 /** One window bay is BAY metres wide; one floor FLOOR metres tall. Facade
     textures hold 4 × 4 of them. */
-export const BAY = 3.3;
-export const FLOOR = 3.8;
+const BAY = 3.3;
+const FLOOR = 3.8;
 const SINK = 2.5; // walls start below the ground, so a slope never shows a gap
 
 export type Building = {
   ring: [number, number][];
   holes: [number, number][][];
+  /** the lowest ground under its walls */
   base: number;
+  /** where its walls start: the base, or higher for a skybridge or an upper storey */
+  bottom: number;
   top: number;
   style: BuildingStyle;
   name?: string;
   spire?: number;
-  /** axis-aligned bounds, for the collision grid */
   box: [number, number, number, number];
   centre: [number, number];
 };
@@ -165,6 +171,7 @@ export const BUILDINGS: Building[] = data.buildings.map((b) => {
     ring,
     holes: (b.q ?? []).map(points),
     base: b.y,
+    bottom: b.y + (b.m ?? 0),
     top: b.y + b.h,
     style: b.s,
     name: b.n,
@@ -211,25 +218,26 @@ function addWalls(out: GeometryParts, ring: [number, number][], y0: number, y1: 
   }
 }
 
-function addRoof(out: GeometryParts, b: Building) {
+/** A flat cap over the footprint at height y, facing up (a roof) or down
+    (the underside of a skybridge) */
+function addCap(out: GeometryParts, b: Building, y: number, up: boolean) {
   const contour = b.ring.map(([x, z]) => new THREE.Vector2(x, z));
   const holes = b.holes.map((h) => h.map(([x, z]) => new THREE.Vector2(x, z)));
-  const tris = THREE.ShapeUtils.triangulateShape(contour, holes);
   const all = [...contour, ...holes.flat()];
-  for (const [a, c, d] of tris) {
-    const p = [all[a], all[c], all[d]];
-    // face up: in x/z with y up, that is (c−a)×(d−a) having a positive y
+  for (const tri of THREE.ShapeUtils.triangulateShape(contour, holes)) {
+    const p = tri.map((k) => all[k]);
+    // this winding faces up when the x/z cross product is negative
     const cross = (p[1].x - p[0].x) * (p[2].y - p[0].y) - (p[1].y - p[0].y) * (p[2].x - p[0].x);
-    const order = cross < 0 ? [0, 1, 2] : [0, 2, 1];
+    const order = cross < 0 === up ? [0, 1, 2] : [0, 2, 1];
     for (const k of order) {
-      out.pos.push(p[k].x, b.top, p[k].y);
-      out.nor.push(0, 1, 0);
+      out.pos.push(p[k].x, y, p[k].y);
+      out.nor.push(0, up ? 1 : -1, 0);
       out.uv.push(p[k].x / 12, p[k].y / 12);
     }
   }
 }
 
-/** Walls and roofs per style, merged */
+/** Walls and roofs (and the undersides of raised parts) per style, merged */
 export function buildingGeometry(): Record<BuildingStyle, { walls: THREE.BufferGeometry; roofs: THREE.BufferGeometry }> {
   const styles: BuildingStyle[] = ['cmu', 'stone', 'house', 'plain'];
   const acc = Object.fromEntries(styles.map((s) => [s, { walls: parts(), roofs: parts() }])) as Record<
@@ -238,58 +246,118 @@ export function buildingGeometry(): Record<BuildingStyle, { walls: THREE.BufferG
   >;
   for (const b of BUILDINGS) {
     const a = acc[b.style];
-    addWalls(a.walls, b.ring, b.base - SINK, b.top, b.base);
-    for (const h of b.holes) addWalls(a.walls, h, b.base - SINK, b.top, b.base);
-    addRoof(a.roofs, b);
+    const raised = b.bottom > b.base;
+    const from = raised ? b.bottom : b.base - SINK;
+    addWalls(a.walls, b.ring, from, b.top, b.base);
+    for (const h of b.holes) addWalls(a.walls, h, from, b.top, b.base);
+    addCap(a.roofs, b, b.top, true);
+    if (raised) addCap(a.roofs, b, b.bottom, false);
   }
   return Object.fromEntries(
     styles.map((s) => [s, { walls: toGeometry(acc[s].walls), roofs: toGeometry(acc[s].roofs) }]),
   ) as Record<BuildingStyle, { walls: THREE.BufferGeometry; roofs: THREE.BufferGeometry }>;
 }
 
-/* --- Roads and paths: ribbons laid on the ground ------------------------------- */
+const buildingGrid = grid<Building>(40);
+for (const b of BUILDINGS) buildingGrid.add(b, ...b.box);
+
+const contains = (b: Building, x: number, z: number) =>
+  x >= b.box[0] && x <= b.box[2] && z >= b.box[1] && z <= b.box[3] && inRing(x, z, b.ring) && !b.holes.some((h) => inRing(x, z, h));
+
+/** The building a point stands in, if any (a courtyard doesn't count) */
+function buildingAt(x: number, z: number): Building | null {
+  return buildingGrid.at(x, z).find((b) => contains(b, x, z)) ?? null;
+}
+
+/** Whether a point in space is inside any building, or underground */
+export function solidAt(x: number, y: number, z: number): boolean {
+  return y < groundAt(x, z) || buildingGrid.at(x, z).some((b) => y >= b.bottom && y <= b.top && contains(b, x, z));
+}
+
+/* --- Roads, paths and bridges ------------------------------------------------- */
+
+/** A stretch of road or path short enough to follow the hill: its ends, its
+    half-width, and the height of its surface at each end */
+type Strip = { ax: number; az: number; bx: number; bz: number; half: number; ya: number; yb: number; bridge: boolean; road: boolean };
+
+const STRIPS: Strip[] = [];
+for (const p of data.paths) {
+  const pts = points(p.p);
+  const dense: [number, number][] = [pts[0]];
+  for (let i = 1; i < pts.length; i++) {
+    const [ax, az] = pts[i - 1];
+    const [bx, bz] = pts[i];
+    const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 5));
+    for (let s = 1; s <= steps; s++) dense.push([ax + ((bx - ax) * s) / steps, az + ((bz - az) * s) / steps]);
+  }
+  let total = 0;
+  for (let i = 1; i < dense.length; i++) total += Math.hypot(dense[i][0] - dense[i - 1][0], dense[i][1] - dense[i - 1][1]);
+  // a bridge's deck runs straight between its two ends' heights, never into
+  // the ground; everything else lies on the ground, a little proud of it
+  const [y0, y1] = p.y ?? [0, 0];
+  const lift = p.b ? 0.4 : p.k === 'road' ? 0.12 : 0.2;
+  let run = 0;
+  const heightAt = (x: number, z: number) =>
+    (p.b ? Math.max(y0 + ((y1 - y0) * run) / (total || 1), groundAt(x, z)) : groundAt(x, z)) + lift;
+  let prev = heightAt(...dense[0]);
+  for (let i = 1; i < dense.length; i++) {
+    const [ax, az] = dense[i - 1];
+    const [bx, bz] = dense[i];
+    run += Math.hypot(bx - ax, bz - az);
+    const next = heightAt(bx, bz);
+    STRIPS.push({ ax, az, bx, bz, half: p.w / 2, ya: prev, yb: next, bridge: !!p.b, road: p.k === 'road' });
+    prev = next;
+  }
+}
+
+const stripGrid = grid<Strip>(16);
+for (const s of STRIPS) {
+  stripGrid.add(s, Math.min(s.ax, s.bx) - s.half, Math.min(s.az, s.bz) - s.half, Math.max(s.ax, s.bx) + s.half, Math.max(s.az, s.bz) + s.half);
+}
+
+/** Piers every 24 m along the bridges, wherever the deck is well above the
+    ground; `along` is how far into the run of bridges this strip starts */
+function piersOf(s: Strip, along: number) {
+  const out: { x: number; z: number; y: number; ux: number; uz: number; w: number }[] = [];
+  const len = Math.hypot(s.bx - s.ax, s.bz - s.az) || 1;
+  for (let d = (24 - (along % 24)) % 24; d < len; d += 24) {
+    const t = d / len;
+    const x = s.ax + (s.bx - s.ax) * t;
+    const z = s.az + (s.bz - s.az) * t;
+    const y = s.ya + (s.yb - s.ya) * t;
+    if (y - groundAt(x, z) < 3.5) continue;
+    out.push({ x, z, y, ux: (s.bx - s.ax) / len, uz: (s.bz - s.az) / len, w: s.road ? s.half * 1.4 : 0.8 });
+  }
+  return out;
+}
+
+const PIERS = (() => {
+  const out: ReturnType<typeof piersOf> = [];
+  let along = 0;
+  for (const s of STRIPS) {
+    if (!s.bridge) continue;
+    out.push(...piersOf(s, along));
+    along += Math.hypot(s.bx - s.ax, s.bz - s.az);
+  }
+  return out;
+})();
 
 export type PathPalette = { road: THREE.Color; walk: THREE.Color; deck: THREE.Color };
 
+/** The surfaces of roads, paths and bridge decks, as ribbons */
 export function pathGeometry(palette: PathPalette): THREE.BufferGeometry {
   const pos: number[] = [];
   const col: number[] = [];
-  const push = (x: number, y: number, z: number, c: THREE.Color) => {
-    pos.push(x, y, z);
-    col.push(c.r, c.g, c.b);
-  };
   // roads first, then walks on top of them where they cross
-  const ordered = [...data.paths].sort((a, b) => (a.k === b.k ? 0 : a.k === 'road' ? -1 : 1));
-  for (const p of ordered) {
-    const pts = points(p.p);
-    const c = p.b ? palette.deck : p.k === 'road' ? palette.road : palette.walk;
-    const lift = p.k === 'road' ? 0.12 : 0.2;
-    const half = p.w / 2;
-    // subdivide so a ribbon follows the hill instead of cutting through it
-    const dense: [number, number][] = [pts[0]];
-    for (let i = 1; i < pts.length; i++) {
-      const [ax, az] = pts[i - 1];
-      const [bx, bz] = pts[i];
-      const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 5));
-      for (let s = 1; s <= steps; s++) dense.push([ax + ((bx - ax) * s) / steps, az + ((bz - az) * s) / steps]);
-    }
-    const yAt = (x: number, z: number) => (p.b ? Math.max(p.y ?? 0, groundAt(x, z)) + 0.4 : groundAt(x, z) + lift);
-    for (let i = 1; i < dense.length; i++) {
-      const [ax, az] = dense[i - 1];
-      const [bx, bz] = dense[i];
-      const len = Math.hypot(bx - ax, bz - az) || 1;
-      const ox = (-(bz - az) / len) * half;
-      const oz = ((bx - ax) / len) * half;
-      const ya = yAt(ax, az);
-      const yb = yAt(bx, bz);
-      // a quad facing up
-      push(ax + ox, ya, az + oz, c);
-      push(bx - ox, yb, bz - oz, c);
-      push(ax - ox, ya, az - oz, c);
-      push(ax + ox, ya, az + oz, c);
-      push(bx + ox, yb, bz + oz, c);
-      push(bx - ox, yb, bz - oz, c);
-    }
+  const ordered = [...STRIPS].sort((a, b) => Number(b.road) - Number(a.road));
+  for (const s of ordered) {
+    const c = s.bridge ? palette.deck : s.road ? palette.road : palette.walk;
+    const len = Math.hypot(s.bx - s.ax, s.bz - s.az) || 1;
+    const ox = (-(s.bz - s.az) / len) * s.half;
+    const oz = ((s.bx - s.ax) / len) * s.half;
+    pos.push(s.ax + ox, s.ya, s.az + oz, s.bx - ox, s.yb, s.bz - oz, s.ax - ox, s.ya, s.az - oz);
+    pos.push(s.ax + ox, s.ya, s.az + oz, s.bx + ox, s.yb, s.bz + oz, s.bx - ox, s.yb, s.bz - oz);
+    for (let k = 0; k < 6; k++) col.push(c.r, c.g, c.b);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -298,23 +366,73 @@ export function pathGeometry(palette: PathPalette): THREE.BufferGeometry {
   return g;
 }
 
+/** What holds the bridges up: a deck slab under each, a parapet along both
+    edges, and the piers */
+export function bridgeGeometry(): THREE.BufferGeometry {
+  const pos: number[] = [];
+  const quad = (a: number[], b: number[], c: number[], d: number[]) => pos.push(...a, ...b, ...c, ...a, ...c, ...d);
+  /** a box from a to b, w wide, between heights a0–a1 at a and b0–b1 at b */
+  const box = (ax: number, az: number, bx: number, bz: number, w: number, a0: number, a1: number, b0: number, b1: number) => {
+    const len = Math.hypot(bx - ax, bz - az) || 1;
+    const ox = (-(bz - az) / len) * (w / 2);
+    const oz = ((bx - ax) / len) * (w / 2);
+    const [L, R, Lb, Rb] = [
+      [ax + ox, az + oz],
+      [ax - ox, az - oz],
+      [bx + ox, bz + oz],
+      [bx - ox, bz - oz],
+    ];
+    quad([L[0], a1, L[1]], [L[0], a0, L[1]], [Lb[0], b0, Lb[1]], [Lb[0], b1, Lb[1]]);
+    quad([Rb[0], b1, Rb[1]], [Rb[0], b0, Rb[1]], [R[0], a0, R[1]], [R[0], a1, R[1]]);
+    quad([L[0], a1, L[1]], [Lb[0], b1, Lb[1]], [Rb[0], b1, Rb[1]], [R[0], a1, R[1]]);
+    quad([L[0], a0, L[1]], [R[0], a0, R[1]], [Rb[0], b0, Rb[1]], [Lb[0], b0, Lb[1]]);
+    quad([R[0], a1, R[1]], [R[0], a0, R[1]], [L[0], a0, L[1]], [L[0], a1, L[1]]);
+    quad([Lb[0], b1, Lb[1]], [Lb[0], b0, Lb[1]], [Rb[0], b0, Rb[1]], [Rb[0], b1, Rb[1]]);
+  };
+  for (const s of STRIPS) {
+    if (!s.bridge) continue;
+    const thick = s.road ? 1.2 : 0.7;
+    box(s.ax, s.az, s.bx, s.bz, s.half * 2, s.ya - thick, s.ya, s.yb - thick, s.yb);
+    const len = Math.hypot(s.bx - s.ax, s.bz - s.az) || 1;
+    for (const side of [1, -1]) {
+      const ox = (-(s.bz - s.az) / len) * (s.half - 0.12) * side;
+      const oz = ((s.bx - s.ax) / len) * (s.half - 0.12) * side;
+      box(s.ax + ox, s.az + oz, s.bx + ox, s.bz + oz, 0.24, s.ya, s.ya + 1.05, s.yb, s.yb + 1.05);
+    }
+  }
+  for (const p of PIERS) {
+    const g = groundAt(p.x, p.z) - 0.5;
+    const top = p.y - 1;
+    box(p.x - p.ux * 0.4, p.z - p.uz * 0.4, p.x + p.ux * 0.4, p.z + p.uz * 0.4, p.w, g, top, g, top);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
 /* --- Car parks and plazas: crisp shapes on the ground ---------------------------- */
 
-export function flatAreaGeometry(kinds: AreaKind[], palette: Partial<Record<AreaKind, THREE.Color>>): THREE.BufferGeometry {
+const LOTS = data.areas.filter((a) => a.k === 'parking' || a.k === 'plaza').map((a) => ({ k: a.k, ring: points(a.p) }));
+const LOT_LIFT = 0.08;
+const lotGrid = grid<[number, number][]>(40);
+for (const { ring } of LOTS) {
+  const xs = ring.map((p) => p[0]);
+  const zs = ring.map((p) => p[1]);
+  lotGrid.add(ring, Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs));
+}
+
+export function lotGeometry(palette: { parking: THREE.Color; plaza: THREE.Color }): THREE.BufferGeometry {
   const pos: number[] = [];
   const col: number[] = [];
-  for (const a of data.areas) {
-    if (!kinds.includes(a.k)) continue;
-    const c = palette[a.k];
-    if (!c) continue;
-    const ring = points(a.p);
-    const contour = ring.map(([x, z]) => new THREE.Vector2(x, z));
+  for (const a of LOTS) {
+    const c = palette[a.k as 'parking' | 'plaza'];
+    const contour = a.ring.map(([x, z]) => new THREE.Vector2(x, z));
     for (const tri of THREE.ShapeUtils.triangulateShape(contour, [])) {
       const p = tri.map((k) => contour[k]);
       const cross = (p[1].x - p[0].x) * (p[2].y - p[0].y) - (p[1].y - p[0].y) * (p[2].x - p[0].x);
-      const order = cross < 0 ? [0, 1, 2] : [0, 2, 1];
-      for (const k of order) {
-        pos.push(p[k].x, groundAt(p[k].x, p[k].y) + 0.08, p[k].y);
+      for (const k of cross < 0 ? [0, 1, 2] : [0, 2, 1]) {
+        pos.push(p[k].x, groundAt(p[k].x, p[k].y) + LOT_LIFT, p[k].y);
         col.push(c.r, c.g, c.b);
       }
     }
@@ -326,17 +444,40 @@ export function flatAreaGeometry(kinds: AreaKind[], palette: Partial<Record<Area
   return g;
 }
 
-/* --- Trees --------------------------------------------------------------------- */
+/* --- Where your feet go ------------------------------------------------------------- */
+
+/** How high a step can be: onto a kerb, or the end of a bridge */
+const STEP = 0.7;
+
+/** The floor under a point: the ground, or the path, car park or plaza laid
+    on it, or a bridge deck no higher than a step above `y` (so you can walk
+    under a bridge without being lifted onto it). `deck` says the floor is a
+    bridge, with a drop beside it. */
+export function floorAt(x: number, z: number, y = Infinity): { y: number; deck: boolean } {
+  const ground = groundAt(x, z);
+  let floor = ground;
+  let deck = false;
+  for (const s of stripGrid.at(x, z)) {
+    const { d, t } = toSegment(x, z, s.ax, s.az, s.bx, s.bz);
+    if (d > s.half) continue;
+    const top = s.ya + (s.yb - s.ya) * t;
+    if ((s.bridge && top > y + STEP) || top <= floor) continue;
+    floor = top;
+    deck = s.bridge && top > ground + 1;
+  }
+  if (floor < ground + LOT_LIFT && lotGrid.at(x, z).some((ring) => inRing(x, z, ring))) floor = ground + LOT_LIFT;
+  return { y: floor, deck };
+}
+
+/* --- Trees ---------------------------------------------------------------------- */
 
 /** [x, z, scale] for every tree, mapped ones and the woods' */
 export const TREES: [number, number, number][] = (() => {
   const out: [number, number, number][] = [];
   const add = (flat: number[], big: boolean) => {
     for (let i = 0; i < flat.length; i += 2) {
-      const x = flat[i] / 10;
-      const z = flat[i + 1] / 10;
-      const s = (big ? 1.05 : 0.85) + (((i * 2654435761) >>> 0) % 1000) / 1000 * 0.55;
-      out.push([x, z, s]);
+      const s = (big ? 1.05 : 0.85) + ((((i * 2654435761) >>> 0) % 1000) / 1000) * 0.55;
+      out.push([flat[i] / 10, flat[i + 1] / 10, s]);
     }
   };
   add(data.trees, false);
@@ -348,107 +489,51 @@ export const TREES: [number, number, number][] = (() => {
 
 export const LANDMARKS = data.landmarks;
 export const FENCE = data.fence ? points(data.fence) : null;
+export const FENCE_CENTRE: [number, number] | null = FENCE
+  ? [FENCE.reduce((a, p) => a + p[0], 0) / FENCE.length, FENCE.reduce((a, p) => a + p[1], 0) / FENCE.length]
+  : null;
 
-/* --- Raw shapes, for painting the ground mask (grass.ts) ------------------------- */
+/* --- What you bump into ------------------------------------------------------------ */
 
-export const AREAS = data.areas.map((a) => ({ k: a.k, ring: points(a.p) }));
-export const PATHS = data.paths.map((p) => ({ k: p.k, w: p.w, bridge: !!p.b, line: points(p.p) }));
+/** Round things in the way: trunks, lamp posts, statues, piers, the Fence */
+type Post = { x: number; z: number; r: number };
+const postGrid = grid<Post>(8);
+const addPost = (x: number, z: number, r: number) => postGrid.add({ x, z, r }, x - r, z - r, x + r, z + r);
 
-/** The terrain grid itself, for shaders that need the ground's height */
-export function terrainGrid() {
-  return { heights, cols: T.cols, rows: T.rows, x0: T.x0, z0: T.z0, cell: T.cell };
+for (const [x, z, s] of TREES) addPost(x, z, 0.3 * s);
+for (const p of PIERS) addPost(p.x, p.z, Math.max(0.5, p.w / 2));
+for (const l of LANDMARKS) {
+  if (l.n === 'Scotty') addPost(l.x, l.z, 1.0);
+  if (l.n === 'Walking to the Sky') addPost(l.x, l.z + 0.6, 3.2);
 }
-
-/* --- Collision: buildings by grid cell ------------------------------------------- */
-
-const GRID = 40;
-const grid = new Map<string, Building[]>();
-for (const b of BUILDINGS) {
-  for (let gx = Math.floor(b.box[0] / GRID); gx <= Math.floor(b.box[2] / GRID); gx++) {
-    for (let gz = Math.floor(b.box[1] / GRID); gz <= Math.floor(b.box[3] / GRID); gz++) {
-      const k = `${gx},${gz}`;
-      const list = grid.get(k);
-      if (list) list.push(b);
-      else grid.set(k, [b]);
-    }
+if (FENCE) {
+  for (let i = 1; i < FENCE.length; i++) {
+    const [ax, az] = FENCE[i - 1];
+    const [bx, bz] = FENCE[i];
+    const n = Math.ceil(Math.hypot(bx - ax, bz - az) / 0.4);
+    for (let k = 0; k <= n; k++) addPost(ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n, 0.35);
   }
 }
 
-function inRing(x: number, z: number, ring: [number, number][]): boolean {
-  let inside = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [xi, zi] = ring[i];
-    const [xj, zj] = ring[j];
-    if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
-  }
-  return inside;
-}
-
-/** The building a point stands in, if any (a courtyard doesn't count) */
-export function buildingAt(x: number, z: number): Building | null {
-  const list = grid.get(`${Math.floor(x / GRID)},${Math.floor(z / GRID)}`);
-  if (!list) return null;
-  for (const b of list) {
-    if (x < b.box[0] || x > b.box[2] || z < b.box[1] || z > b.box[3]) continue;
-    if (inRing(x, z, b.ring) && !b.holes.some((h) => inRing(x, z, h))) return b;
-  }
-  return null;
-}
-
-/** Whether a walker of radius r can stand here */
-export function isFree(x: number, z: number, r = 0.45): boolean {
+/** Whether a body of radius r can stand here with its feet at height y: a
+    building is in the way, a skybridge overhead isn't */
+export function isFree(x: number, z: number, r = 0.45, y = groundAt(x, z)): boolean {
   if (x < BOUNDS.minX + 5 || x > BOUNDS.maxX - 5 || z < BOUNDS.minZ + 5 || z > BOUNDS.maxZ - 5) return false;
-  if (buildingAt(x, z)) return false;
-  for (let a = 0; a < 8; a++) {
-    const t = (a / 8) * Math.PI * 2;
-    if (buildingAt(x + Math.cos(t) * r, z + Math.sin(t) * r)) return false;
+  for (let a = -1; a < 8; a++) {
+    const px = a < 0 ? x : x + Math.cos((a / 8) * Math.PI * 2) * r;
+    const pz = a < 0 ? z : z + Math.sin((a / 8) * Math.PI * 2) * r;
+    if (buildingGrid.at(px, pz).some((b) => b.bottom < y + 2 && b.top > y + 0.5 && contains(b, px, pz))) return false;
   }
-  return true;
-}
-
-/** The named building or landmark nearest a point, within reach */
-export function placeNear(x: number, z: number): string | null {
-  let best: string | null = null;
-  let bestD = 28;
-  for (const l of LANDMARKS) {
-    const d = Math.hypot(l.x - x, l.z - z);
-    if (d < bestD) {
-      bestD = d;
-      best = l.n;
-    }
-  }
-  const inside = buildingAt(x, z);
-  if (inside?.name) return inside.name;
-  let bestB: string | null = null;
-  let bestBD = 22;
-  const list = grid.get(`${Math.floor(x / GRID)},${Math.floor(z / GRID)}`) ?? [];
-  for (const b of list) {
-    if (!b.name) continue;
-    // distance to the nearest wall
-    for (let i = 0; i < b.ring.length; i++) {
-      const [ax, az] = b.ring[i];
-      const [bx, bz] = b.ring[(i + 1) % b.ring.length];
-      const dx = bx - ax;
-      const dz = bz - az;
-      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
-      const d = Math.hypot(ax + dx * t - x, az + dz * t - z);
-      if (d < bestBD) {
-        bestBD = d;
-        bestB = b.name;
-      }
-    }
-  }
-  return best && bestD < bestBD ? best : bestB ?? best;
+  return !postGrid.at(x, z).some((p) => Math.hypot(p.x - x, p.z - z) < p.r + r);
 }
 
 /* --- Street lamps along the footpaths ---------------------------------------------- */
 
-/** [x, z] for a lamp post every 30 m or so along the walks, set at the path's
+/** [x, z] for a lamp post every 30 m or so along the walks, at the path's
     edge, never in a building and never crowding another lamp */
 export const LAMPS: [number, number][] = (() => {
   const out: [number, number][] = [];
   const taken = new Set<string>();
-  const SPACING = 30;
   const near = (x: number, z: number) => {
     const cx = Math.floor(x / 16);
     const cz = Math.floor(z / 16);
@@ -467,7 +552,7 @@ export const LAMPS: [number, number][] = (() => {
       const ux = (bx - ax) / len;
       const uz = (bz - az) / len;
       let d = carry;
-      for (; d < len; d += SPACING) {
+      for (; d < len; d += 30) {
         const off = p.w / 2 + 0.75;
         const x = ax + ux * d - uz * off;
         const z = az + uz * d + ux * off;
@@ -480,3 +565,166 @@ export const LAMPS: [number, number][] = (() => {
   }
   return out;
 })();
+for (const [x, z] of LAMPS) addPost(x, z, 0.2);
+
+/* --- The ground mask ----------------------------------------------------------------- */
+
+let mask: { texture: THREE.DataTexture; origin: THREE.Vector2; size: THREE.Vector2 } | null = null;
+
+/** The map painted at a metre a pixel: R, grass may grow; G, lawn colour;
+    B, woods. Lawns light R and G; paths, plazas, car parks, water and
+    buildings on the ground take R away again. Built once. */
+export function groundMask() {
+  if (mask) return mask;
+  const w = Math.ceil(BOUNDS.maxX - BOUNDS.minX);
+  const h = Math.ceil(BOUNDS.maxZ - BOUNDS.minZ);
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const g = canvas.getContext('2d', { willReadFrequently: true })!;
+  g.fillStyle = '#000';
+  g.fillRect(0, 0, w, h);
+  g.setTransform(1, 0, 0, 1, -BOUNDS.minX, -BOUNDS.minZ);
+  const fillRing = (ring: [number, number][]) => {
+    g.beginPath();
+    ring.forEach(([x, z], i) => (i ? g.lineTo(x, z) : g.moveTo(x, z)));
+    g.closePath();
+    g.fill();
+  };
+  const areas = data.areas.map((a) => ({ k: a.k, ring: points(a.p) }));
+  g.globalCompositeOperation = 'lighter';
+  g.fillStyle = 'rgb(255,255,0)';
+  for (const a of areas) if (a.k === 'grass' || a.k === 'field') fillRing(a.ring);
+  g.fillStyle = 'rgb(0,0,255)';
+  for (const a of areas) if (a.k === 'wood') fillRing(a.ring);
+  g.globalCompositeOperation = 'multiply';
+  g.fillStyle = g.strokeStyle = 'rgb(0,255,255)';
+  for (const a of areas) if (a.k === 'parking' || a.k === 'plaza' || a.k === 'water') fillRing(a.ring);
+  for (const b of BUILDINGS) if (b.bottom - b.base < 2) fillRing(b.ring);
+  g.lineCap = g.lineJoin = 'round';
+  for (const s of STRIPS) {
+    if (s.bridge) continue;
+    g.lineWidth = s.half * 2 + 0.9;
+    g.beginPath();
+    g.moveTo(s.ax, s.az);
+    g.lineTo(s.bx, s.bz);
+    g.stroke();
+  }
+  const texture = new THREE.DataTexture(new Uint8Array(g.getImageData(0, 0, w, h).data), w, h, THREE.RGBAFormat);
+  texture.magFilter = texture.minFilter = THREE.LinearFilter;
+  texture.needsUpdate = true;
+  mask = { texture, origin: new THREE.Vector2(BOUNDS.minX, BOUNDS.minZ), size: new THREE.Vector2(w, h) };
+  return mask;
+}
+
+/* --- Names and views -------------------------------------------------------------------- */
+
+/** The named building or landmark nearest a point, within reach */
+export function placeNear(x: number, z: number): string | null {
+  let best: string | null = null;
+  let bestD = 28;
+  for (const l of LANDMARKS) {
+    const d = Math.hypot(l.x - x, l.z - z);
+    if (d < bestD) {
+      bestD = d;
+      best = l.n;
+    }
+  }
+  const inside = buildingAt(x, z);
+  if (inside?.name) return inside.name;
+  let bestB: string | null = null;
+  let bestBD = 22;
+  for (const b of buildingGrid.at(x, z)) {
+    if (!b.name) continue;
+    for (let i = 0; i < b.ring.length; i++) {
+      const [ax, az] = b.ring[i];
+      const [bx, bz] = b.ring[(i + 1) % b.ring.length];
+      const { d } = toSegment(x, z, ax, az, bx, bz);
+      if (d < bestBD) {
+        bestBD = d;
+        bestB = b.name;
+      }
+    }
+  }
+  return best && bestD < bestBD ? best : (bestB ?? best);
+}
+
+export type Viewpoint = { x: number; z: number; yaw: number; pitch: number };
+
+/** Landmarks that aren't buildings but stand well over a person's head */
+const TALL: Record<string, number> = { 'Walking to the Sky': 30 };
+
+/** Whether a tree stands across the line from (ax, az) to (bx, bz): any
+    crown when looking up at something tall; otherwise only a trunk, since
+    the crowns are above head height */
+function treeBetween(ax: number, az: number, bx: number, bz: number, lookingUp: boolean): boolean {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const len2 = dx * dx + dz * dz || 1;
+  for (const [x, z, s] of TREES) {
+    const t = ((x - ax) * dx + (z - az) * dz) / len2;
+    if (t <= 0 || t >= 1) continue;
+    if (Math.hypot(ax + dx * t - x, az + dz * t - z) < (lookingUp ? 3.1 * s + 0.4 : 0.6)) return true;
+  }
+  return false;
+}
+
+/** Where to stand to see a landmark: back far enough to take in a building
+    (close up for a statue or the Fence), with nothing else in the way,
+    preferring the side that faces the Cut. Looks up at anything tall. */
+export function viewpointFor(tx: number, tz: number, name?: string): Viewpoint {
+  const target = buildingAt(tx, tz);
+  const half = target ? Math.hypot(target.box[2] - target.box[0], target.box[3] - target.box[1]) / 2 : 0;
+  const tall = target ? target.top - target.base : (name && TALL[name]) || 2;
+  const lookUp = !!target || tall > 6;
+  const distances = target
+    ? [half + Math.max(24, tall * 0.6), half + 40, half + 15, half + 70]
+    : lookUp
+      ? [tall * 0.8, tall, tall * 0.6, tall * 1.4]
+      : [11, 15, 8, 22];
+  const toward = Math.atan2(0 - tz, 0 - tx);
+  const face = (x: number, z: number): Viewpoint => {
+    const d = Math.hypot(tx - x, tz - z);
+    const rise = lookUp ? Math.min(tall * 0.45, 40) - 1.7 : -0.8;
+    return {
+      x,
+      z,
+      yaw: Math.atan2(-(tx - x), -(tz - z)),
+      pitch: Math.max(-0.15, Math.min(0.5, Math.atan2(rise, Math.max(1, d - half * 0.7)))),
+    };
+  };
+
+  // first with nothing in the way, trees included; then minding only buildings
+  for (const mindTrees of [true, false]) {
+    for (const d of distances) {
+      for (let k = 0; k < 24; k++) {
+        const a = toward + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (Math.PI / 12);
+        const x = tx + Math.cos(a) * d;
+        const z = tz + Math.sin(a) * d;
+        if (!isFree(x, z, target ? 4 : 3)) continue;
+        // sampled finely enough to catch a corner; something small also
+        // wants a metre clear either side of the line
+        const ux = (tx - x) / d;
+        const uz = (tz - z) / d;
+        const sides = target ? [] : [-1, 1];
+        let clear = !mindTrees || !treeBetween(x, z, tx, tz, lookUp);
+        for (let t = 1; clear && t < d - 1; t += 0.75) {
+          const hit = buildingAt(x + ux * t, z + uz * t);
+          if (target && hit === target) break;
+          clear = !hit && sides.every((o) => !buildingAt(x + ux * t - uz * o, z + uz * t + ux * o));
+        }
+        if (clear) return face(x, z);
+      }
+    }
+  }
+  // nowhere clear: settle for anywhere free
+  for (const d of distances) {
+    for (let k = 0; k < 24; k++) {
+      const a = toward + (k / 24) * Math.PI * 2;
+      const x = tx + Math.cos(a) * d;
+      const z = tz + Math.sin(a) * d;
+      if (isFree(x, z)) return face(x, z);
+    }
+  }
+  return face(tx, tz + 30);
+}
