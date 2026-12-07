@@ -91,6 +91,11 @@
   height: 15px;
 }
 
+:root[data-theme="modern"] .menu-glyph--appearance {
+  width: 15px;
+  height: 15px;
+}
+
 /* Keyboard focus: the ring hugs the rounded label, inside the bar */
 :root[data-theme="modern"] .menu-title-label:focus-visible {
   outline: none;

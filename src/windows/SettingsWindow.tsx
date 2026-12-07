@@ -12,6 +12,7 @@ import {
   type Theme,
 } from '../lib/settings';
 import { WALLPAPERS } from '../lib/wallpapers';
+import { centreOf, switchTheme } from '../lib/themeSwitch';
 import {
   getSfxVolume,
   isSfxMuted,
@@ -70,7 +71,7 @@ export default function SettingsWindow({ onReplayTour }: SettingsWindowProps) {
                 name="settings-theme"
                 value={t.id}
                 checked={settings.theme === t.id}
-                onChange={() => updateSettings({ theme: t.id })}
+                onChange={(e) => switchTheme(t.id, centreOf(e.currentTarget.closest('label')))}
               />
               <ThemePreview theme={t.id} />
               <span className="settings-theme-name">{t.name}</span>

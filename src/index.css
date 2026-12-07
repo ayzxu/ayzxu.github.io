@@ -255,3 +255,19 @@ body.mac-busy * {
 .animate-blink {
   animation: blink 1.1s steps(1) infinite;
 }
+
+/* Theme switch (src/lib/themeSwitch.ts): the new look is revealed over the
+   old one through a growing circle, so neither page cross-fades */
+:root.theme-switching::view-transition-old(root),
+:root.theme-switching::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+:root.theme-switching::view-transition-old(root) {
+  z-index: 1;
+}
+
+:root.theme-switching::view-transition-new(root) {
+  z-index: 2;
+}

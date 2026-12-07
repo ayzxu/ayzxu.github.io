@@ -11,6 +11,7 @@ import {
   subscribeSfx,
 } from '../lib/sounds';
 import { getSettings, settingsTitle, useSettings } from '../lib/settings';
+import { centreOf, switchTheme } from '../lib/themeSwitch';
 import type { WindowId } from './windowConfig';
 
 type MenuEntry =
@@ -436,6 +437,17 @@ export default function MenuBar({
           )}
         </div>
 
+        {/* The look, Classic or Modern, one press from anywhere */}
+        <button
+          type="button"
+          className="menu-sfx menu-theme"
+          onClick={(e) => switchTheme(modern ? 'classic' : 'modern', centreOf(e.currentTarget))}
+          title={modern ? 'Switch to the Classic look' : 'Switch to the Modern look'}
+          aria-label={modern ? 'Switch to the Classic look' : 'Switch to the Modern look'}
+        >
+          {modern ? <ModernAppearanceGlyph /> : <ClassicAppearanceGlyph />}
+        </button>
+
         <div className="menu-clock">
           {modern && <span className="menu-clock-date">{date}</span>}
           {clock}
@@ -489,6 +501,28 @@ function ModernAppleGlyph() {
         fill="currentColor"
         d="M7 5.2C6.2 4.6 5.2 4.3 4.2 4.3 2 4.3.5 6.2.5 9c0 3.5 2.1 7.5 3.9 7.5.9 0 1.4-.5 2.6-.5s1.6.5 2.6.5c1.6 0 3-2.3 3.7-4.1-1.5-.7-2.4-2-2.4-3.5 0-1.3.7-2.3 1.7-3-.8-1.1-2-1.6-3-1.6s-1.8.4-2.6.9z"
       />
+    </svg>
+  );
+}
+
+/* Appearance: a circle half dark, half light. Classic draws it on the
+   pixel grid; Modern draws it smooth. */
+function ClassicAppearanceGlyph() {
+  return (
+    <svg className="h-3.5 w-3.5" viewBox="0 0 14 14" aria-hidden shapeRendering="crispEdges">
+      <path
+        fill="currentColor"
+        d="M5 0h4v1h-4zM3 1h2v1h-2zM7 1h4v1h-4zM2 2h1v1h-1zM7 2h5v1h-5zM1 3h1v1h-1zM7 3h6v1h-6zM1 4h1v1h-1zM7 4h6v1h-6zM0 5h1v1h-1zM7 5h7v1h-7zM0 6h1v1h-1zM7 6h7v1h-7zM0 7h1v1h-1zM7 7h7v1h-7zM0 8h1v1h-1zM7 8h7v1h-7zM1 9h1v1h-1zM7 9h6v1h-6zM1 10h1v1h-1zM7 10h6v1h-6zM2 11h1v1h-1zM7 11h5v1h-5zM3 12h2v1h-2zM7 12h4v1h-4zM5 13h4v1h-4z"
+      />
+    </svg>
+  );
+}
+
+function ModernAppearanceGlyph() {
+  return (
+    <svg className="menu-glyph menu-glyph--appearance" viewBox="0 0 16 16" aria-hidden>
+      <circle cx="8" cy="8" r="6.6" fill="none" stroke="currentColor" strokeWidth="1.5" />
+      <path fill="currentColor" d="M8 1.4a6.6 6.6 0 0 1 0 13.2z" />
     </svg>
   );
 }
