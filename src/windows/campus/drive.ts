@@ -68,9 +68,9 @@ const GRAVITY = 22;
 const HOP = 3.3;
 /* Off a crest: lighter gravity, the springs' rebound (m/s up per m/s of
    speed), and the least speed that leaves the ground */
-const AIR_GRAVITY = 14;
-const REBOUND = 0.02;
-const LAUNCH_SPEED = 11;
+const AIR_GRAVITY = 9.8;
+const REBOUND = 0.032;
+const LAUNCH_SPEED = 9.5;
 /* seconds ahead the ground must stay clear below the flight for it to count */
 const CREST_CHECKS = [0.15, 0.3, 0.45];
 
@@ -201,7 +201,7 @@ function crestLaunch(r: RideState, dir: { x: number; z: number }): number | null
     const ahead = groundAt(r.x + sx * v * t, r.z + sz * v * t) - here;
     if (ahead > vy * t - 0.5 * AIR_GRAVITY * t * t - 0.15) return null;
   }
-  return clamp(vy, 0, 9);
+  return clamp(vy, 0, 10);
 }
 
 /** How hard a drift turns (× the ride's drift turn) for steering `into`
@@ -467,7 +467,9 @@ export function stepRide(r: RideState, spec: Spec, input: RideInput | null, dt: 
       r.groundVy = 0;
     }
   } else if (r.y - rest > 0.45) {
+    // off a ledge: at speed it sails, like off a crest
     r.airborne = true;
+    r.launched = Math.abs(r.speed) > LAUNCH_SPEED;
     r.vy = clamp(r.groundVy, 0, 7);
   } else if (Math.abs(r.speed) > LAUNCH_SPEED && !r.onDeck && (launch = crestLaunch(r, dir)) !== null) {
     // speeding over the brow of a hill: the ground falls away faster than

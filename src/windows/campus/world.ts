@@ -11,6 +11,7 @@
 import * as THREE from 'three';
 import raw from '../../data/campus.json';
 import { sfx } from './sfx';
+import { baseFor, layoutPitches, pitchLocal, pitchWorld, trackLoop, type Pitch } from './sports';
 
 export type BuildingStyle = 'cmu' | 'stone' | 'house' | 'plain' | 'limestone' | 'aluminium' | 'zinc' | 'glass' | 'concrete';
 export const STYLES: BuildingStyle[] = ['cmu', 'stone', 'house', 'plain', 'limestone', 'aluminium', 'zinc', 'glass', 'concrete'];
@@ -133,6 +134,104 @@ const heights = (() => {
   return Float32Array.from(new Int16Array(bytes.buffer), (v) => v / 10);
 })();
 
+/* --- The playing fields, and the level ground they're laid on ------------------ */
+
+export const { pitches: PITCHES, track: TRACK } = layoutPitches(data.areas.filter((a) => a.k === 'field').map((a) => ({ ring: points(a.p), name: a.n })));
+
+/** The ground a pitch (or the track) needs flat: its rectangle, plus a metre */
+type Zone = Pick<Pitch, 'x' | 'z' | 'ux' | 'uz'> & { hu: number; hv: number };
+const ZONES: Zone[] = [
+  ...PITCHES.filter((p) => p.kind !== 'baseball').map((p) => ({ ...p, hu: p.len / 2 + p.run[0] + 1, hv: p.wid / 2 + p.run[1] + 1 })),
+  ...(TRACK ? [{ ...TRACK, hu: TRACK.straight / 2 + TRACK.radius + TRACK.lanes * TRACK.lane + 2, hv: TRACK.radius + TRACK.lanes * TRACK.lane + 2 }] : []),
+];
+
+/** How far a point is outside a zone (0 inside it) */
+function outside(zn: Zone, x: number, z: number) {
+  const [u, v] = pitchLocal(zn, x, z);
+  return Math.hypot(Math.max(0, Math.abs(u) - zn.hu), Math.max(0, Math.abs(v) - zn.hv));
+}
+
+/** Level the ground under each pitch: the terrain tiles are 8 m apart and
+    a metre or two out, enough to tilt a tennis court like a ramp. Pitches
+    side by side share one level (the middle of what's under them), and the
+    ground eases back to the hills over the next 8 m. Within a few metres of
+    a building it's left alone, so no door ends up in a bank. */
+(function level() {
+  const at = (x: number, z: number) => {
+    const gx = Math.min(T.cols - 1.001, Math.max(0, (x - T.x0) / T.cell));
+    const gz = Math.min(T.rows - 1.001, Math.max(0, (z - T.z0) / T.cell));
+    const c = Math.floor(gx);
+    const r = Math.floor(gz);
+    const fx = gx - c;
+    const fz = gz - r;
+    const i = r * T.cols + c;
+    const [a, b, d] = [heights[i], heights[i + 1], heights[i + T.cols]];
+    if (fx + fz <= 1) return a + (b - a) * fx + (d - a) * fz;
+    const e = heights[i + T.cols + 1];
+    return e + (d - e) * (1 - fx) + (b - e) * (1 - fz);
+  };
+  // neighbours (less than 16 m apart) share a level
+  const group = ZONES.map((_, i) => i);
+  const root = (i: number): number => (group[i] === i ? i : (group[i] = root(group[i])));
+  const corners = (zn: Zone) =>
+    [
+      [1, 1],
+      [1, -1],
+      [-1, 1],
+      [-1, -1],
+    ].map(([a, b]) => [zn.x + zn.ux * zn.hu * a - zn.uz * zn.hv * b, zn.z + zn.uz * zn.hu * a + zn.ux * zn.hv * b]);
+  for (let i = 0; i < ZONES.length; i++)
+    for (let j = i + 1; j < ZONES.length; j++) {
+      const near = corners(ZONES[i]).some(([x, z]) => outside(ZONES[j], x, z) < 16) || corners(ZONES[j]).some(([x, z]) => outside(ZONES[i], x, z) < 16);
+      if (near) group[root(i)] = root(j);
+    }
+  const walls = data.buildings.map((b) => points(b.p));
+  const FADE = 8;
+  for (const g of new Set(ZONES.map((_, i) => root(i)))) {
+    const zones = ZONES.filter((_, i) => root(i) === g);
+    const samples: number[] = [];
+    for (const zn of zones)
+      for (let u = -zn.hu; u <= zn.hu; u += 2)
+        for (let v = -zn.hv; v <= zn.hv; v += 2) samples.push(at(zn.x + zn.ux * u - zn.uz * v, zn.z + zn.uz * u + zn.ux * v));
+    samples.sort((a, b) => a - b);
+    const h = samples[samples.length >> 1];
+    // the grid points within reach, and the walls near them
+    let x0 = Infinity;
+    let z0 = Infinity;
+    let x1 = -Infinity;
+    let z1 = -Infinity;
+    for (const zn of zones)
+      for (const [x, z] of corners(zn)) {
+        x0 = Math.min(x0, x - FADE - T.cell);
+        z0 = Math.min(z0, z - FADE - T.cell);
+        x1 = Math.max(x1, x + FADE + T.cell);
+        z1 = Math.max(z1, z + FADE + T.cell);
+      }
+    const near = walls.filter((ring) => ring.some(([x, z]) => x > x0 - 60 && x < x1 + 60 && z > z0 - 60 && z < z1 + 60));
+    const changes: [number, number][] = [];
+    for (let r = Math.max(0, Math.floor((z0 - T.z0) / T.cell)); r <= Math.min(T.rows - 1, Math.ceil((z1 - T.z0) / T.cell)); r++)
+      for (let c = Math.max(0, Math.floor((x0 - T.x0) / T.cell)); c <= Math.min(T.cols - 1, Math.ceil((x1 - T.x0) / T.cell)); c++) {
+        const x = T.x0 + c * T.cell;
+        const z = T.z0 + r * T.cell;
+        let w = 0;
+        // flat a cell's width beyond the zone, so every ground triangle
+        // under it is flat; then easing back
+        for (const zn of zones) w = Math.max(w, Math.min(1, 1 - (outside(zn, x, z) - T.cell) / FADE));
+        if (w <= 0) continue;
+        let wall = Infinity;
+        for (const ring of near)
+          for (let k = 0; k < ring.length; k++) {
+            const [ax, az] = ring[k];
+            const [bx, bz] = ring[(k + 1) % ring.length];
+            wall = Math.min(wall, toSegment(x, z, ax, az, bx, bz).d);
+          }
+        w *= Math.min(1, Math.max(0, (wall - 1.5) / 3));
+        if (w > 0) changes.push([r * T.cols + c, heights[r * T.cols + c] + (h - heights[r * T.cols + c]) * w]);
+      }
+    for (const [i, y] of changes) heights[i] = y;
+  }
+})();
+
 const BOUNDS = {
   minX: T.x0,
   minZ: T.z0,
@@ -159,6 +258,20 @@ export function groundAt(x: number, z: number): number {
   if (fx + fz <= 1) return a + (b - a) * fx + (d - a) * fz;
   const e = heights[i + T.cols + 1];
   return e + (d - e) * (1 - fx) + (b - e) * (1 - fz);
+}
+
+/** The ground's triangles that touch a box, as flat [x, y, z] × 3 each
+    (split as groundAt splits them) */
+export function terrainTriangles(x0: number, z0: number, x1: number, z1: number): number[] {
+  const out: number[] = [];
+  const c0 = Math.max(0, Math.floor((x0 - T.x0) / T.cell));
+  const c1 = Math.min(T.cols - 2, Math.floor((x1 - T.x0) / T.cell));
+  const r0 = Math.max(0, Math.floor((z0 - T.z0) / T.cell));
+  const r1 = Math.min(T.rows - 2, Math.floor((z1 - T.z0) / T.cell));
+  const at = (c: number, r: number) => [T.x0 + c * T.cell, heights[r * T.cols + c], T.z0 + r * T.cell];
+  for (let r = r0; r <= r1; r++)
+    for (let c = c0; c <= c1; c++) out.push(...at(c, r), ...at(c, r + 1), ...at(c + 1, r), ...at(c + 1, r), ...at(c, r + 1), ...at(c + 1, r + 1));
+  return out;
 }
 
 export function terrainGeometry(): THREE.BufferGeometry {
@@ -1120,6 +1233,56 @@ export function groundMask() {
   g.fillStyle = g.strokeStyle = 'rgb(0,255,255)';
   for (const a of areas) if (a.k === 'parking' || a.k === 'plaza' || a.k === 'water') fillRing(a.ring);
   for (const b of BUILDINGS) if (b.bottom - b.base < 2) fillRing(b.ring);
+  // no grass through the pitches' paint, the track, or a diamond's dirt
+  const diamonds: [number, number][][] = [];
+  for (const p of PITCHES) {
+    if (p.kind === 'baseball') {
+      // the dirt (Sports.tsx paints the same), but the grass inside the
+      // base paths grows
+      const base = baseFor(p);
+      const home = -p.len / 2 + 6;
+      const d = base / Math.SQRT2;
+      const [mx, mz] = pitchWorld(p, home + base * 0.7, 0);
+      g.beginPath();
+      g.arc(mx, mz, base * 1.05, 0, Math.PI * 2);
+      g.fill();
+      diamonds.push(
+        [
+          [home + 2.6, 0],
+          [home + d, -d + 1.6],
+          [home + 2 * d - 2.6, 0],
+          [home + d, d - 1.6],
+        ].map(([u, v]) => pitchWorld(p, u, v)),
+      );
+      continue;
+    }
+    if (TRACK && Math.hypot(TRACK.x - p.x, TRACK.z - p.z) < 1) {
+      // the turf inside the track only reaches its inside edge
+      fillRing(trackLoop(TRACK, 0).map(({ x, z }) => [x, z]));
+      continue;
+    }
+    const hu = p.len / 2 + p.run[0];
+    const hv = p.wid / 2 + p.run[1];
+    fillRing(
+      [
+        [hu, hv],
+        [hu, -hv],
+        [-hu, -hv],
+        [-hu, hv],
+      ].map(([u, v]) => pitchWorld(p, u, v)),
+    );
+  }
+  if (TRACK) {
+    g.lineWidth = TRACK.lanes * TRACK.lane + 1.2;
+    g.beginPath();
+    for (const { x, z } of trackLoop(TRACK, (TRACK.lanes * TRACK.lane) / 2)) g.lineTo(x, z);
+    g.closePath();
+    g.stroke();
+  }
+  g.globalCompositeOperation = 'lighter';
+  g.fillStyle = 'rgb(255,0,0)';
+  for (const ring of diamonds) fillRing(ring);
+  g.globalCompositeOperation = 'multiply';
   g.lineCap = g.lineJoin = 'round';
   for (const s of STRIPS) {
     if (s.bridge) continue;

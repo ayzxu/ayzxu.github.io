@@ -2,7 +2,8 @@
    physics says, turned, pitched and banked, wheels rolling and the front
    steering (against the turn, in a drift), the brake light on when you
    brake, sparks off the back tyres in a drift in the colour of the
-   mini-turbo it's charged, and flames from the exhaust in a boost. */
+   mini-turbo it's charged, flames from the exhaust in a boost, and black
+   rubber left on the ground behind a hard stop or a drift. */
 
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
@@ -10,8 +11,12 @@ import * as THREE from 'three';
 import { buildVehicle, specFor, type Garage } from './vehicle';
 import { along } from './drive';
 import { Particles } from './particles';
+import { SkidMarks } from './skids';
 import type { PlayerState } from './runner';
 import { sim } from './sim';
+
+/** How wide each body's back tyres lay rubber (metres) */
+const TYRE = { sport: 0.15, scooter: 0.11, kart: 0.2, buggy: 0.07 } as const;
 
 /** Spark colours for each mini-turbo: none yet, blue, orange, purple */
 const TIER = ['#ffe6b0', '#3fa9ff', '#ff8a1f', '#c74bff'].map((c) => new THREE.Color(c));
@@ -32,6 +37,9 @@ export function Ride({
   useEffect(() => () => rig.dispose(), [rig]);
   const sparks = useMemo(() => new Particles(320, 0.09, 13), []);
   useEffect(() => () => sparks.dispose(), [sparks]);
+  const skids = useMemo(() => new SkidMarks(), []);
+  useEffect(() => () => skids.dispose(), [skids]);
+  const clock = useRef(0);
   const owed = useRef(0);
   const at = useMemo(() => new THREE.Vector3(), []);
 
@@ -51,6 +59,18 @@ export function Ride({
     if (rig.steeringWheel) rig.steeringWheel.rotation.y = rig.steer[0].rotation.y * 2.6;
     for (const w of rig.wheels) w.group.rotation.x = r.rolled / w.r;
     rig.tail.emissiveIntensity = r.braking ? 7 : 1.4;
+
+    // rubber: a hard stop from speed, or any drift, on the ground
+    clock.current += dt;
+    skids.tick(clock.current);
+    const v = Math.abs(r.speed);
+    const dark = r.airborne || s.mode !== 'ride' ? 0 : r.drift ? 0.34 + 0.08 * r.tier : r.braking && v > 4 ? 0.55 * Math.min(1, (v - 3) / 7) : 0;
+    if (dark > 0) rig.root.updateMatrixWorld(true);
+    const ahead = along(r.heading + r.slide);
+    rig.rear.forEach((p, k) => {
+      if (dark > 0) p.getWorldPosition(at);
+      skids.tyre(k, at.x, at.y - 0.01, at.z, ahead.x, ahead.z, TYRE[garage.body], dark);
+    });
 
     // sparks and flames
     const glow = modern ? 1 : 0.4;
@@ -96,6 +116,7 @@ export function Ride({
     <>
       <primitive object={rig.root} />
       <primitive object={sparks.points} />
+      <primitive object={skids.mesh} />
     </>
   );
 }

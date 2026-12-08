@@ -52,12 +52,14 @@ import { Sound } from './Sound';
 import { sfx } from './sfx';
 import { sim } from './sim';
 import { PHOTO_FOV, photo } from './photo';
-import { animateRunner, buildRunner, poseRider, poseThrow, type PlayerState, type RunnerAnim } from './runner';
+import { animateRunner, buildRunner, fitRig, poseFigure, poseRider, poseThrow, type FigureRest, type PlayerState, type RunnerAnim } from './runner';
+import { HumanCrowd, loadHumans } from './humans';
 import { along, stepRide, syncRider, type RideInput } from './drive';
 import { specFor, type Garage, type Spec } from './vehicle';
 import { Ride } from './Ride';
 import { Snowballs } from './Snowballs';
 import { Trial } from './Trial';
+import { Sports } from './Sports';
 import { stepTrial, trialInput } from './trial';
 import {
   CROWN_SHAPES,
@@ -185,6 +187,7 @@ export default function CampusScene({
       />
       <Atmosphere modern={modern} still={reducedMotion} graphics={graphics} season={season} quality={quality} player={player} light={light} />
       <Ground modern={modern} />
+      <Sports />
       <Buildings modern={modern} light={light} />
       <Trees modern={modern} still={reducedMotion} season={season} />
       {season === 'winter' && graphics.clouds && <Snowfall still={reducedMotion} light={light} />}
@@ -1232,6 +1235,27 @@ function Runner({
   const rig = useMemo(() => buildRunner(), []);
   useEffect(() => () => rig.dispose(), [rig]);
   const anim = useRef<RunnerAnim>({ phase: 0, time: 0, air: 0, bank: 0 });
+  // the same MakeHuman body as the people, once it's here
+  const [figure, setFigure] = useState<{ human: HumanCrowd; model: number; rest: FigureRest } | null>(null);
+  useEffect(() => {
+    let live = true;
+    let made: HumanCrowd | null = null;
+    loadHumans().then((set) => {
+      if (!live || !set) return;
+      made = new HumanCrowd(set, 1);
+      const model = Math.max(
+        0,
+        set.models.findIndex((m) => m.name === 'jacket' && m.sex === 'male'),
+      );
+      const rest = fitRig(rig, set.models[model].skeleton);
+      made.colours(0, new THREE.Color('#c8977a'), new THREE.Color('#1c1613'), new THREE.Color('#a01b2e'), new THREE.Color('#2e4164'), 0.15);
+      setFigure({ human: made, model, rest });
+    });
+    return () => {
+      live = false;
+      made?.dispose();
+    };
+  }, [rig]);
 
   useFrame((_, delta) => {
     const s = player.current;
@@ -1275,7 +1299,25 @@ function Runner({
     }
   });
 
-  return <primitive object={rig.root} />;
+  // after the pose: the figure follows the rig's joints
+  useFrame(() => {
+    if (!figure) return;
+    const { human, model, rest } = figure;
+    human.begin();
+    if (rig.root.visible) {
+      rig.root.updateMatrixWorld(true);
+      poseFigure(rig, rest, human, 0);
+      human.draw(model, 0, 0);
+    }
+    human.end();
+  });
+
+  return (
+    <>
+      <primitive object={rig.root} />
+      {figure && <primitive object={figure.human.meshes[figure.model][0]} />}
+    </>
+  );
 }
 
 /* --- Photo mode's free camera ----------------------------------------------------- */
