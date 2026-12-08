@@ -24,7 +24,7 @@ import { launchQuery } from '../../lib/launchQuery';
 import CampusScene, { type HudEls } from './CampusScene';
 import { initialPlayer, parkBeside, type Mode, type PlayerState } from './runner';
 import { dismount, mount, syncRider } from './drive';
-import { LANDMARKS, floorAt, isFree, viewpointFor } from './world';
+import { CHESS_TABLE, LANDMARKS, floorAt, isFree, viewpointFor } from './world';
 import { LOOK_LABEL, PHOTO_FOV, forgetSharedView, photo, readSharedView, shareLink, type Look, type SharedView } from './photo';
 import {
   MESSAGE_MAX,
@@ -211,6 +211,8 @@ const VIEW_LABEL: Record<View, string> = { behind: 'Behind', eyes: 'First person
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 
 type Panel = 'settings' | 'garage' | 'paint' | null;
+/** the Go to… entry for the chess table */
+const CHESS = '__chess';
 
 /** The race's clock, the split against the best run at the last gate, and
     the section you're in with what to do there. Written straight to the page
@@ -321,7 +323,7 @@ function KickHud({ touch, onChange }: { touch: boolean; onChange: () => void }) 
   );
 }
 
-export default function CampusWindow() {
+export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: 'chess') => void } = {}) {
   const { theme } = useSettings();
   const graphics = useCampusGraphics();
   const reducedMotion = useMedia('(prefers-reduced-motion: reduce)');
@@ -349,6 +351,7 @@ export default function CampusWindow() {
   const [place, setPlace] = useState<string | null>(null);
   const [nearFence, setNearFence] = useState(false);
   const [nearField, setNearField] = useState(false);
+  const [nearChess, setNearChess] = useState(false);
   const [kicking, setKicking] = useState<KickPhase>('off');
   /** re-render the kick's panel when its state changes */
   const [, setKickSeen] = useState(0);
@@ -377,6 +380,13 @@ export default function CampusWindow() {
   const onPlace = useCallback((name: string | null) => setPlace(name), []);
   const onNearFence = useCallback((near: boolean) => setNearFence(near), []);
   const onNearField = useCallback((near: boolean) => setNearField(near), []);
+  const onNearChess = useCallback((near: boolean) => setNearChess(near), []);
+  // at the chess table: the Chess app opens on the desktop, the mouse freed for it
+  const playChess = () => {
+    if (!onOpenWindow) return;
+    if (document.pointerLockElement) document.exitPointerLock();
+    onOpenWindow('chess');
+  };
   const onKickChange = useCallback(() => {
     setKicking(kick.phase);
     setKickSeen(kick.version);
@@ -553,7 +563,7 @@ export default function CampusWindow() {
   };
 
   const goTo = (name: string) => {
-    const l = LANDMARKS.find((m) => m.n === name);
+    const l = name === CHESS && CHESS_TABLE ? { n: name, x: CHESS_TABLE.x, z: CHESS_TABLE.z } : LANDMARKS.find((m) => m.n === name);
     if (!l) return;
     if (kick.phase !== 'off') endFieldGoal();
     const v = viewpointFor(l.x, l.z, l.n);
@@ -708,6 +718,9 @@ export default function CampusWindow() {
     switch (e.code) {
       case 'KeyK':
         if (!e.repeat && nearField) startFieldGoal();
+        return;
+      case 'KeyC':
+        if (!e.repeat && nearChess && mode === 'walk') playChess();
         return;
       case 'KeyP':
         if (!e.repeat) enterPhoto();
@@ -880,6 +893,7 @@ export default function CampusWindow() {
           onPlace={onPlace}
           onNearFence={onNearFence}
           onNearField={onNearField}
+          onNearChess={onNearChess}
         />
       </Canvas>
 
@@ -926,6 +940,7 @@ export default function CampusWindow() {
                       {l.n}
                     </option>
                   ))}
+                  {CHESS_TABLE && <option value={CHESS}>The chess table</option>}
                 </select>
               </label>
               {mode !== 'fly' && (
@@ -936,6 +951,11 @@ export default function CampusWindow() {
               {mode === 'walk' && (
                 <button type="button" className="mac-button" aria-pressed={jetOn} onClick={toggleJet}>
                   {jetOn ? 'Jetpack on' : 'Jetpack'}
+                </button>
+              )}
+              {mode === 'walk' && nearChess && onOpenWindow && (
+                <button type="button" className="mac-button" onClick={playChess}>
+                  Play chess
                 </button>
               )}
               {mode === 'walk' && race === 'off' && (nearField || kicking !== 'off') && (

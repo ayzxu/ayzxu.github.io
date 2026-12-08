@@ -17,6 +17,7 @@ import {
   CROWN_Y,
   FENCE,
   FENCE_CENTRE,
+  CHESS_TABLE,
   FENCE_PIECES,
   LAMPS,
   LANDMARKS,
@@ -57,6 +58,7 @@ import { HumanCrowd, loadHumans } from './humans';
 import { airSteer, HOP_WINDOW, strafeGain } from './hop';
 import { SkidMarks } from './skids';
 import { paintCanvas, type FencePaint } from './fencePaint';
+import { ChessTable } from './ChessTable';
 import { onSnow, SNOW_MARK } from './snowy';
 import { along, stepRide, syncRider, type RideInput } from './drive';
 import { specFor, type Garage, type Spec } from './vehicle';
@@ -162,6 +164,7 @@ type SceneProps = {
   onPlace: (name: string | null) => void;
   onNearFence: (near: boolean) => void;
   onNearField: (near: boolean) => void;
+  onNearChess: (near: boolean) => void;
 };
 
 export default function CampusScene({
@@ -176,6 +179,7 @@ export default function CampusScene({
   onPlace,
   onNearFence,
   onNearField,
+  onNearChess,
 }: SceneProps) {
   const modern = theme === 'modern';
   const quality = QUALITY[graphics.quality];
@@ -199,6 +203,7 @@ export default function CampusScene({
         onPlace={onPlace}
         onNearFence={onNearFence}
         onNearField={onNearField}
+        onNearChess={onNearChess}
       />
       <Atmosphere modern={modern} still={reducedMotion} graphics={graphics} season={season} quality={quality} player={player} light={light} />
       <Ground modern={modern} />
@@ -209,6 +214,7 @@ export default function CampusScene({
       {season === 'winter' && graphics.clouds && <Snowfall still={reducedMotion} light={light} />}
       <Lamps modern={modern} light={light} player={player} />
       <Landmarks fencePaint={fencePaint} />
+      <ChessTable />
       <Ride player={player} garage={garage} seat={seat} modern={modern} />
       <Runner player={player} view={graphics.view} seat={seat} body={garage.body} />
       <Ballgames player={player} />
@@ -1468,6 +1474,7 @@ type WalkerProps = {
   onPlace: (name: string | null) => void;
   onNearFence: (near: boolean) => void;
   onNearField: (near: boolean) => void;
+  onNearChess: (near: boolean) => void;
 };
 
 /** The shortest way round to an angle */
@@ -1572,11 +1579,12 @@ function lineUpKick(s: PlayerState, camera: THREE.Camera, look: THREE.Vector3, d
   camera.lookAt(look);
 }
 
-function Walker({ player, graphics, spec, reducedMotion, onPlace, onNearFence, onNearField }: WalkerProps) {
+function Walker({ player, graphics, spec, reducedMotion, onPlace, onNearFence, onNearField, onNearChess }: WalkerProps) {
   const { camera } = useThree();
   const lastPlace = useRef<string | null | undefined>(undefined);
   const lastNear = useRef(false);
   const lastField = useRef(false);
+  const lastChess = useRef(false);
   /** where the kick camera looks, eased */
   const kickLook = useRef(new THREE.Vector3());
   const since = useRef(1);
@@ -1894,6 +1902,12 @@ function Walker({ player, graphics, spec, reducedMotion, onPlace, onNearFence, o
       if (field !== lastField.current) {
         lastField.current = field;
         onNearField(field);
+      }
+      // at the chess table, on foot
+      const chess = s.mode === 'walk' && !!CHESS_TABLE && Math.hypot(s.x - CHESS_TABLE.x, s.z - CHESS_TABLE.z) < 2.8;
+      if (chess !== lastChess.current) {
+        lastChess.current = chess;
+        onNearChess(chess);
       }
     }
   }, -2);
