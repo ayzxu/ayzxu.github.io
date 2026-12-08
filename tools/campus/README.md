@@ -27,8 +27,8 @@ node tools/campus/shoot.mjs views.json --out shots --season summer --time aftern
 
 ```json
 [
-  ["gesling", 213.8, 60, 213.8, 2, 1.4, 0],
-  ["gesling-air", 213.8, 120, 213.8, 0, 1.4, 40]
+  ["gesling-goalpost", 280, 21, 268.3, 4, 17.0, 0],
+  ["gesling-air", 213.8, -130, 213.8, 0, 1.4, 70]
 ]
 ```
 

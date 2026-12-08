@@ -4,7 +4,8 @@
    court, 18 × 9 sand volleyball, the rest of the small ones basketball, and
    a square-ish fan a ball diamond. Gesling Stadium's gridiron gets the 400 m
    track around it. Pure layout (no Three.js): world.ts levels the ground
-   under each, and Sports.tsx paints and furnishes them. */
+   under each and makes their posts solid, and Sports.tsx paints and
+   furnishes them. */
 
 export type PitchKind = 'football' | 'soccer' | 'tennis' | 'basketball' | 'volleyball' | 'baseball';
 
@@ -208,3 +209,37 @@ export function trackLoop(t: Track, d: number, step = 2): { x: number; z: number
 
 /** The size of a ball diamond's bases for a field this big */
 export const baseFor = (p: Pitch) => (p.len > 95 ? 27.43 : 18.3);
+
+/** A post standing on a pitch, in the pitch's frame: what it holds up, where
+    (u along the length, v across), how thick, and how tall */
+export type PitchPost = { part: 'gooseneck' | 'goalpost' | 'hoop' | 'netpost'; u: number; v: number; r: number; height: number };
+
+/** Gridiron uprights, apart, on top of a crossbar this high (the gooseneck
+    holding them stands this far behind the end line) */
+export const UPRIGHTS = { half: 2.82, bar: 3.05, top: 12.2, back: 1.8 };
+/** A soccer goal: half its width, its height */
+export const GOAL = { half: 3.66, height: 2.44 };
+/** A tennis net's posts stand this far out from the middle */
+export const TENNIS_POST = 10.97 / 2 + 0.914;
+
+/** The posts that stand on a pitch: drawn by Sports.tsx and solid in
+    world.ts, both from here so they can't drift apart. (A gridiron's
+    uprights start at the crossbar, over your head: only the gooseneck under
+    it, in its pad, is in the way.) */
+export function pitchPosts(p: Pitch): PitchPost[] {
+  const L = p.len / 2;
+  const W = p.wid / 2;
+  const out: PitchPost[] = [];
+  if (p.kind === 'football') {
+    for (const s of [-1, 1]) out.push({ part: 'gooseneck', u: s * (L + UPRIGHTS.back), v: 0, r: 0.2, height: UPRIGHTS.bar });
+  } else if (p.kind === 'soccer') {
+    for (const s of [-1, 1]) for (const t of [-1, 1]) out.push({ part: 'goalpost', u: s * L, v: t * GOAL.half, r: 0.06, height: GOAL.height });
+  } else if (p.kind === 'basketball') {
+    for (const s of [-1, 1]) out.push({ part: 'hoop', u: s * (L + Math.min(1.2, p.run[0] - 0.3)), v: 0, r: 0.09, height: 3.3 });
+  } else if (p.kind === 'tennis') {
+    for (const t of [-1, 1]) out.push({ part: 'netpost', u: 0, v: t * TENNIS_POST, r: 0.045, height: 1.07 });
+  } else if (p.kind === 'volleyball') {
+    for (const t of [-1, 1]) out.push({ part: 'netpost', u: 0, v: t * (W + 1), r: 0.05, height: 2.55 });
+  }
+  return out;
+}
