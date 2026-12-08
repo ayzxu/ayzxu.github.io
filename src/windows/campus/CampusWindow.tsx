@@ -28,6 +28,7 @@ import { LANDMARKS, floorAt, isFree, viewpointFor } from './world';
 import { LOOK_LABEL, PHOTO_FOV, forgetSharedView, photo, readSharedView, shareLink, type Look, type SharedView } from './photo';
 import { sim } from './sim';
 import { formatTime, leaveTrial, sectionAt, startTrial, trial, type Phase } from './trialState';
+import { HASHES, MAX_YARDS, MIN_YARDS, VERDICT_LABEL, isGood, kick, leaveKick, pressKick, setKick, startKick, windFelt, type Hash, type KickPhase } from './kicking';
 import {
   BUGGY,
   BODY_LABEL,
@@ -253,6 +254,61 @@ function RaceHud({ race, touch, onPhase }: { race: Phase; touch: boolean; onPhas
   );
 }
 
+const HASH_LABEL: Record<Hash, string> = { left: 'Left', middle: 'Middle', right: 'Right' };
+
+/** The field goal: the distance, the wind, the meter as it runs, and how
+    the last kick went, written straight to the page each frame; the phase
+    and anything else shown in text go back up to the window when they
+    change (kick.version). */
+function KickHud({ touch, onChange }: { touch: boolean; onChange: () => void }) {
+  const wind = useRef<HTMLSpanElement>(null);
+  const fill = useRef<HTMLElement>(null);
+  const hint = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    let frame = 0;
+    let seen = -1;
+    const tick = () => {
+      frame = requestAnimationFrame(tick);
+      if (kick.version !== seen) {
+        seen = kick.version;
+        onChange();
+      }
+      if (wind.current) {
+        const w = windFelt();
+        wind.current.textContent = w.mph ? `Wind ${w.mph} mph, ${w.from}` : 'No wind';
+      }
+      if (fill.current) fill.current.style.width = `${Math.round(kick.meter * 100)}%`;
+      if (hint.current) {
+        const press = touch ? 'tap Kick' : 'Space or click';
+        hint.current.dataset.warn = kick.verdict && !isGood(kick.verdict) ? 'yes' : '';
+        hint.current.dataset.good = kick.verdict && isGood(kick.verdict) ? 'yes' : '';
+        hint.current.textContent = kick.verdict
+          ? VERDICT_LABEL[kick.verdict]
+          : kick.phase === 'aim'
+            ? `Aim ${kick.aim === 0 ? 'dead centre' : `${Math.abs(kick.aim).toFixed(1)}° ${kick.aim > 0 ? 'left' : 'right'}`} (${touch ? 'stick' : 'A/D or the mouse'}), then ${press} to start the meter${touch ? '' : '. W/S move the ball'}`
+            : kick.phase === 'meter'
+              ? `${press} again to set the power`
+              : '';
+      }
+    };
+    tick();
+    return () => cancelAnimationFrame(frame);
+  }, [onChange, touch]);
+  const s = kick.stats;
+  return (
+    <div className="campus-race campus-kick" aria-hidden>
+      <span className="campus-race-where">Field goal</span>
+      <span className="campus-race-time">{kick.yards} yd</span>
+      <span className="campus-race-split">{s.tried ? `${s.made}/${s.tried}${s.longest ? ` · long ${s.longest}` : ''}` : ''}</span>
+      <span className="campus-race-hint" ref={wind} />
+      <span className="campus-kick-meter" data-on={kick.phase === 'meter' ? 'yes' : ''}>
+        <i ref={fill} />
+      </span>
+      <span className="campus-race-hint" ref={hint} />
+    </div>
+  );
+}
+
 export default function CampusWindow() {
   const { theme } = useSettings();
   const graphics = useCampusGraphics();
@@ -271,6 +327,10 @@ export default function CampusWindow() {
   const [locked, setLocked] = useState(false);
   const [place, setPlace] = useState<string | null>(null);
   const [nearFence, setNearFence] = useState(false);
+  const [nearField, setNearField] = useState(false);
+  const [kicking, setKicking] = useState<KickPhase>('off');
+  /** re-render the kick's panel when its state changes */
+  const [, setKickSeen] = useState(0);
   const [coat, setCoat] = useState(0);
   const [panel, setPanel] = useState<Panel>(null);
   const [garage, setGarage] = useState<Garage>(loadGarage);
@@ -288,6 +348,11 @@ export default function CampusWindow() {
 
   const onPlace = useCallback((name: string | null) => setPlace(name), []);
   const onNearFence = useCallback((near: boolean) => setNearFence(near), []);
+  const onNearField = useCallback((near: boolean) => setNearField(near), []);
+  const onKickChange = useCallback(() => {
+    setKicking(kick.phase);
+    setKickSeen(kick.version);
+  }, []);
 
   useEffect(() => saveGarage(garage), [garage]);
 
@@ -393,6 +458,7 @@ export default function CampusWindow() {
 
   const toggleRide = () => {
     const s = player.current;
+    if (kick.phase !== 'off') endFieldGoal();
     if (s.mode === 'ride') {
       dismount(s);
       setMode('walk');
@@ -404,6 +470,7 @@ export default function CampusWindow() {
   };
 
   const toggleJet = () => {
+    if (kick.phase !== 'off') endFieldGoal();
     const j = player.current.jet;
     j.equipped = !j.equipped;
     j.thrust = 0;
@@ -411,10 +478,29 @@ export default function CampusWindow() {
     focusView();
   };
 
+  /* --- A field goal ------------------------------------------------------------- */
+  const startFieldGoal = () => {
+    const s = player.current;
+    if (s.mode !== 'walk' || race !== 'off') return;
+    s.jet.equipped = false;
+    setJetOn(false);
+    if (startKick(s.x, s.z, s.facing)) {
+      setKicking(kick.phase);
+      setPanel(null);
+    }
+    focusView();
+  };
+  const endFieldGoal = () => {
+    leaveKick();
+    setKicking('off');
+    focusView();
+  };
+
   /* --- The buggy race ---------------------------------------------------------- */
   const startRace = () => {
     const s = player.current;
     if (s.mode === 'fly') return;
+    if (kick.phase !== 'off') endFieldGoal();
     s.jet.equipped = false;
     setJetOn(false);
     startTrial(s);
@@ -440,6 +526,7 @@ export default function CampusWindow() {
   const goTo = (name: string) => {
     const l = LANDMARKS.find((m) => m.n === name);
     if (!l) return;
+    if (kick.phase !== 'off') endFieldGoal();
     const v = viewpointFor(l.x, l.z, l.n);
     const behind = graphics.view === 'behind';
     const floor = floorAt(v.x, v.z);
@@ -555,7 +642,35 @@ export default function CampusWindow() {
       }
       return;
     }
+    if (kick.phase !== 'off') {
+      // lining up a kick: Space kicks, W and S walk the spot in and back,
+      // A and D (below) aim; K or Done leaves
+      switch (e.code) {
+        case 'Space':
+          e.preventDefault();
+          if (!e.repeat) pressKick();
+          return;
+        case 'KeyW':
+        case 'ArrowUp':
+          e.preventDefault();
+          setKick({ yards: kick.yards - 1 });
+          return;
+        case 'KeyS':
+        case 'ArrowDown':
+          e.preventDefault();
+          setKick({ yards: kick.yards + 1 });
+          return;
+        case 'KeyK':
+          if (!e.repeat) endFieldGoal();
+          return;
+        case 'KeyF':
+          return;
+      }
+    }
     switch (e.code) {
+      case 'KeyK':
+        if (!e.repeat && nearField) startFieldGoal();
+        return;
       case 'KeyP':
         if (!e.repeat) enterPhoto();
         return;
@@ -601,6 +716,7 @@ export default function CampusWindow() {
     if (document.pointerLockElement === root.current) {
       if (e.button === 0) {
         if (shooting) takePhoto();
+        else if (kick.phase !== 'off') pressKick();
         else s.throwAsk = true;
       }
       return;
@@ -725,6 +841,7 @@ export default function CampusWindow() {
           volume={muted || (shooting && frozen) ? 0 : graphics.volume}
           onPlace={onPlace}
           onNearFence={onNearFence}
+          onNearField={onNearField}
         />
       </Canvas>
 
@@ -775,6 +892,11 @@ export default function CampusWindow() {
               {mode === 'walk' && (
                 <button type="button" className="mac-button" aria-pressed={jetOn} onClick={toggleJet}>
                   {jetOn ? 'Jetpack on' : 'Jetpack'}
+                </button>
+              )}
+              {mode === 'walk' && race === 'off' && (nearField || kicking !== 'off') && (
+                <button type="button" className="mac-button" aria-pressed={kicking !== 'off'} onClick={kicking === 'off' ? startFieldGoal : endFieldGoal}>
+                  {kicking === 'off' ? 'Kick a field goal' : 'Done kicking'}
                 </button>
               )}
               {mode !== 'fly' && (
@@ -1055,6 +1177,66 @@ export default function CampusWindow() {
         )}
 
         {race !== 'off' && !shooting && <RaceHud race={race} touch={touch} onPhase={setRace} />}
+        {kicking !== 'off' && !shooting && <KickHud touch={touch} onChange={onKickChange} />}
+        {kicking !== 'off' && !shooting && (
+          <div className="campus-panel campus-kick-panel" role="group" aria-label="Field goal">
+            <div className="campus-kick-distance">
+              <button
+                type="button"
+                className="mac-button"
+                aria-label="Closer"
+                disabled={kick.yards <= MIN_YARDS || kicking === 'meter' || kicking === 'runup' || kicking === 'flight'}
+                onClick={() => {
+                  setKick({ yards: kick.yards - 5 });
+                  focusView();
+                }}
+              >
+                −5
+              </button>
+              <span>
+                {kick.yards} yards
+                <small>ball on the {kick.yards - 17}</small>
+              </span>
+              <button
+                type="button"
+                className="mac-button"
+                aria-label="Further"
+                disabled={kick.yards >= MAX_YARDS || kicking === 'meter' || kicking === 'runup' || kicking === 'flight'}
+                onClick={() => {
+                  setKick({ yards: kick.yards + 5 });
+                  focusView();
+                }}
+              >
+                +5
+              </button>
+            </div>
+            <Segmented<Hash>
+              label="Spot"
+              value={kick.hash}
+              options={Object.fromEntries(HASHES.map((h) => [h, HASH_LABEL[h]])) as Record<Hash, string>}
+              onChange={(hash) => {
+                setKick({ hash });
+                focusView();
+              }}
+            />
+            <div className="campus-race-buttons">
+              <button
+                type="button"
+                className="mac-button default"
+                disabled={kicking === 'runup' || kicking === 'flight'}
+                onClick={() => {
+                  pressKick();
+                  focusView();
+                }}
+              >
+                {kicking === 'meter' ? 'Set power' : kicking === 'result' ? 'Next kick' : 'Kick'}
+              </button>
+              <button type="button" className="mac-button" onClick={endFieldGoal}>
+                Done
+              </button>
+            </div>
+          </div>
+        )}
         {race === 'done' && !shooting && trial.result && (
           <div className="campus-panel campus-race-done" role="dialog" aria-label="Buggy race result">
             <p className="campus-panel-title">{trial.result.record ? 'New record!' : 'Finished'}</p>

@@ -697,6 +697,25 @@ class Soundscape {
         length = 0.5;
         break;
       }
+      case 'kick': {
+        const g = clamp(k, 0.4, 1);
+        sy.thud(o, t, 0.5 * g, 120, 0.07);
+        sy.burst(o, t, { type: 'bandpass', f: 900, q: 1.1, gain: 0.35 * g, decay: 0.06 });
+        length = 0.4;
+        break;
+      }
+      case 'doink':
+        sy.clang(o, t, 620, 0.3, 1.1);
+        sy.clang(o, t, 931, 0.12, 0.7);
+        sy.thud(o, t, 0.12, 180, 0.05);
+        length = 1.3;
+        break;
+      case 'ballBounce': {
+        const g = clamp(k, 0.15, 1);
+        sy.thud(o, t, 0.22 * g, 140, 0.06);
+        length = 0.3;
+        break;
+      }
       case 'horn': {
         const notes = k >= 2 ? [233, 294] : [415, 523];
         // a polite tap: one or two short beeps, never the long lean

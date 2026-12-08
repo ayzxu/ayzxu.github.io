@@ -59,6 +59,8 @@ import { specFor, type Garage, type Spec } from './vehicle';
 import { Ride } from './Ride';
 import { Snowballs } from './Snowballs';
 import { Trial } from './Trial';
+import { FieldGoal } from './FieldGoal';
+import { RUNUP, aimBy, aimHeading, fieldAt, kick as fieldGoal, leaveKick, stepKick } from './kicking';
 import { Sports } from './Sports';
 import { stepTrial, trialInput } from './trialState';
 import {
@@ -149,6 +151,7 @@ type SceneProps = {
   volume: number;
   onPlace: (name: string | null) => void;
   onNearFence: (near: boolean) => void;
+  onNearField: (near: boolean) => void;
 };
 
 export default function CampusScene({
@@ -162,6 +165,7 @@ export default function CampusScene({
   volume,
   onPlace,
   onNearFence,
+  onNearField,
 }: SceneProps) {
   const modern = theme === 'modern';
   const quality = QUALITY[graphics.quality];
@@ -184,6 +188,7 @@ export default function CampusScene({
         reducedMotion={reducedMotion}
         onPlace={onPlace}
         onNearFence={onNearFence}
+        onNearField={onNearField}
       />
       <Atmosphere modern={modern} still={reducedMotion} graphics={graphics} season={season} quality={quality} player={player} light={light} />
       <Ground modern={modern} />
@@ -197,6 +202,7 @@ export default function CampusScene({
       <Runner player={player} view={graphics.view} seat={seat} body={garage.body} />
       <Snowballs player={player} />
       <Trial />
+      <FieldGoal />
       <Crowd player={player} walkers={quality.crowd} near={quality.figures} still={reducedMotion} />
       <Traffic player={player} light={light} count={quality.traffic} modern={modern} />
       <Shatter player={player} modern={modern} fenceColour={fenceColour} />
@@ -1261,8 +1267,8 @@ function Runner({
     const s = player.current;
     if (!s) return;
     const dt = Math.min(delta, 0.05);
-    // (lying inside a buggy, nobody sees them)
-    rig.root.visible = (view === 'behind' || s.mode === 'fly' || s.showroom || photo.on) && !(s.mode === 'ride' && body === 'buggy');
+    // (lying inside a buggy, nobody sees them; lining up a kick, the camera's behind them)
+    rig.root.visible = (view === 'behind' || s.mode === 'fly' || s.showroom || photo.on || fieldGoal.phase !== 'off') && !(s.mode === 'ride' && body === 'buggy');
     // in photo mode, the runner holds the pose they were caught in
     if (photo.on) return;
 
@@ -1378,6 +1384,7 @@ type WalkerProps = {
   reducedMotion: boolean;
   onPlace: (name: string | null) => void;
   onNearFence: (near: boolean) => void;
+  onNearField: (near: boolean) => void;
 };
 
 /** The shortest way round to an angle */
@@ -1421,10 +1428,74 @@ function chase(camera: THREE.Camera, s: PlayerState, aimY: number, want: number,
   camera.lookAt(s.x, s.camY, s.z);
 }
 
-function Walker({ player, graphics, spec, reducedMotion, onPlace, onNearFence }: WalkerProps) {
+/**
+ * A frame of lining up and taking a field goal: the kicker held behind the
+ * ball (and running up to it), aimed by the keys, the mouse or the stick,
+ * and a camera behind them, on the posts until the kick, then on the ball.
+ */
+function lineUpKick(s: PlayerState, camera: THREE.Camera, look: THREE.Vector3, dt: number) {
+  // aim: the mouse (as it would turn the view), A/D or the arrows, the stick
+  const keys = (held(s, 'KeyA', 'ArrowLeft') ? 1 : 0) - (held(s, 'KeyD', 'ArrowRight') ? 1 : 0) - s.joy.x;
+  aimBy(THREE.MathUtils.radToDeg(-s.lookDX * LOOK) * 0.6 + keys * 9 * dt);
+  s.lookDX = s.lookDY = 0;
+  s.jump = false;
+  s.throwAsk = false;
+  stepKick(dt);
+
+  const h = aimHeading();
+  const f = { x: -Math.sin(h), z: -Math.cos(h) };
+  const ball = fieldGoal.spot;
+  // soccer style: lined up a couple of steps back and off to the left, then
+  // a diagonal run-up to plant beside the ball
+  const runup = fieldGoal.phase === 'runup' ? Math.min(1, fieldGoal.t / RUNUP) : fieldGoal.phase === 'aim' || fieldGoal.phase === 'meter' ? 0 : 1;
+  const back = 0.35 + 1.9 * (1 - runup);
+  const side = 0.35 + 1.1 * (1 - runup);
+  const was = { x: s.x, z: s.z };
+  s.x = ball.x - f.x * back + f.z * side;
+  s.z = ball.z - f.z * back - f.x * side;
+  const floor = standAt(s.x, s.z, s.y + 0.5);
+  s.y = floor.y;
+  s.onDeck = floor.deck;
+  s.airborne = false;
+  s.vx = s.vz = s.vy = 0;
+  s.speed = dt > 0 ? Math.min(6, Math.hypot(s.x - was.x, s.z - was.z) / dt) : 0;
+  if (fieldGoal.phase === 'runup') s.speed = Math.hypot(1.9, 1.1) / RUNUP;
+  s.facing = h;
+  s.turnRate = 0;
+  s.yaw = h;
+  s.pitch = 0.05;
+
+  // the camera: behind the kicker, a little high
+  const g = groundAt(ball.x, ball.z);
+  camera.position.set(ball.x - f.x * 5.6, Math.max(g + 1.75, groundAt(ball.x - f.x * 5.6, ball.z - f.z * 5.6) + 1.2), ball.z - f.z * 5.6);
+  const b = fieldGoal.ball;
+  let tx: number;
+  let ty: number;
+  let tz: number;
+  if (b && fieldGoal.phase !== 'aim') {
+    tx = b.x;
+    ty = b.y;
+    tz = b.z;
+  } else {
+    // down the aim line, at the crossbar's height
+    const p = fieldGoal.pitch;
+    const reach = p ? fieldGoal.yards * (p.len / 120) : 30;
+    tx = ball.x + f.x * reach;
+    ty = g + 2.6;
+    tz = ball.z + f.z * reach;
+  }
+  if (look.lengthSq() === 0 || fieldGoal.phase === 'aim' || fieldGoal.phase === 'meter') look.set(tx, ty, tz);
+  else look.lerp(new THREE.Vector3(tx, ty, tz), Math.min(1, dt * 7));
+  camera.lookAt(look);
+}
+
+function Walker({ player, graphics, spec, reducedMotion, onPlace, onNearFence, onNearField }: WalkerProps) {
   const { camera } = useThree();
   const lastPlace = useRef<string | null | undefined>(undefined);
   const lastNear = useRef(false);
+  const lastField = useRef(false);
+  /** where the kick camera looks, eased */
+  const kickLook = useRef(new THREE.Vector3());
   const since = useRef(1);
   /** view bobbing: the step's phase, and how much of it shows */
   const bob = useRef({ phase: 0, amount: 0 });
@@ -1456,7 +1527,12 @@ function Walker({ player, graphics, spec, reducedMotion, onPlace, onNearFence }:
     stepRide(s.ride, spec, input && spec.roll ? trialInput(input, s.ride) : input, dt);
     stepTrial(s, dt);
 
-    if (s.mode === 'walk') {
+    // a field goal: only on foot (getting on the ride, or the flyover, ends it)
+    if (fieldGoal.phase !== 'off' && s.mode !== 'walk') leaveKick();
+    if (s.mode === 'walk' && fieldGoal.phase !== 'off') {
+      lineUpKick(s, camera, kickLook.current, dt);
+      kick = 0;
+    } else if (s.mode === 'walk') {
       s.yaw -= s.lookDX * LOOK;
       s.pitch = THREE.MathUtils.clamp(s.pitch - s.lookDY * LOOK, eyes ? -1.25 : -1.1, eyes ? 1.25 : 0.5);
       s.lookDX = s.lookDY = 0;
@@ -1683,6 +1759,11 @@ function Walker({ player, graphics, spec, reducedMotion, onPlace, onNearFence }:
       if (near !== lastNear.current) {
         lastNear.current = near;
         onNearFence(near);
+      }
+      const field = s.mode === 'walk' && !!fieldAt(s.x, s.z);
+      if (field !== lastField.current) {
+        lastField.current = field;
+        onNearField(field);
       }
     }
   }, -2);

@@ -505,6 +505,43 @@
   color: #e0344f;
 }
 
+:root[data-theme="modern"] .campus-kick-meter {
+  height: 8px;
+  border: 0;
+  border-radius: 4px;
+  overflow: hidden;
+  background: rgba(127, 127, 127, 0.25);
+}
+
+:root[data-theme="modern"] .campus-kick-meter i {
+  border-radius: 4px;
+  background: linear-gradient(90deg, #2fa55a, #f2b705 70%, #e0344f);
+}
+
+:root[data-theme="modern"] .campus-kick .campus-race-hint[data-good="yes"] {
+  color: #2fa55a;
+}
+
+:root[data-theme="modern"] .campus-kick .campus-race-hint[data-warn="yes"] {
+  color: #e0344f;
+}
+
+:root[data-theme="modern"] .campus-kick-panel {
+  gap: 8px 14px;
+  padding: 8px 12px;
+  border-radius: 18px;
+}
+
+:root[data-theme="modern"] .campus-kick-distance span {
+  font-family: var(--m-font);
+  font-weight: 700;
+}
+
+:root[data-theme="modern"] .campus-kick-distance small {
+  color: var(--m-label-2);
+  font-weight: 400;
+}
+
 :root[data-theme="modern"] .campus-speed {
   font-family: var(--m-font);
   font-size: 34px;

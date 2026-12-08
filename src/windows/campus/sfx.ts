@@ -31,7 +31,12 @@ export type SfxKind =
   | 'jump'
   | 'land'
   /** a car held up by someone in the road (power 2: the bus) */
-  | 'horn';
+  | 'horn'
+  /** a field goal: the boot on the ball (power: how hard), the ball off an
+      upright or the crossbar, and bouncing on the turf */
+  | 'kick'
+  | 'doink'
+  | 'ballBounce';
 
 export type SfxEvent = { kind: SfxKind; x: number; y: number; z: number; power: number };
 
