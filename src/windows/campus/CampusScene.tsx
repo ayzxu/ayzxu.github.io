@@ -62,6 +62,8 @@ import { Trial } from './Trial';
 import { FieldGoal } from './FieldGoal';
 import { RUNUP, aimBy, aimHeading, fieldAt, kick as fieldGoal, leaveKick, stepKick } from './kicking';
 import { Sports } from './Sports';
+import { Stadium } from './Stadium';
+import { Ballgames } from './Ballgames';
 import { stepTrial, trialInput } from './trialState';
 import {
   CROWN_SHAPES,
@@ -193,6 +195,7 @@ export default function CampusScene({
       <Atmosphere modern={modern} still={reducedMotion} graphics={graphics} season={season} quality={quality} player={player} light={light} />
       <Ground modern={modern} />
       <Sports />
+      <Stadium modern={modern} light={light} />
       <Buildings modern={modern} light={light} />
       <Trees modern={modern} still={reducedMotion} season={season} />
       {season === 'winter' && graphics.clouds && <Snowfall still={reducedMotion} light={light} />}
@@ -200,6 +203,7 @@ export default function CampusScene({
       <Landmarks fenceColour={fenceColour} />
       <Ride player={player} garage={garage} seat={seat} modern={modern} />
       <Runner player={player} view={graphics.view} seat={seat} body={garage.body} />
+      <Ballgames player={player} />
       <Snowballs player={player} />
       <Trial />
       <FieldGoal />

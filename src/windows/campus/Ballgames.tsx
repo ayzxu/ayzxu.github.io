@@ -1,0 +1,372 @@
+/* Ballgames — the balls on the fields, and you with them. Run into the
+   soccer ball and it's kicked (harder the faster you're going, lofted at a
+   sprint); the ride sends it flying. Run into a basketball and you pick it
+   up and dribble; F shoots it at the nearest hoop (or, away from one,
+   throws it on ahead), in place of a snowball. Baskets go up on the Gesling
+   scoreboard, with a swish and a "+2" over the rim. This also runs the
+   pickup games (fieldPlay.ts) and the balls' physics (ballPhysics.ts), and
+   draws every ball: it goes before Snowballs, so a throw asked for while
+   you hold a ball is a shot, and before Crowd, so the players' spots are
+   set before the crowd moves. */
+
+import { useEffect, useMemo } from 'react';
+import { useFrame } from '@react-three/fiber';
+import * as THREE from 'three';
+import { floorAt } from './world';
+import { pitchWorld } from './pitches';
+import { PITCHES } from './world';
+import { HOOPS } from './venues';
+import { balls, hoopNear, launch, makeBall, scored, shotAt, stepBalls, type Ball, type BallKind } from './ballPhysics';
+import { stepGames } from './fieldPlay';
+import type { PlayerState } from './runner';
+import { sfx } from './sfx';
+import { sim, stepOf } from './sim';
+
+/** Your ball, while you have one */
+const yourBall: { ball: Ball | null; phase: number } = { ball: null, phase: 0 };
+
+/** Shots go at a hoop this close; nearer than this, F reaches for a loose ball */
+const SHOOT_RANGE = 11;
+const GRAB = 2.6;
+
+/** The balls left out for you: one on the soccer pitch, one at a hoop of
+    each basketball court (the far one from the pickup game) */
+function layOutBalls() {
+  if (balls.some((b) => b.free)) return;
+  const pitch = PITCHES.find((p) => p.kind === 'soccer');
+  if (pitch) {
+    const [x, z] = pitchWorld(pitch, pitch.len / 2 - 11, 0);
+    balls.push(makeBall('soccer', x, floorAt(x, z).y + 0.11, z, true));
+  }
+  for (const h of HOOPS) {
+    if (h.side !== -1) continue;
+    const x = h.x + h.nx * 2.5 + h.nz * 1.2;
+    const z = h.z + h.nz * 2.5 - h.nx * 1.2;
+    balls.push(makeBall('basket', x, floorAt(x, z).y + 0.12, z, true));
+  }
+}
+
+/* --- Textures ---------------------------------------------------------------------------- */
+
+function ballTexture(kind: BallKind): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 128;
+  const g = c.getContext('2d')!;
+  const W = 256;
+  const H = 128;
+  if (kind === 'basket') {
+    g.fillStyle = '#d0622a';
+    g.fillRect(0, 0, W, H);
+    for (let i = 0; i < 2500; i++) {
+      g.fillStyle = Math.random() < 0.5 ? 'rgba(90,30,10,0.18)' : 'rgba(255,170,120,0.12)';
+      g.fillRect(Math.random() * W, Math.random() * H, 1.2, 1.2);
+    }
+    g.strokeStyle = '#1b1410';
+    g.lineWidth = 3;
+    g.beginPath();
+    g.moveTo(0, H / 2);
+    g.lineTo(W, H / 2);
+    for (const x of [W / 4, (3 * W) / 4]) {
+      g.moveTo(x, 0);
+      g.lineTo(x, H);
+    }
+    g.stroke();
+    // the two curved seams
+    for (const off of [0, W / 2]) {
+      g.beginPath();
+      for (let y = 0; y <= H; y += 2) {
+        const x = off + W / 4 + Math.sin((y / H) * Math.PI) * (W / 7) * (off ? -1 : 1);
+        if (y) g.lineTo(x, y);
+        else g.moveTo(x, y);
+      }
+      g.stroke();
+    }
+  } else if (kind === 'soccer') {
+    g.fillStyle = '#f4f4f0';
+    g.fillRect(0, 0, W, H);
+    // black patches where an icosahedron's corners are
+    g.fillStyle = '#1c1c1e';
+    const lat = Math.atan(0.5);
+    const spots: [number, number][] = [
+      [0, Math.PI / 2],
+      [0, -Math.PI / 2],
+    ];
+    for (let k = 0; k < 5; k++) {
+      spots.push([(k / 5) * Math.PI * 2, lat]);
+      spots.push([((k + 0.5) / 5) * Math.PI * 2, -lat]);
+    }
+    for (const [lon, la] of spots) {
+      const cy = H / 2 - (la / Math.PI) * H;
+      const cx = (lon / (Math.PI * 2)) * W;
+      const sx = 1 / Math.max(0.25, Math.cos(la));
+      for (const wrapX of [-W, 0, W]) {
+        g.beginPath();
+        for (let k = 0; k < 5; k++) {
+          const a = (k / 5) * Math.PI * 2 - Math.PI / 2;
+          const x = cx + wrapX + Math.cos(a) * 13 * sx;
+          const y = cy + Math.sin(a) * 13;
+          if (k) g.lineTo(x, y);
+          else g.moveTo(x, y);
+        }
+        g.closePath();
+        g.fill();
+      }
+      if (Math.abs(la) > 1.4) g.fillRect(0, la > 0 ? 0 : H - 9, W, 9);
+    }
+  } else {
+    g.fillStyle = '#d4e33c';
+    g.fillRect(0, 0, W, H);
+    for (let i = 0; i < 3000; i++) {
+      g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,220,0.25)' : 'rgba(120,140,20,0.2)';
+      g.fillRect(Math.random() * W, Math.random() * H, 1.5, 1.5);
+    }
+    g.strokeStyle = '#f6f8ee';
+    g.lineWidth = 5;
+    g.beginPath();
+    for (let x = 0; x <= W; x += 2) {
+      const y = H / 2 + Math.sin((x / W) * Math.PI * 4) * (H / 4.5);
+      if (x) g.lineTo(x, y);
+      else g.moveTo(x, y);
+    }
+    g.stroke();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+function labelTexture(text: string): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 128;
+  const g = c.getContext('2d')!;
+  g.font = 'bold 76px Helvetica, Arial, sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.lineWidth = 10;
+  g.strokeStyle = 'rgba(20,10,5,0.85)';
+  g.strokeText(text, 128, 64);
+  g.fillStyle = '#ffcf3a';
+  g.fillText(text, 128, 64);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/* --- You and the balls ------------------------------------------------------------------- */
+
+const KINDS: BallKind[] = ['basket', 'soccer', 'tennis'];
+const MAX = 16;
+
+export function Ballgames({ player }: { player: React.RefObject<PlayerState> }) {
+  const parts = useMemo(() => {
+    layOutBalls();
+    const geo = new THREE.SphereGeometry(1, 22, 14);
+    const meshes = {} as Record<BallKind, THREE.InstancedMesh>;
+    const disposables: { dispose(): void }[] = [geo];
+    for (const k of KINDS) {
+      const map = ballTexture(k);
+      const mat = new THREE.MeshStandardMaterial({ map, roughness: k === 'basket' ? 0.75 : k === 'tennis' ? 0.95 : 0.5 });
+      const m = new THREE.InstancedMesh(geo, mat, MAX);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      m.frustumCulled = false;
+      m.count = 0;
+      meshes[k] = m;
+      disposables.push(map, mat);
+    }
+    const labels = (['+2', '+3'] as const).map((text) => {
+      const map = labelTexture(text);
+      const mat = new THREE.SpriteMaterial({ map, transparent: true, depthWrite: false, depthTest: false });
+      const s = new THREE.Sprite(mat);
+      s.scale.set(1.6, 0.8, 1);
+      s.visible = false;
+      s.renderOrder = 5;
+      disposables.push(map, mat);
+      return { sprite: s, t: -1, x: 0, y: 0, z: 0 };
+    });
+    return { meshes, labels, dispose: () => disposables.forEach((d) => d.dispose()) };
+  }, []);
+  useEffect(
+    () => () => {
+      parts.dispose();
+      yourBall.ball = null;
+    },
+    [parts],
+  );
+
+  const tmp = useMemo(() => ({ m: new THREE.Matrix4(), p: new THREE.Vector3(), s: new THREE.Vector3(), n: { basket: 0, soccer: 0, tennis: 0 } as Record<BallKind, number> }), []);
+
+  useFrame((_, delta) => {
+    const s = player.current;
+    if (!s || sim.paused) return;
+    const dt = stepOf(delta);
+    const walking = s.mode === 'walk';
+    const fwdX = -Math.sin(s.yaw);
+    const fwdZ = -Math.cos(s.yaw);
+
+    /* your ball: dropped if you get on the ride or fly off */
+    let mine = yourBall.ball;
+    if (mine && (!walking || mine.held !== 'you')) {
+      if (mine.held === 'you') launch(mine, s.vx, 0, s.vz, 'you');
+      mine = yourBall.ball = null;
+    }
+
+    /* F: a shot (or a throw on ahead) with a ball in hand, or near a hoop, grab
+       the nearest loose basketball and shoot it */
+    if (s.throwAsk && walking) {
+      const hoop = hoopNear(s.x, s.z, SHOOT_RANGE);
+      if (!mine && hoop) {
+        let best: Ball | null = null;
+        let bd = GRAB;
+        for (const b of balls) {
+          const d = Math.hypot(b.x - s.x, b.z - s.z);
+          if (b.kind === 'basket' && !b.held && d < bd && b.y < s.y + 2.5) {
+            bd = d;
+            best = b;
+          }
+        }
+        if (best) mine = best;
+      }
+      if (mine) {
+        s.throwAsk = false;
+        s.throwT = 0;
+        const from = { x: s.x + fwdX * 0.3, y: s.y + 2.05, z: s.z + fwdZ * 0.3 };
+        const target = mine.kind === 'basket' ? hoop : null;
+        if (target) {
+          const dist = Math.hypot(target.x - s.x, target.z - s.z);
+          const [vx, vy, vz] = shotAt(from.x, from.y, from.z, target, 0.05 + dist * 0.018 + s.speed * 0.025);
+          mine.x = from.x;
+          mine.y = from.y;
+          mine.z = from.z;
+          launch(mine, vx, vy, vz, 'you');
+          mine.shotFrom = dist;
+        } else {
+          mine.x = from.x;
+          mine.y = s.y + 1.5;
+          mine.z = from.z;
+          const up = 3.5 + s.pitch * 9;
+          launch(mine, fwdX * 11 + s.vx * 0.5, up, fwdZ * 11 + s.vz * 0.5, 'you');
+        }
+        sfx('throw', from.x, from.y, from.z);
+        mine = yourBall.ball = null;
+      }
+    }
+
+    /* running into a ball: a basketball's picked up, anything else kicked */
+    const me = s.mode === 'ride' ? { x: s.ride.x, y: s.ride.y, z: s.ride.z, vx: -Math.sin(s.ride.heading) * s.ride.speed, vz: -Math.cos(s.ride.heading) * s.ride.speed, r: 0.9 } : { x: s.x, y: s.y, z: s.z, vx: s.vx, vz: s.vz, r: 0.36 };
+    if (s.mode !== 'fly') {
+      for (const b of balls) {
+        if (b.held || b === mine) continue;
+        const dx = b.x - me.x;
+        const dz = b.z - me.z;
+        const d = Math.hypot(dx, dz);
+        if (d > me.r + b.r || b.y - b.r > me.y + 0.9 || b.y + b.r < me.y - 0.1) continue;
+        if (b.by === 'you' && sim.time - (lastTouch.get(b) ?? -10) < 0.3) continue;
+        lastTouch.set(b, sim.time);
+        if (walking && b.kind === 'basket' && !mine && !s.airborne) {
+          b.held = 'you';
+          b.by = 'you';
+          mine = yourBall.ball = b;
+          sfx('bounce', b.x, b.y, b.z, 0.4);
+          continue;
+        }
+        // a kick: along the way you're going, off the side you hit it
+        const nx = d > 1e-4 ? dx / d : fwdX;
+        const nz = d > 1e-4 ? dz / d : fwdZ;
+        const v = Math.hypot(me.vx, me.vz);
+        const along = v > 0.3 ? 0.65 : 0;
+        const dirX = nx * (1 - along) + (me.vx / (v || 1)) * along;
+        const dirZ = nz * (1 - along) + (me.vz / (v || 1)) * along;
+        const dl = Math.hypot(dirX, dirZ) || 1;
+        const power = Math.max(2.2, v * 1.25 + 1.8);
+        const lift = v > 9 ? power * 0.32 : v > 5 ? 1.6 : 0.5;
+        b.x = me.x + nx * (me.r + b.r + 0.02);
+        b.z = me.z + nz * (me.r + b.r + 0.02);
+        launch(b, (dirX / dl) * power, lift, (dirZ / dl) * power, 'you');
+        sfx('kick', b.x, b.y, b.z, Math.min(1.5, power / 8));
+      }
+    }
+
+    /* the ball in your hands: dribbled as you go, held at the chest when you stop */
+    if (mine) {
+      const sp = Math.hypot(s.vx, s.vz);
+      const fx = Math.sin(s.facing) * -1;
+      const fz = Math.cos(s.facing) * -1;
+      if (sp > 0.6 && !s.airborne) {
+        const before = Math.sin(yourBall.phase);
+        yourBall.phase += dt * (5 + sp * 0.45);
+        const k = Math.abs(Math.sin(yourBall.phase));
+        const x = s.x + fx * 0.55 - fz * 0.22;
+        const z = s.z + fz * 0.55 + fx * 0.22;
+        mine.x = x;
+        mine.z = z;
+        mine.y = floorAt(x, z, s.y + 0.5).y + mine.r + k * 0.85;
+        if (Math.sign(before) !== Math.sign(Math.sin(yourBall.phase))) sfx('bounce', x, mine.y, z, 0.45);
+      } else {
+        mine.x = s.x + fx * 0.38;
+        mine.z = s.z + fz * 0.38;
+        mine.y = s.y + 1.12;
+      }
+      mine.vx = s.vx;
+      mine.vz = s.vz;
+      mine.vy = 0;
+    }
+
+    /* the games, then every loose ball */
+    stepGames(dt, { x: me.x, z: me.z, holding: mine });
+    stepBalls(dt, me.x, me.z);
+
+    /* baskets: yours get a "+2" over the rim */
+    while (scored.length) {
+      const sc = scored.pop()!;
+      if (!sc.you) continue;
+      const l = parts.labels[sc.points === 3 ? 1 : 0];
+      l.t = 0;
+      l.x = sc.x;
+      l.y = sc.y + 0.6;
+      l.z = sc.z;
+    }
+    for (const l of parts.labels) {
+      if (l.t < 0) continue;
+      l.t += dt;
+      const k = l.t / 1.6;
+      l.sprite.visible = k < 1;
+      l.sprite.position.set(l.x, l.y + k * 1.2, l.z);
+      (l.sprite.material as THREE.SpriteMaterial).opacity = 1 - k * k;
+      if (k >= 1) l.t = -1;
+    }
+
+    /* draw them */
+    const n = tmp.n;
+    n.basket = n.soccer = n.tennis = 0;
+    for (const b of balls) {
+      const m = parts.meshes[b.kind];
+      const i = n[b.kind]++;
+      if (i >= MAX) continue;
+      tmp.m.compose(tmp.p.set(b.x, b.y, b.z), b.q, tmp.s.setScalar(b.r));
+      m.setMatrixAt(i, tmp.m);
+    }
+    for (const k of KINDS) {
+      const m = parts.meshes[k];
+      m.count = Math.min(MAX, n[k]);
+      m.instanceMatrix.needsUpdate = true;
+    }
+  });
+
+  return (
+    <>
+      {KINDS.map((k) => (
+        <primitive key={k} object={parts.meshes[k]} />
+      ))}
+      {parts.labels.map((l, i) => (
+        <primitive key={`l${i}`} object={l.sprite} />
+      ))}
+    </>
+  );
+}
+
+/** When you last touched each ball (so one touch is one kick) */
+const lastTouch = new Map<Ball, number>();

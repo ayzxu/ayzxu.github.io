@@ -371,7 +371,7 @@ export function stepKick(dt: number) {
         b.vy = -b.vy * 0.4;
         b.vx *= 0.6;
         b.vz *= 0.6;
-        sfx('ballBounce', b.x, b.y, b.z, Math.abs(b.vy) / 6);
+        sfx('bounce', b.x, b.y, b.z, Math.abs(b.vy) / 6);
       }
     }
   }
