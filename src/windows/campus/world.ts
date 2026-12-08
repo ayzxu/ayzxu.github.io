@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import raw from '../../data/campus.json';
 import { sfx } from './sfx';
 import { blockTop } from './blocks';
+import { BOOTHS, WHEEL } from './carnival';
 import { baseFor, layoutPitches, pitchLocal, pitchPosts, pitchWorld, trackLoop, type Pitch } from './pitches';
 
 export type BuildingStyle = 'cmu' | 'stone' | 'house' | 'plain' | 'limestone' | 'aluminium' | 'zinc' | 'glass' | 'concrete';
@@ -1254,6 +1255,27 @@ if (CHESS_TABLE) {
   // and its two seats
   for (const s of [-1, 1]) addPost(x + Math.sin(yaw) * CHESS_SEAT * s, z + Math.cos(yaw) * CHESS_SEAT * s, 0.22, 0.46, 'pier');
 }
+
+/* --- Spring Carnival: the booths' walls and the Ferris wheel's feet ------------------- */
+
+for (const b of BOOTHS) {
+  // a post every half metre round each booth's walls
+  const hx = b.w / 2;
+  const hz = b.d / 2;
+  const corners: [number, number][] = [
+    [b.x - hx, b.z - hz],
+    [b.x + hx, b.z - hz],
+    [b.x + hx, b.z + hz],
+    [b.x - hx, b.z + hz],
+  ];
+  corners.forEach(([ax, az], i) => {
+    const [bx, bz] = corners[(i + 1) % 4];
+    const n = Math.ceil(Math.hypot(bx - ax, bz - az) / 0.5);
+    for (let k = 0; k < n; k++) addPost(ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n, 0.3, 7.5, 'pier');
+  });
+}
+for (const sx of [-1, 1]) for (const sz of [-1, 1]) addPost(WHEEL.x + sx * WHEEL.width, WHEEL.z + sz * WHEEL.legs, 0.35, WHEEL.axle, 'pier');
+
 
 /* --- The ground mask ----------------------------------------------------------------- */
 
