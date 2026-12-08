@@ -16,6 +16,7 @@ import { network, pointOn, spotAround, waysOn, type Network, type Point } from '
 import { CAR_TYPES, carAt } from './trafficSim';
 import type { PlayerState } from './runner';
 import { sfx } from './sfx';
+import type { Play } from './fieldPlay';
 
 export const SKINS = ['#f3d6c1', '#eac0a0', '#d9a57f', '#c08a62', '#9b6744', '#77492f', '#55331f'];
 export const HAIRS = ['#17120e', '#2b1d15', '#47301f', '#6a4a2c', '#a47a48', '#d3b27c', '#8c8c8c', '#7c321e'];
@@ -122,6 +123,8 @@ export type Person = {
   /** metres from the player, last frame */
   far: number;
   seed: number;
+  /** a player on the fields: their spot is moved by fieldPlay.ts */
+  play?: Play;
 };
 
 /** Everyone on campus now (Crowd.tsx fills this and steps it) */
@@ -158,7 +161,7 @@ function randomLook(): Look {
   };
 }
 
-function blank(kind: Person['kind']): Person {
+export function blank(kind: Person['kind']): Person {
   return {
     kind,
     look: randomLook(),
@@ -595,8 +598,8 @@ export function stepCrowd(dt: number, s: PlayerState, unseen: (x: number, z: num
     } else {
       w.rx = w.home[0];
       w.rz = w.home[1];
-      if (!facePlayer && w.react === Act.None && Math.hypot(w.ox, w.oz) < 0.4) w.yaw += wrap(w.home[2] - w.yaw) * Math.min(1, dt * 2);
-      w.pace = 0;
+      if (!facePlayer && w.react === Act.None && Math.hypot(w.ox, w.oz) < 0.4) w.yaw += wrap(w.home[2] - w.yaw) * Math.min(1, dt * (w.play ? 7 : 2));
+      w.pace = w.play?.pace ?? 0;
     }
     if (facePlayer) w.yaw += wrap(Math.atan2(px - w.x, pz - w.z) - w.yaw) * Math.min(1, dt * 8);
 

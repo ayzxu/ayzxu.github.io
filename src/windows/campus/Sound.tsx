@@ -115,7 +115,7 @@ function surfaceAt(x: number, y: number, z: number): Surface {
 /* --- The soundscape ----------------------------------------------------------------- */
 
 /** How close each sound is heard at full strength, metres (bigger things carry) */
-const NEAR: Partial<Record<SfxKind, number>> = { step: 3, jump: 3, land: 3, throw: 3, bump: 3, treeHit: 6, treeLand: 8, lampHit: 6, lampLand: 6, fenceHit: 6, crash: 5, carHit: 5, horn: 4 };
+const NEAR: Partial<Record<SfxKind, number>> = { step: 3, jump: 3, land: 3, throw: 3, bump: 3, treeHit: 6, treeLand: 8, lampHit: 6, lampLand: 6, fenceHit: 6, crash: 5, carHit: 5, horn: 4, bounce: 4, kick: 3, rim: 5, racket: 5, swish: 6 };
 /** And how loud, against the rest of the mix */
 const MIX: Partial<Record<SfxKind, number>> = { step: 2, jump: 1.6, throw: 2, snowHit: 1.5, treeLand: 0.75, hop: 2.5, turbo: 3, boost: 2.5, horn: 0.5 };
 
@@ -697,6 +697,35 @@ class Soundscape {
         length = 0.5;
         break;
       }
+      case 'bounce': {
+        // a ball on the ground: a hollow boom off a court, softer on grass
+        const g = clamp(k, 0.15, 1.5);
+        sy.thud(o, t, 0.22 * g, 150 + r() * 30, 0.1);
+        sy.tone(o, t, { type: 'sine', f: 310 + r() * 40, f2: 260, gain: 0.07 * g, decay: 0.12 });
+        sy.burst(o, t, { type: 'bandpass', f: 900, q: 1.2, gain: 0.05 * g, decay: 0.04 });
+        length = 0.3;
+        break;
+      }
+      case 'kick':
+        sy.thud(o, t, 0.3 * clamp(k, 0.2, 1.5), 120, 0.08);
+        sy.burst(o, t, { type: 'bandpass', f: 1400, q: 1, gain: 0.12 * clamp(k, 0.2, 1.5), decay: 0.04 });
+        length = 0.3;
+        break;
+      case 'rim':
+        sy.clang(o, t, 520 + r() * 60, 0.16 * clamp(k, 0.2, 1.5), 0.45);
+        length = 0.7;
+        break;
+      case 'racket':
+        sy.burst(o, t, { type: 'bandpass', f: 1900, q: 2.5, gain: 0.3 * clamp(k, 0.3, 1.3), decay: 0.035 });
+        sy.thud(o, t, 0.1, 240, 0.04);
+        length = 0.25;
+        break;
+      case 'swish':
+        // through the net, and a little chime for the basket
+        sy.burst(o, t, { type: 'highpass', f: 2600, f2: 1400, gain: 0.22, attack: 0.02, decay: 0.28 });
+        [880, 1319].forEach((f, i) => sy.tone(o, t + 0.12 + i * 0.09, { type: 'triangle', f, gain: 0.06, decay: 0.3 }));
+        length = 0.8;
+        break;
       case 'horn': {
         const notes = k >= 2 ? [233, 294] : [415, 523];
         // a polite tap: one or two short beeps, never the long lean
