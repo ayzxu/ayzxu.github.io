@@ -1,4 +1,4 @@
-/* sports — what the map's playing fields are for. OpenStreetMap gives each
+/* pitches — what the map's playing fields are for. OpenStreetMap gives each
    pitch as a shape with no sport, so they're told by their size: a 110 × 49
    m rectangle is a gridiron, 105 × 62 a soccer pitch, 24 × 11 a tennis
    court, 18 × 9 sand volleyball, the rest of the small ones basketball, and

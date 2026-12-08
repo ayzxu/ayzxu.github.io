@@ -1,4 +1,4 @@
-/* trial — the buggy time trial, on the Sweepstakes course that CMU's buggies
+/* trialState — the buggy time trial, on the Sweepstakes course that CMU's buggies
    have raced at Spring Carnival since 1920. Pushers run you up Tech Street
    (Hill 1) and on to the top of Schenley Drive (Hill 2); then the freeroll,
    no pushers and no engine, all the way down Schenley Drive to the Chute,

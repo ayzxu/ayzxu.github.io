@@ -13,8 +13,8 @@
 import { sfx } from './sfx';
 import type { PlayerState } from './runner';
 import { SMASH_SPEED, clearOfBuildings, floorAt, groundAt, isFree, outOfPosts, postAt, smash, standAt, type Post } from './world';
-import { bumpCar, carAt, outOfCars, type Car } from './traffic';
-import { bumpPeople } from './crowd';
+import { bumpCar, carAt, outOfCars, type Car } from './trafficSim';
+import { bumpPeople } from './crowdSim';
 import type { Spec } from './vehicle';
 
 export type RideState = {

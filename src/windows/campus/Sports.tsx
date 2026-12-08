@@ -11,7 +11,7 @@ import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { groundAt, PITCHES, terrainTriangles, TRACK } from './world';
-import { baseFor, pitchLocal, pitchWorld, type Pitch, type Track } from './sports';
+import { baseFor, pitchLocal, pitchWorld, type Pitch, type Track } from './pitches';
 import { SNOW } from './materials';
 
 /** Painted surfaces sit a hair over the ground (and are pulled toward the

@@ -4,7 +4,7 @@
    stats add up, and the physics (drive.ts) reads the sum. The models are
    built from smooth primitives like the runner, facing +z with their
    origin on the ground between the wheels. The buggy isn't in the garage:
-   it comes out for the time trial (trial.ts), a torpedo on three little
+   it comes out for the time trial (trialState.ts), a torpedo on three little
    wheels with its driver lying inside, no engine, pushed up the hills. */
 
 import * as THREE from 'three';

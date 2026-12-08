@@ -11,7 +11,7 @@
 import * as THREE from 'three';
 import raw from '../../data/campus.json';
 import { sfx } from './sfx';
-import { baseFor, layoutPitches, pitchLocal, pitchWorld, trackLoop, type Pitch } from './sports';
+import { baseFor, layoutPitches, pitchLocal, pitchWorld, trackLoop, type Pitch } from './pitches';
 
 export type BuildingStyle = 'cmu' | 'stone' | 'house' | 'plain' | 'limestone' | 'aluminium' | 'zinc' | 'glass' | 'concrete';
 export const STYLES: BuildingStyle[] = ['cmu', 'stone', 'house', 'plain', 'limestone', 'aluminium', 'zinc', 'glass', 'concrete'];
