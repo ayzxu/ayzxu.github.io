@@ -14,12 +14,14 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type { Theme } from '../../lib/settings';
 import {
   BUILDINGS,
+  CROWN_Y,
   FENCE,
   FENCE_CENTRE,
   FENCE_PIECES,
   LAMPS,
   LANDMARKS,
   SMASH_SPEED,
+  STUMP,
   TREES,
   bridgeGeometry,
   buildingGeometry,
@@ -38,9 +40,10 @@ import {
   standAt,
   terrainGeometry,
   type BuildingStyle,
+  type Fall,
 } from './world';
 import { carAt } from './traffic';
-import { outOfPeople } from './crowd';
+import { bumpPeople, outOfPeople } from './crowd';
 import { Traffic } from './Traffic';
 import { Crowd } from './Crowd';
 import { Shatter } from './Shatter';
@@ -588,10 +591,20 @@ function Buildings({ modern, light }: { modern: boolean; light: React.RefObject<
 
 /** Seconds a tree takes to grow back (or a lamp or the Fence to go back up) */
 const GROW = 1.6;
+/** Trees that can be seen toppling at once */
+const FALLING = 24;
+
+/** The turn that tips something upright over by `angle`, toward (ux, uz) */
+function tipOver(q: THREE.Quaternion, axis: THREE.Vector3, f: Fall) {
+  return q.setFromAxisAngle(axis.set(f.uz, 0, -f.ux), f.angle);
+}
 
 function Trees({ modern, still }: { modern: boolean; still: boolean }) {
   const crownRefs = useRef<(THREE.InstancedMesh | null)[]>([]);
   const trunks = useRef<THREE.InstancedMesh>(null);
+  // the ones toppling: the trunk above the stump, and the crown
+  const fallTrunks = useRef<THREE.InstancedMesh>(null);
+  const fallCrowns = useRef<(THREE.InstancedMesh | null)[]>([]);
   const crowns = useMemo(() => CROWN_SHAPES.map(crownGeometry), []);
   const trunkGeo = useMemo(() => trunkGeometry(), []);
   const wind = useMemo(() => ({ value: 0 }), []);
@@ -624,7 +637,18 @@ function Trees({ modern, still }: { modern: boolean; still: boolean }) {
   }, []);
 
   const tmp = useMemo(
-    () => ({ m: new THREE.Matrix4(), q: new THREE.Quaternion(), p: new THREE.Vector3(), sc: new THREE.Vector3(), up: new THREE.Vector3(0, 1, 0) }),
+    () => ({
+      m: new THREE.Matrix4(),
+      part: new THREE.Matrix4(),
+      q: new THREE.Quaternion(),
+      tip: new THREE.Quaternion(),
+      axis: new THREE.Vector3(),
+      p: new THREE.Vector3(),
+      sc: new THREE.Vector3(),
+      up: new THREE.Vector3(0, 1, 0),
+      colour: new THREE.Color(),
+      fallN: CROWN_SHAPES.map(() => 0),
+    }),
     [],
   );
   /** Place tree i, grown `k` of the way (0 a stump, 1 whole) */
@@ -685,6 +709,38 @@ function Trees({ modern, still }: { modern: boolean; still: boolean }) {
       trunks.current!.instanceMatrix.needsUpdate = true;
       for (const mesh of crownRefs.current) if (mesh) mesh.instanceMatrix.needsUpdate = true;
     }
+
+    // toppling: turned about the top of the stump, the way it was hit
+    const { m, part, q, tip, axis, p, sc, up, colour, fallN } = tmp;
+    let n = 0;
+    fallN.fill(0);
+    for (const [i, f] of damage.falling.tree) {
+      if (n >= FALLING) break;
+      const [x, z, s] = TREES[i];
+      tipOver(tip, axis, f);
+      p.set(x, groundAt(x, z) + STUMP * s, z);
+      q.setFromAxisAngle(up, (i * 2.399) % (Math.PI * 2)).premultiply(tip);
+      fallTrunks.current!.setMatrixAt(n++, m.compose(p, q, sc.set(s, s * (1 - STUMP / 3.6), s)));
+      const [shape] = byShape.slot[i];
+      const mesh = fallCrowns.current[shape]!;
+      q.setFromAxisAngle(up, (i * 1.7) % (Math.PI * 2)).premultiply(tip);
+      part.compose(p.set(0, (CROWN_Y - STUMP) * s, 0).applyQuaternion(tip), q, sc.setScalar(3.1 * s));
+      part.elements[12] += x;
+      part.elements[13] += groundAt(x, z) + STUMP * s;
+      part.elements[14] += z;
+      mesh.setMatrixAt(fallN[shape], part);
+      mesh.setColorAt(fallN[shape]++, colour.set(leafColour(i, modern)));
+    }
+    if (n || fallTrunks.current!.count) {
+      fallTrunks.current!.count = n;
+      fallTrunks.current!.instanceMatrix.needsUpdate = true;
+      fallCrowns.current.forEach((mesh, k) => {
+        if (!mesh) return;
+        mesh.count = fallN[k];
+        mesh.instanceMatrix.needsUpdate = true;
+        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      });
+    }
   });
 
   return (
@@ -697,6 +753,20 @@ function Trees({ modern, still }: { modern: boolean; still: boolean }) {
             crownRefs.current[k] = el;
           }}
           args={[g, crownMat, byShape.out[k].length]}
+          castShadow
+          receiveShadow
+        />
+      ))}
+      <instancedMesh ref={fallTrunks} args={[trunkGeo, trunkMat, FALLING]} count={0} frustumCulled={false} castShadow receiveShadow />
+      {crowns.map((g, k) => (
+        <instancedMesh
+          key={`fall${k}`}
+          ref={(el) => {
+            fallCrowns.current[k] = el;
+          }}
+          args={[g, crownMat, FALLING]}
+          count={0}
+          frustumCulled={false}
           castShadow
           receiveShadow
         />
@@ -784,16 +854,22 @@ function Lamps({ modern, light, player }: { modern: boolean; light: React.RefObj
     [parts],
   );
 
-  /** Stand lamp i up, `k` of the way (0 knocked down, 1 upright) */
+  /** Stand lamp i up, `k` of the way (0 knocked down, 1 upright), or
+      show it toppling over */
   const stand = useMemo(() => {
     const m = new THREE.Matrix4();
-    return (i: number, k: number) => {
+    const q = new THREE.Quaternion();
+    const axis = new THREE.Vector3();
+    const p = new THREE.Vector3();
+    const one = new THREE.Vector3(1, 1, 1);
+    return (i: number, k: number, fall?: Fall) => {
       const [x, z] = LAMPS[i];
       const g = groundAt(x, z);
-      m.makeScale(k, k, k).setPosition(x, g, z);
+      if (fall) m.compose(p.set(x, g, z), tipOver(q, axis, fall), one);
+      else m.makeScale(k, k, k).setPosition(x, g, z);
       posts.current!.setMatrixAt(i, m);
       glass.current!.setMatrixAt(i, m);
-      m.makeScale(k, k, k).setPosition(x, g + 0.32, z);
+      m.makeScale(fall ? 0 : k, fall ? 0 : k, fall ? 0 : k).setPosition(x, g + 0.32, z);
       pools.current!.setMatrixAt(i, m);
     };
   }, []);
@@ -826,6 +902,10 @@ function Lamps({ modern, light, player }: { modern: boolean; light: React.RefObj
         rising.current.delete(i);
         damage.back.lamp.delete(i);
       }
+      dirty = true;
+    }
+    for (const [i, f] of damage.falling.lamp) {
+      stand(i, 1, f);
       dirty = true;
     }
     if (dirty) for (const r of [posts, glass, pools]) r.current!.instanceMatrix.needsUpdate = true;
@@ -1179,6 +1259,13 @@ function Walker({ player, graphics, spec, reducedMotion, onPlace, onNearFence }:
       else s.vx = 0;
       if (canStand(s.x, s.z + s.vz * dt)) s.z += s.vz * dt;
       else s.vz = 0;
+      // barging into someone running knocks them aside (flat out, over),
+      // and slows you
+      const pace = Math.hypot(s.vx, s.vz);
+      if (pace > 3.5 && bumpPeople(s.x, s.z, BODY + 0.04, s.y, s.vx, s.vz, pace > 9)) {
+        s.vx *= 0.7;
+        s.vz *= 0.7;
+      }
       // and out of anyone (or any trunk you've landed against)
       for (const out of [outOfPosts(s.x, s.z, BODY, s.y), outOfPeople(s.x, s.z, BODY, s.y)]) {
         if (out && clearOfBuildings(s.x + out[0], s.z + out[1], 0.38, s.y)) {

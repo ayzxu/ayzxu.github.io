@@ -12,7 +12,8 @@
 
 import type { PlayerState } from './runner';
 import { SMASH_SPEED, clearOfBuildings, floorAt, isFree, outOfPosts, postAt, smash, standAt, type Post } from './world';
-import { bumpCar, carAt } from './traffic';
+import { bumpCar, carAt, type Car } from './traffic';
+import { bumpPeople } from './crowd';
 import type { Spec } from './vehicle';
 
 export type RideState = {
@@ -172,6 +173,11 @@ export function syncRider(s: PlayerState) {
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
+/** How hard a drift turns (× the ride's drift turn) for steering `into`
+    it: −1 out (a gentle curve), 0 neutral, 1 in (tighter than any normal
+    turn) */
+export const driftLine = (into: number) => (into >= 0 ? 0.68 + 0.5 * into : 0.68 + 0.56 * into);
+
 /**
  * One frame of the ride. `input` is null when nobody is riding: then it
  * just coasts to a stop where it is.
@@ -180,8 +186,9 @@ export function stepRide(r: RideState, spec: Spec, input: RideInput | null, dt: 
   if (dt <= 0) return;
   const inp = input ?? { throttle: 0, brake: 0, steer: 0, drift: false };
 
-  /* steering, eased (quicker back to centre than out) */
-  const steerRate = Math.abs(inp.steer) > Math.abs(r.steer) ? 7 : 11;
+  /* steering, eased (quicker back to centre than out, and quick in a drift,
+     where it trims the line) */
+  const steerRate = r.drift ? 10 : Math.abs(inp.steer) > Math.abs(r.steer) ? 7 : 11;
   r.steer += (inp.steer - r.steer) * Math.min(1, dt * steerRate);
 
   /* the drift button: a press hops; held on the ground while steering, it drifts */
@@ -248,8 +255,10 @@ export function stepRide(r: RideState, spec: Spec, input: RideInput | null, dt: 
   const v = Math.abs(r.speed);
   let yaw: number;
   if (r.drift) {
-    const into = r.steer * r.drift; // −1 wide … 1 tight
-    yaw = r.drift * spec.turn * spec.driftTurn * (0.74 + 0.44 * into);
+    // the drift's direction is set when it starts, but its line isn't:
+    // steering into it tightens it, steering out of it opens it right up
+    // (almost straight, still sliding), and anything between is between
+    yaw = r.drift * spec.turn * spec.driftTurn * driftLine(r.steer * r.drift);
   } else {
     const bite = Math.min(1, v / 4.5) * (1 - 0.32 * clamp((v - 14) / 14, 0, 1));
     yaw = r.steer * spec.turn * bite * (r.speed < 0 ? -1 : 1);
@@ -259,7 +268,8 @@ export function stepRide(r: RideState, spec: Spec, input: RideInput | null, dt: 
   r.heading += r.yawRate * dt;
 
   // in a drift the body swings round, nose into the corner
-  const slide = r.drift * (0.4 + 0.14 * r.steer * r.drift);
+  const into = r.steer * r.drift;
+  const slide = r.drift * (0.36 + (into > 0 ? 0.19 : 0.2) * into);
   r.slide += (slide - r.slide) * Math.min(1, dt * (r.drift ? 6 : 7));
 
   /* move, a short step at a time, glancing off what's in the way. Its
@@ -270,6 +280,8 @@ export function stepRide(r: RideState, spec: Spec, input: RideInput | null, dt: 
   const body = along(r.heading + r.slide);
   const dist = r.speed * dt;
   const steps = Math.max(1, Math.ceil(Math.abs(dist) / 0.3));
+  /** a car run into this frame, shoved once the move's done */
+  let struck: Car | null = null;
   const hit = (x: number, z: number): Post | 'wall' | null => {
     if (!clearOfBuildings(x, z, spec.radius, r.y) || (r.onDeck && r.y - floorAt(x, z, r.y).y > 1.2)) return 'wall';
     for (const [a, rad] of spec.footprint) {
@@ -277,12 +289,13 @@ export function stepRide(r: RideState, spec: Spec, input: RideInput | null, dt: 
       if (p) return p;
       const car = carAt(x + body.x * a, z + body.z * a, rad, r.y);
       if (car) {
-        bumpCar(car, dir.x * r.speed, dir.z * r.speed);
+        struck ??= car;
         return 'wall';
       }
     }
     return null;
   };
+  const hitSpeed = r.speed;
   const free = (x: number, z: number) => !hit(x, z);
   for (let i = 0; i < steps; i++) {
     const dx = (dir.x * dist) / steps;
@@ -297,6 +310,17 @@ export function stepRide(r: RideState, spec: Spec, input: RideInput | null, dt: 
     if (!what) {
       r.x += dx;
       r.z += dz;
+      // anyone in the way: knocked flying at speed, shoved aside slowly;
+      // either way they take some of the ride's speed
+      if (Math.abs(r.speed) > 1.5) {
+        let n = 0;
+        const hard = Math.abs(r.speed) > 5.5;
+        for (const [a, rad] of spec.footprint) n += bumpPeople(r.x + body.x * a, r.z + body.z * a, rad, r.y, dir.x * r.speed, dir.z * r.speed, hard);
+        if (n) {
+          r.speed *= hard ? Math.pow(0.86, n) : 0.6;
+          r.bump = Math.max(r.bump, hard ? 0.55 : 0.2);
+        }
+      }
       continue;
     }
     const alongX = free(r.x + dx, r.z) && Math.abs(dx) > 1e-4;
@@ -319,6 +343,7 @@ export function stepRide(r: RideState, spec: Spec, input: RideInput | null, dt: 
       break;
     }
   }
+  if (struck) bumpCar(struck, dir.x * hitSpeed, dir.z * hitSpeed);
   // turning on the spot can swing the nose into a trunk: ease back out
   for (const [a, rad] of spec.footprint) {
     const out = outOfPosts(r.x + body.x * a, r.z + body.z * a, rad, r.y);

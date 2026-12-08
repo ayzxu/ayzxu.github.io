@@ -1,14 +1,19 @@
 /* crowd — the people on campus: students walking the paths (keeping right,
    picking a way at each junction, stopping now and then to look at a
    phone), and little groups standing or sitting about on the lawns. They
-   jump out of the way of the ride, stumble when it clips them, flinch when
-   a snowball hits and then either run off, shake a fist, or throw one back;
-   some wave as you go by. Walkers that end up far away are brought back
-   somewhere out of sight nearer you. Crowd.tsx draws them. */
+   notice you: heads turn as you pass, and some wave. They're solid: they
+   step round each other, you shoulder past them on foot (barge into one at
+   a sprint and they stumble), and the ride hits them. Most who see it
+   coming jump clear; anyone it hits at speed is thrown, lands sprawled on
+   the ground, lies there a moment and gets up, then runs off or shakes a
+   fist. A snowball makes them flinch, then run, shake a fist or throw one
+   back. Walkers that end up far away are brought back somewhere out of
+   sight nearer you. Crowd.tsx draws them. */
 
 import * as THREE from 'three';
 import { LANDMARKS, clearOfBuildings, floorAt, groundAt, isFree } from './world';
 import { network, pointOn, spotAround, waysOn, type Network, type Point } from './routes';
+import { CAR_TYPES, carAt } from './traffic';
 import type { PlayerState } from './runner';
 
 export const SKINS = ['#f3d6c1', '#eac0a0', '#d9a57f', '#c08a62', '#9b6744', '#77492f', '#55331f'];
@@ -33,6 +38,7 @@ export const SHIRTS = [
 ];
 export const PANTS = ['#2e3d5c', '#3c4d6e', '#1c1c1f', '#6b6458', '#b6a786', '#47474b', '#7a8ea7', '#2b2b30'];
 export const PACKS = ['#202226', '#36506d', '#7c2a2a', '#4e5c39', '#8a7a5a', '#5a5a62', '#c45a2a'];
+export const SHOES = ['#1b1b1d', '#f2f0ea', '#5b4636', '#3a3d44', '#c9c4b8'];
 
 export type Look = {
   skin: number;
@@ -41,7 +47,12 @@ export type Look = {
   style: number;
   hat: number;
   shirt: number;
+  /** sleeves to the wrist (a jacket or a sweater), or a T-shirt */
+  sleeves: boolean;
   pants: number;
+  /** shorts, not trousers */
+  shorts: boolean;
+  shoes: number;
   /** a backpack's colour, or −1 */
   pack: number;
   /** 1 is 1.75 m tall */
@@ -50,7 +61,7 @@ export type Look = {
 };
 
 /** What someone's doing about you */
-export const Act = { None: 0, Dodge: 1, Stagger: 2, Flee: 3, Shake: 4, Wave: 5, Throw: 6 } as const;
+export const Act = { None: 0, Dodge: 1, Stagger: 2, Flee: 3, Shake: 4, Wave: 5, Throw: 6, Knocked: 7, Down: 8, GetUp: 9 } as const;
 export type Act = (typeof Act)[keyof typeof Act];
 
 export type Person = {
@@ -63,9 +74,11 @@ export type Person = {
   next: number;
   /** metres right of the path's middle */
   lane: number;
-  /** walking speed they like, and now */
+  /** walking speed they like, and now; and how fast their legs are going
+      (walking back to where they were counts) */
   stride: number;
   pace: number;
+  gait: number;
   /** where the path puts them (eased), and where they are: plus any
       pushing about */
   rx: number;
@@ -77,13 +90,18 @@ export type Person = {
   x: number;
   z: number;
   y: number;
-  /** a hop up, as when jumping out of the way */
+  /** off the ground, as when jumping clear or thrown */
   hop: number;
   vy: number;
   yaw: number;
   /** extra turn while spun round by a knock */
   spin: number;
   spinRate: number;
+  /** knocked over: 0 upright … 1 flat on the ground; on their back (1) or front (−1) */
+  fall: number;
+  fallBack: number;
+  /** the head turned toward you, radians */
+  gaze: number;
   /** seconds stood still on the phone */
   pause: number;
   react: Act;
@@ -96,6 +114,8 @@ export type Person = {
   home: [number, number, number];
   /** they've seen you (so they wave once, not every frame) */
   met: boolean;
+  /** whether they've seen the ride coming this time: unknown (−1), no, yes */
+  notice: number;
   /** metres from the player, last frame */
   far: number;
   seed: number;
@@ -103,13 +123,18 @@ export type Person = {
 
 /** Everyone on campus now (Crowd.tsx fills this and steps it) */
 export const people: Person[] = [];
+/** At most this many stand or sit about in groups, on top of the walkers */
+export const GROUP_ROOM = 120;
 
 /** Snowballs thrown by people, for Snowballs.tsx to launch: from, velocity,
     and who threw it (so it doesn't hit them) */
 export const throwsBack: { x: number; y: number; z: number; vx: number; vy: number; vz: number; by: Person }[] = [];
 
+const GRAVITY = 9.81;
+
 const pick = <T>(list: readonly T[]) => list[Math.floor(Math.random() * list.length)];
 const idx = (n: number) => Math.floor(Math.random() * n);
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 function randomLook(): Look {
   const style = Math.random() < 0.42 ? 1 : Math.random() < 0.2 ? 2 : Math.random() < 0.18 ? 3 : 0;
@@ -119,7 +144,10 @@ function randomLook(): Look {
     style,
     hat: idx(SHIRTS.length),
     shirt: idx(SHIRTS.length),
+    sleeves: Math.random() < 0.62,
     pants: idx(PANTS.length),
+    shorts: Math.random() < 0.16,
+    shoes: idx(SHOES.length),
     pack: Math.random() < 0.55 ? idx(PACKS.length) : -1,
     size: 0.92 + Math.random() * 0.15,
     girth: 0.92 + Math.random() * 0.22,
@@ -135,8 +163,9 @@ function blank(kind: Person['kind']): Person {
     dir: 1,
     next: 1,
     lane: 0.5,
-    stride: 1.1 + Math.random() * 0.5,
+    stride: 1.15 + Math.random() * 0.4,
     pace: 0,
+    gait: 0,
     rx: 0,
     rz: 0,
     ox: 0,
@@ -151,6 +180,9 @@ function blank(kind: Person['kind']): Person {
     yaw: Math.random() * Math.PI * 2,
     spin: 0,
     spinRate: 0,
+    fall: 0,
+    fallBack: 1,
+    gaze: 0,
     pause: 0,
     react: Act.None,
     reactT: 0,
@@ -158,6 +190,7 @@ function blank(kind: Person['kind']): Person {
     phase: Math.random() * Math.PI * 2,
     home: [0, 0, 0],
     met: false,
+    notice: -1,
     far: 0,
     seed: Math.random(),
   };
@@ -183,21 +216,25 @@ function onPath(net: Network, w: Person, out: Point) {
 function placeWalker(w: Person, net: Network, route: number, d: number) {
   const r = net.routes[route];
   w.route = route;
-  w.d = d;
+  w.d = Math.max(0, Math.min(r.len, d));
   w.dir = Math.random() < 0.5 ? 1 : -1;
-  pointOn(r, d, p0);
+  pointOn(r, w.d, p0);
   w.next = w.dir > 0 ? p0.seg + 1 : p0.seg;
   w.lane = laneFor(r.half);
   onPath(net, w, p0);
   w.rx = w.x = p0.x;
   w.rz = w.z = p0.z;
   w.ox = w.oz = w.vx = w.vz = 0;
+  w.hop = w.vy = w.spin = w.spinRate = w.fall = w.gaze = 0;
   w.y = r.bridge ? floorAt(p0.x, p0.z).y : floorAt(p0.x, p0.z, groundAt(p0.x, p0.z) + 0.5).y;
   w.yaw = Math.atan2(p0.ux * w.dir, p0.uz * w.dir);
   w.pace = w.stride;
   w.react = Act.None;
   w.pause = 0;
+  w.met = false;
+  w.notice = -1;
   w.look = randomLook();
+  w.seed = Math.random();
 }
 
 /** Turn a walker round where they are */
@@ -220,9 +257,10 @@ export function populate(walkers: number, x: number, z: number) {
     placeWalker(w, net, spot.route, spot.d + (Math.random() - 0.5) * 8);
     people.push(w);
   }
-  // groups: two or three near each landmark on campus, and on the Mall
-  const centres: [number, number][] = LANDMARKS.filter((l) => Math.hypot(l.x + 100, l.z - 50) < 420).map((l) => [l.x, l.z]);
-  centres.push([x, z], [x - 60, z - 30]);
+  // groups: two near each landmark on campus, and near where you start
+  const centres: [number, number][] = [[x, z], [x - 60, z - 30]];
+  for (const l of LANDMARKS) if (Math.hypot(l.x + 100, l.z - 50) < 420) centres.push([l.x, l.z]);
+  let room = GROUP_ROOM;
   for (const [cx, cz] of centres) {
     for (let g = 0; g < 2; g++) {
       for (let tries = 0; tries < 20; tries++) {
@@ -234,7 +272,8 @@ export function populate(walkers: number, x: number, z: number) {
         // on open ground: not in a building, not on a road or path
         if (!isFree(gx, gz, 2.4) || floorAt(gx, gz).y > ground + 0.02) continue;
         const sit = Math.random() < 0.35;
-        const n = 2 + idx(sit ? 2 : 3);
+        const n = Math.min(room, 2 + idx(sit ? 2 : 3));
+        room -= n;
         const ring = (sit ? 0.85 : 0.62) + n * 0.08;
         for (let k = 0; k < n; k++) {
           const b = (k / n) * Math.PI * 2 + Math.random() * 0.4;
@@ -288,8 +327,12 @@ function advance(net: Network, w: Person, dist: number) {
   }
 }
 
+/** Whether someone is down (or going down, or getting up) and can't do anything else */
+const floored = (w: Person) => w.react === Act.Knocked || w.react === Act.Down || w.react === Act.GetUp;
+
 /** A snowball hit someone, going (vx, vz): they flinch, then react */
 export function hitPerson(w: Person, vx: number, vz: number) {
+  if (floored(w)) return;
   w.vx += vx * 0.08;
   w.vz += vz * 0.08;
   w.react = Act.Stagger;
@@ -299,12 +342,67 @@ export function hitPerson(w: Person, vx: number, vz: number) {
   w.pause = 0;
 }
 
+/** Hit by something going (vx, vz) m/s: hard, they're thrown and land
+    sprawled; otherwise they're shoved aside and stumble */
+export function knockPerson(w: Person, vx: number, vz: number, hard: boolean) {
+  const speed = Math.hypot(vx, vz) || 1;
+  if (hard) {
+    // carried off at most of the speed, up into the air, turning
+    w.vx += vx * 0.75;
+    w.vz += vz * 0.75;
+    w.vy = Math.min(5, 1.6 + speed * 0.14);
+    w.hop = Math.max(w.hop, 0.05);
+    w.spinRate = (Math.random() < 0.5 ? -1 : 1) * (2 + speed * 0.25);
+    // hit from in front, they go over backwards; from behind, face first
+    w.fallBack = Math.sin(w.yaw) * vx + Math.cos(w.yaw) * vz > 0 ? -1 : 1;
+    w.react = Act.Knocked;
+    w.thrown = true; // no snowball from this one: they'll run or shake a fist
+  } else {
+    // shoved along, stumbling
+    w.vx += vx * 0.6;
+    w.vz += vz * 0.6;
+    w.react = Act.Stagger;
+    w.spinRate = 0;
+    w.thrown = w.thrown || Math.random() < 0.5;
+  }
+  w.reactT = 0;
+  w.pause = 0;
+}
+
+/**
+ * Something solid (the ride, or you on foot) of radius r at (x, z), feet at
+ * y, going (vx, vz): knock over (`hard`) or shove anyone it's run into.
+ * Only those near the player are checked. How many it hit.
+ */
+export function bumpPeople(x: number, z: number, r: number, y: number, vx: number, vz: number, hard: boolean): number {
+  let n = 0;
+  for (const w of people) {
+    if (w.far > 30 || floored(w) || (!hard && w.react === Act.Stagger)) continue;
+    const dx = w.x - x;
+    const dz = w.z - z;
+    const reach = r + 0.25 * w.look.size * w.look.girth;
+    if (Math.abs(dx) > reach || Math.abs(dz) > reach || Math.hypot(dx, dz) > reach) continue;
+    if (w.y + w.hop > y + 1.2 || w.y + w.hop + 1.7 * w.look.size < y) continue;
+    knockPerson(w, vx, vz, hard);
+    n++;
+  }
+  return n;
+}
+
 const WAVE_NEAR = 7;
 /** Walkers further than this from you are brought back nearer, out of sight */
 const RECYCLE = 270;
+/** Seconds someone lies on the ground before getting up, and takes to get up */
+const LIE = 2.2;
+const GET_UP = 1.1;
+
+/* people bumping into each other: filed by metre square, near the player */
+const bins = new Map<number, Person[]>();
+const binKey = (x: number, z: number) => (Math.floor(x) + 4096) * 8192 + (Math.floor(z) + 4096);
 
 /** One frame for everyone: walking, reacting to the player, the ride and
-    snowballs. `unseen` says whether a spot is out of the camera's sight. */
+    snowballs, and bumping into each other and the traffic. `unseen` says
+    whether a spot is out of the camera's sight. */
 export function stepCrowd(dt: number, s: PlayerState, unseen: (x: number, z: number) => boolean) {
   if (dt <= 0) return;
   const net = network(false);
@@ -318,6 +416,7 @@ export function stepCrowd(dt: number, s: PlayerState, unseen: (x: number, z: num
   for (const w of people) {
     w.far = Math.hypot(w.x - px, w.z - pz);
     const close = w.far < 90;
+    const down = floored(w);
 
     /* walkers far off come back nearer, out of sight */
     if (w.kind === 'walk' && w.far > RECYCLE && s.mode !== 'fly' && respawns > 0) {
@@ -330,26 +429,22 @@ export function stepCrowd(dt: number, s: PlayerState, unseen: (x: number, z: num
     }
 
     /* reactions */
-    if (close) {
-      // the ride bearing down: jump clear; clipped: spun round
+    if (close && !down) {
+      // the ride bearing down: most who see it in time jump clear (the
+      // ride itself knocks over anyone it reaches: drive.ts)
       const qx = w.x - r.x;
       const qz = w.z - r.z;
       const qd = Math.hypot(qx, qz);
-      if (rideFast && qd < 14 && w.react !== Act.Stagger) {
+      if (qd > 20) w.notice = -1;
+      else if (rideFast && w.notice < 0) w.notice = Math.random() < 0.7 ? 1 : 0;
+      if (rideFast && qd < 14 && w.notice === 1 && w.react !== Act.Stagger && w.react !== Act.Dodge) {
         const v2 = rideV.x * rideV.x + rideV.z * rideV.z;
         const tt = Math.max(0, Math.min(1.4, (qx * rideV.x + qz * rideV.z) / v2));
         const mx = qx - rideV.x * tt;
         const mz = qz - rideV.z * tt;
         const miss = Math.hypot(mx, mz);
-        if (qd < 0.95 && w.hop < 0.3) {
-          w.vx += rideV.x * 0.4 + (qx / (qd || 1)) * 3;
-          w.vz += rideV.z * 0.4 + (qz / (qd || 1)) * 3;
-          w.vy = 4.2;
-          w.react = Act.Stagger;
-          w.reactT = 0;
-          w.spinRate = (Math.random() < 0.5 ? -1 : 1) * 11;
-          w.thrown = true; // no snowball for this one
-        } else if (tt > 0 && miss < 1.6 && w.react !== Act.Dodge) {
+        // it takes a moment to react: too close and too late, they're hit
+        if (tt > 0.3 && miss < 1.6) {
           // out of its path, sideways
           let ax = mx;
           let az = mz;
@@ -358,23 +453,19 @@ export function stepCrowd(dt: number, s: PlayerState, unseen: (x: number, z: num
             az = rideV.x;
           }
           const al = Math.hypot(ax, az) || 1;
-          w.vx += (ax / al) * 5.2;
-          w.vz += (az / al) * 5.2;
-          w.vy = Math.max(w.vy, 3.4);
+          w.vx += (ax / al) * 4.6;
+          w.vz += (az / al) * 4.6;
+          w.vy = Math.max(w.vy, 2.4);
           w.react = Act.Dodge;
           w.reactT = 0;
           w.pause = 0;
         }
       }
-      // someone walking at you steps aside; bumped into, gives way
+      // someone walking at you steps aside
       if (s.mode === 'walk') {
         const dx = w.x - s.x;
         const dz = w.z - s.z;
         const d = Math.hypot(dx, dz);
-        if (d < 0.6 && d > 1e-3) {
-          w.vx += (dx / d) * (0.6 - d) * 40 * dt;
-          w.vz += (dz / d) * (0.6 - d) * 40 * dt;
-        }
         if (w.kind === 'walk' && w.pace > 0.3 && d < 2.6) {
           const fx = Math.sin(w.yaw);
           const fz = Math.cos(w.yaw);
@@ -406,20 +497,45 @@ export function stepCrowd(dt: number, s: PlayerState, unseen: (x: number, z: num
           if (w.reactT > 0.9) w.react = Act.None;
           break;
         case Act.Stagger:
-          if (w.reactT > (w.spinRate ? 1.1 : 0.55)) {
-            w.spinRate = 0;
+          if (w.reactT > 0.6) {
             // then: run off, shake a fist, or throw one back
             // (those standing about in a group hold their ground)
             const roll = Math.random();
-            const flee = w.kind === 'walk' && (w.thrown || roll < 0.32);
+            const flee = w.kind === 'walk' && roll < 0.32;
             w.react = flee ? Act.Flee : roll < 0.62 || w.thrown ? Act.Shake : Act.Throw;
             w.reactT = 0;
             w.thrown = false;
-            if (w.react === Act.Flee && w.kind === 'walk') {
+            if (flee) {
               const fx = Math.sin(w.yaw);
               const fz = Math.cos(w.yaw);
               if ((px - w.x) * fx + (pz - w.z) * fz > 0) turnRound(net, w);
             }
+          }
+          break;
+        case Act.Knocked:
+          // tumbling over in the air; down when they land
+          w.fall = Math.min(1, w.fall + dt * 2.6);
+          if (w.hop <= 0 && w.reactT > 0.15) {
+            w.react = Act.Down;
+            w.reactT = 0;
+            w.spinRate = 0;
+          }
+          break;
+        case Act.Down:
+          w.fall = Math.min(1, w.fall + dt * 6);
+          if (w.reactT > LIE + w.seed) {
+            w.react = Act.GetUp;
+            w.reactT = 0;
+          }
+          break;
+        case Act.GetUp:
+          w.fall = Math.max(0, 1 - w.reactT / GET_UP);
+          if (w.reactT > GET_UP) {
+            w.fall = 0;
+            w.react = w.kind === 'walk' && Math.random() < 0.6 ? Act.Flee : Act.Shake;
+            w.reactT = 0;
+            w.thrown = false;
+            if (w.react === Act.Flee && (px - w.x) * Math.sin(w.yaw) + (pz - w.z) * Math.cos(w.yaw) > 0) turnRound(net, w);
           }
           break;
         case Act.Flee:
@@ -454,31 +570,38 @@ export function stepCrowd(dt: number, s: PlayerState, unseen: (x: number, z: num
 
     /* walking the path */
     const facePlayer = w.react === Act.Shake || w.react === Act.Throw || w.react === Act.Wave;
+    const out = floored(w);
     if (w.kind === 'walk') {
       if (w.pause > 0) w.pause -= dt;
       else if (close && w.react === Act.None && Math.random() < dt * 0.006) w.pause = 3 + Math.random() * 6;
-      const stopped = w.pause > 0 || facePlayer || w.react === Act.Stagger;
+      const stopped = w.pause > 0 || facePlayer || w.react === Act.Stagger || out;
       const want = stopped ? 0 : w.react === Act.Flee ? 3.9 : w.stride;
       w.pace += (want - w.pace) * Math.min(1, dt * (want > w.pace ? 2.5 : 5));
+      if (out) w.pace = 0;
       advance(net, w, w.pace * dt);
       onPath(net, w, p0);
       w.rx += (p0.x - w.rx) * Math.min(1, dt * 5);
       w.rz += (p0.z - w.rz) * Math.min(1, dt * 5);
       // facing the way they walk
-      if (!facePlayer && w.pace > 0.1) {
+      if (!facePlayer && !out && w.pace > 0.1) {
         const yaw = Math.atan2(p0.ux * w.dir, p0.uz * w.dir);
-        w.yaw += Math.atan2(Math.sin(yaw - w.yaw), Math.cos(yaw - w.yaw)) * Math.min(1, dt * 6);
+        w.yaw += wrap(yaw - w.yaw) * Math.min(1, dt * 6);
       }
     } else {
       w.rx = w.home[0];
       w.rz = w.home[1];
-      if (!facePlayer && w.react === Act.None) w.yaw += Math.atan2(Math.sin(w.home[2] - w.yaw), Math.cos(w.home[2] - w.yaw)) * Math.min(1, dt * 2);
+      if (!facePlayer && w.react === Act.None && Math.hypot(w.ox, w.oz) < 0.4) w.yaw += wrap(w.home[2] - w.yaw) * Math.min(1, dt * 2);
       w.pace = 0;
     }
-    if (facePlayer) {
-      const yaw = Math.atan2(px - w.x, pz - w.z);
-      w.yaw += Math.atan2(Math.sin(yaw - w.yaw), Math.cos(yaw - w.yaw)) * Math.min(1, dt * 8);
+    if (facePlayer) w.yaw += wrap(Math.atan2(px - w.x, pz - w.z) - w.yaw) * Math.min(1, dt * 8);
+
+    /* the head turns to look at you, when you're near and in front */
+    let gaze = 0;
+    if (w.far < 12 && !out && s.mode !== 'fly') {
+      const rel = wrap(Math.atan2(px - w.x, pz - w.z) - w.yaw - w.spin);
+      if (Math.abs(rel) < 1.9) gaze = Math.max(-1.1, Math.min(1.1, rel));
     }
+    w.gaze += (gaze - w.gaze) * Math.min(1, dt * 4);
 
     /* pushed about: slides, eases back to where they belong */
     if (w.vx || w.vz) {
@@ -488,18 +611,29 @@ export function stepCrowd(dt: number, s: PlayerState, unseen: (x: number, z: num
         w.ox += w.vx * dt;
         w.oz += w.vz * dt;
       } else w.vx = w.vz = 0;
-      const damp = Math.exp(-dt * (w.hop > 0 ? 1.5 : 5));
+      // the air hardly slows them; the ground, sprawled on it, a lot
+      const damp = Math.exp(-dt * (w.hop > 0 ? 0.3 : out ? 3.5 : 5));
       w.vx *= damp;
       w.vz *= damp;
       if (Math.abs(w.vx) + Math.abs(w.vz) < 0.01) w.vx = w.vz = 0;
     }
-    const back = Math.exp(-dt * (w.kind === 'walk' ? 0.7 : 0.35));
-    w.ox *= back;
-    w.oz *= back;
+    // back to their path (or their spot), at a walk: not while sprawled
+    w.gait = w.pace;
+    const off = Math.hypot(w.ox, w.oz);
+    if (!out && off > 1e-3) {
+      const step = Math.min(off * (1 - Math.exp(-dt * (w.kind === 'walk' ? 0.7 : 0.35))), 1.3 * dt);
+      w.ox *= (off - step) / off;
+      w.oz *= (off - step) / off;
+      if (off > 0.4 && !w.vx && !w.vz && !w.hop) {
+        w.gait = Math.max(w.gait, step / dt);
+        // someone who's been knocked off their spot faces the way back
+        if (w.kind !== 'walk' && !facePlayer) w.yaw += wrap(Math.atan2(-w.ox, -w.oz) - w.yaw) * Math.min(1, dt * 5);
+      }
+    }
     w.x = w.rx + w.ox;
     w.z = w.rz + w.oz;
     if (w.vy || w.hop > 0) {
-      w.vy -= 20 * dt;
+      w.vy -= GRAVITY * dt;
       w.hop += w.vy * dt;
       if (w.hop <= 0) {
         w.hop = 0;
@@ -507,18 +641,88 @@ export function stepCrowd(dt: number, s: PlayerState, unseen: (x: number, z: num
       }
     }
     if (w.spinRate) w.spin += w.spinRate * dt;
-    else if (w.spin) {
+    else if (w.spin && !out) {
       // finish the turn the short way, back to facing forward
-      const back = Math.atan2(Math.sin(w.spin), Math.cos(w.spin));
+      const back = wrap(w.spin);
       w.spin = Math.abs(back) < 0.02 ? 0 : back * (1 - Math.min(1, dt * 6));
     }
 
     /* feet on the floor, near the player (far ones keep the height they had) */
     if (w.far < 260) w.y += (floorAt(w.x, w.z, w.y + 0.6).y - w.y) * Math.min(1, dt * 12);
 
-    /* the stride */
-    const rate = w.pace < 2.2 ? 4.3 : 3.4;
-    w.phase = (w.phase + w.pace * rate * dt) % (Math.PI * 200);
+    /* the stride: steps as long as the legs and the pace allow */
+    w.phase = (w.phase + ((Math.PI * 2 * w.gait) / ((0.75 + 0.55 * w.gait) * w.look.size)) * dt) % (Math.PI * 200);
+  }
+
+  /* bumping: people step round each other, and out of the way of cars */
+  bins.clear();
+  for (const w of people) {
+    if (w.far > 80 || w.kind === 'sit') continue;
+    const k = binKey(w.x, w.z);
+    const list = bins.get(k);
+    if (list) list.push(w);
+    else bins.set(k, [w]);
+  }
+  for (const w of people) {
+    if (w.far > 80 || w.kind === 'sit') continue;
+    const cx = Math.floor(w.x);
+    const cz = Math.floor(w.z);
+    for (let i = -1; i <= 1; i++) {
+      for (let j = -1; j <= 1; j++) {
+        const list = bins.get((cx + i + 4096) * 8192 + (cz + j + 4096));
+        if (!list) continue;
+        for (const o of list) {
+          if (o === w || o.seed < w.seed || Math.abs(o.y - w.y) > 1.2) continue;
+          const dx = o.x - w.x;
+          const dz = o.z - w.z;
+          const d = Math.hypot(dx, dz);
+          const need = 0.25 * (w.look.size * w.look.girth + o.look.size * o.look.girth) * (floored(w) || floored(o) ? 0.6 : 1) - d;
+          if (need <= 0 || d < 1e-4) continue;
+          // each gives half (a sprawled one is shoved aside by a walker, not the other way)
+          const kw = floored(w) ? 0.8 : floored(o) ? 0.2 : 0.5;
+          const ux = dx / d;
+          const uz = dz / d;
+          w.ox -= ux * need * kw;
+          w.oz -= uz * need * kw;
+          o.ox += ux * need * (1 - kw);
+          o.oz += uz * need * (1 - kw);
+          w.x = w.rx + w.ox;
+          w.z = w.rz + w.oz;
+          o.x = o.rx + o.ox;
+          o.z = o.rz + o.oz;
+        }
+      }
+    }
+    // a car: out of its way, and knocked flying if it was moving
+    if (w.far < 60) {
+      const c = carAt(w.x, w.z, 0.22, w.y);
+      if (c) {
+        const t = CAR_TYPES[c.type];
+        const fx = Math.sin(c.yaw);
+        const fz = Math.cos(c.yaw);
+        const dx = w.x - c.x;
+        const dz = w.z - c.z;
+        const ahead = dx * fx + dz * fz;
+        const side = dx * fz - dz * fx;
+        const vx = fx * c.speed + c.kx;
+        const vz = fz * c.speed + c.kz;
+        if (Math.hypot(vx, vz) > 3 && !floored(w)) knockPerson(w, vx, vz, true);
+        // out through the nearer side, or the nearer end
+        const outSide = t.wid / 2 + 0.24 - Math.abs(side);
+        const outEnd = t.len / 2 + 0.24 - Math.abs(ahead);
+        if (outSide < outEnd) {
+          const sgn = side >= 0 ? 1 : -1;
+          w.ox += fz * sgn * outSide;
+          w.oz += -fx * sgn * outSide;
+        } else {
+          const sgn = ahead >= 0 ? 1 : -1;
+          w.ox += fx * sgn * outEnd;
+          w.oz += fz * sgn * outEnd;
+        }
+        w.x = w.rx + w.ox;
+        w.z = w.rz + w.oz;
+      }
+    }
   }
 }
 
@@ -531,7 +735,7 @@ export function personAt(x: number, y: number, z: number, r: number, skip?: Pers
     if (Math.abs(dx) > 1 || Math.abs(dz) > 1) continue;
     const k = w.look.size;
     const foot = w.y + w.hop;
-    const top = foot + (w.kind === 'sit' ? 1.0 : 1.82) * k;
+    const top = foot + (w.fall > 0.5 ? 0.35 : w.kind === 'sit' ? 1.0 : 1.82) * k;
     if (y < foot || y > top) continue;
     if (Math.hypot(dx, dz) < 0.27 * k * w.look.girth + r) return w;
   }
@@ -539,13 +743,13 @@ export function personAt(x: number, y: number, z: number, r: number, skip?: Pers
 }
 
 /** How far to move a body of radius r (the player on foot) out of the
-    people it's walking into; they're nudged too */
+    people it's walking into (you can step over someone sprawled out) */
 export function outOfPeople(x: number, z: number, r: number, y: number): [number, number] | null {
   let mx = 0;
   let mz = 0;
   let hit = false;
   for (const w of people) {
-    if (w.far > 6 || Math.abs(w.y - y) > 1.5) continue;
+    if (w.far > 6 || Math.abs(w.y - y) > 1.5 || w.fall > 0.5) continue;
     const dx = x - w.x;
     const dz = z - w.z;
     const d = Math.hypot(dx, dz);
@@ -558,9 +762,10 @@ export function outOfPeople(x: number, z: number, r: number, y: number): [number
   return hit ? [mx, mz] : null;
 }
 
-/** Everyone walking near the player, for the traffic to stop for */
+/** Everyone in or by the roads near the player, for the traffic to stop
+    for: walkers, and anyone knocked over */
 export function hazardsFromPeople(out: { x: number; z: number }[]) {
-  for (const w of people) if (w.kind === 'walk' && w.far < 320) out.push(w);
+  for (const w of people) if ((w.kind === 'walk' || w.fall > 0) && w.far < 320) out.push(w);
 }
 
 /** Colours, made once */
@@ -570,4 +775,5 @@ export const palette = {
   shirts: SHIRTS.map((c) => new THREE.Color(c)),
   pants: PANTS.map((c) => new THREE.Color(c)),
   packs: PACKS.map((c) => new THREE.Color(c)),
+  shoes: SHOES.map((c) => new THREE.Color(c)),
 };
