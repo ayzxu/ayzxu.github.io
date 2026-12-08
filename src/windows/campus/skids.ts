@@ -2,7 +2,10 @@
    hard or drift: a strip of short quads behind each tyre, kept in a ring
    (the oldest go first) and fading out over a minute. They lie a hair over
    the surface, drawn after it and pulled toward the eye so they never fight
-   it, and take the fog like everything else. */
+   it, and take the fog like everything else.
+
+   The same ring, lit and pale, makes the marks pressed into snow: the
+   tracks a ride leaves across a snowy lawn, and your footprints. */
 
 import * as THREE from 'three';
 
@@ -23,17 +26,23 @@ export class SkidMarks {
   /** where each tyre's strip last ended (and its side vector), or none */
   private readonly last: ({ x: number; y: number; z: number; sx: number; sz: number } | null)[] = [];
 
-  constructor() {
-    this.pos = new Float32Array(COUNT * 6 * 3).fill(-1e5);
+  private readonly count: number;
+
+  /** `colour` of the marks; `lit` for marks that take the light (pressed
+      into snow) rather than black rubber; how many quads to keep */
+  constructor({ colour = '#0d0c0b', lit = false, count = COUNT }: { colour?: string; lit?: boolean; count?: number } = {}) {
+    this.count = count;
+    this.pos = new Float32Array(count * 6 * 3).fill(-1e5);
     // when it was laid, and how dark
-    this.mark = new Float32Array(COUNT * 6 * 2).fill(-1e4);
+    this.mark = new Float32Array(count * 6 * 2).fill(-1e4);
     const geo = new THREE.BufferGeometry();
     this.posAttr = new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage);
     this.markAttr = new THREE.BufferAttribute(this.mark, 2).setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute('position', this.posAttr);
     geo.setAttribute('mark', this.markAttr);
-    const mat = new THREE.MeshBasicMaterial({
-      color: '#0d0c0b',
+    const Material = lit ? THREE.MeshLambertMaterial : THREE.MeshBasicMaterial;
+    const mat = new Material({
+      color: colour,
       transparent: true,
       depthWrite: false,
       polygonOffset: true,
@@ -50,7 +59,7 @@ export class SkidMarks {
         .replace('#include <common>', '#include <common>\nvarying float vMark;')
         .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.a *= vMark;');
     };
-    mat.customProgramCacheKey = () => 'campus-skids';
+    mat.customProgramCacheKey = () => (lit ? 'campus-skids-lit' : 'campus-skids');
     this.mesh = new THREE.Mesh(geo, mat);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 1;
@@ -88,9 +97,20 @@ export class SkidMarks {
     this.last[k] = { x, y, z, sx, sz };
   }
 
+  /** One mark on its own (a footprint): `length` along (fx, fz) and
+      `width` across, centred on (x, y, z) */
+  stamp(x: number, y: number, z: number, fx: number, fz: number, length: number, width: number, dark: number) {
+    const len = Math.hypot(fx, fz) || 1;
+    const ux = (fx / len) * length * 0.5;
+    const uz = (fz / len) * length * 0.5;
+    const sx = (-fz / len) * width * 0.5;
+    const sz = (fx / len) * width * 0.5;
+    this.quad(x - ux - sx, y, z - uz - sz, x - ux + sx, z - uz + sz, x + ux - sx, y, z + uz - sz, x + ux + sx, z + uz + sz, dark);
+  }
+
   private quad(ax: number, ay: number, az: number, bx: number, bz: number, cx: number, cy: number, cz: number, dx: number, dz: number, dark: number) {
     const i = this.next;
-    this.next = (i + 1) % COUNT;
+    this.next = (i + 1) % this.count;
     const p = this.pos;
     let o = i * 18;
     // a, b at the old end; c, d at the new
