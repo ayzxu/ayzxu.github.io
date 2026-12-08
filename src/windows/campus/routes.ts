@@ -118,8 +118,10 @@ export function spotAround(net: Network, x: number, z: number, near: number, far
 /** Which way to carry on at a point where lines meet: the same line, or one
     of the others, each with the way along it (1 forward, −1 back) and its
     heading there. Not back the way you came. */
-export function waysOn(net: Network, route: number, vertex: number, dir: 1 | -1): { route: number; vertex: number; dir: 1 | -1; ux: number; uz: number }[] {
-  const out: { route: number; vertex: number; dir: 1 | -1; ux: number; uz: number }[] = [];
+export type Way = { route: number; vertex: number; dir: 1 | -1; ux: number; uz: number };
+
+export function waysOn(net: Network, route: number, vertex: number, dir: 1 | -1): Way[] {
+  const out: Way[] = [];
   const add = (ri: number, v: number, dd: 1 | -1) => {
     const r = net.routes[ri];
     const w = v + dd;

@@ -635,41 +635,96 @@ export function outOfPosts(x: number, z: number, r: number, y: number): [number,
 export const SMASH_SPEED = 9.5;
 /** Seconds until what you knocked down grows (or is put) back */
 const REGROW = 45;
+const G = 9.81;
 
-export type Smash = { kind: Breakable; id: number; x: number; z: number; vx: number; vz: number };
+/** Something knocked down. 'hit': just struck (a trunk snaps near the
+    ground, a lamp post is knocked off its base, the Fence splinters);
+    'land': a tree or lamp that toppled has hit the ground. (x, y, z) is
+    where: the impact, or the crown or lantern as it lands; (vx, vz) how
+    fast it was going. */
+export type Smash = { kind: Breakable; id: number; phase: 'hit' | 'land'; x: number; y: number; z: number; vx: number; vz: number };
+
+/** A tree or a lamp falling over: toppling the way (ux, uz), `angle`
+    radians from upright and turning at `spin` rad/s */
+export type Fall = { ux: number; uz: number; angle: number; spin: number };
+
+/** A trunk snaps this far up (× the tree's size), leaving a stump */
+export const STUMP = 0.32;
+/** The middle of a tree's crown, above the ground (× size) */
+export const CROWN_Y = 5.4;
+/** A lamp post's height */
+export const LAMP_H = 4.7;
 
 /** What's down and since when, what's just come back and since when (scene
-    seconds), and the smashes the shards haven't flown from yet. `version`
-    goes up whenever any of it changes. */
+    seconds), what's still toppling, and the smashes the shards haven't flown
+    from yet. `version` goes up whenever what's down or back changes. */
 export const damage = {
   version: 0,
   now: 0,
   down: { tree: new Map<number, number>(), lamp: new Map<number, number>(), fence: new Map<number, number>() },
   back: { tree: new Map<number, number>(), lamp: new Map<number, number>(), fence: new Map<number, number>() },
+  falling: { tree: new Map<number, Fall>(), lamp: new Map<number, Fall>() },
   events: [] as Smash[],
 };
 
 /** Knock a post's tree, lamp or piece of Fence down, hit at (vx, vz) m/s.
-    False if it can't be knocked down (or already is). */
+    A tree or a lamp topples the way it was hit (and shatters when it lands);
+    the Fence splinters at once. False if it can't be knocked down (or
+    already is). */
 export function smash(p: Post, vx: number, vz: number): boolean {
   if (p.broken || (p.kind !== 'tree' && p.kind !== 'lamp' && p.kind !== 'fence')) return false;
   for (const q of breakable[p.kind][p.id]) q.broken = true;
   damage.down[p.kind].set(p.id, damage.now);
   damage.back[p.kind].delete(p.id);
-  damage.events.push({ kind: p.kind, id: p.id, x: p.x, z: p.z, vx, vz });
+  const g = groundAt(p.x, p.z);
+  damage.events.push({ kind: p.kind, id: p.id, phase: 'hit', x: p.x, y: g + (p.kind === 'fence' ? 0.8 : 0.6), z: p.z, vx, vz });
+  if (p.kind !== 'fence') {
+    const speed = Math.hypot(vx, vz) || 1;
+    // a shove at the bottom sets the top turning; a tree's crown is heavy, so slowly
+    const spin = p.kind === 'tree' ? 0.12 + speed * 0.028 : 0.3 + speed * 0.06;
+    damage.falling[p.kind].set(p.id, { ux: vx / speed, uz: vz / speed, angle: 0.02, spin });
+  }
   damage.version++;
   return true;
 }
 
-/** The clock for the damage; puts back what's been down a while, unless
-    you're standing where it would go */
-export function tickDamage(now: number, px: number, pz: number) {
+/** Where a toppling tree's crown middle (or a lamp's lantern) is now */
+export function fallTip(kind: 'tree' | 'lamp', id: number, f: Fall): [number, number, number] {
+  const [x, z, s] = kind === 'tree' ? TREES[id] : [...LAMPS[id], 1];
+  const pivot = kind === 'tree' ? STUMP * s : 0;
+  const reach = kind === 'tree' ? (CROWN_Y - STUMP) * s : LAMP_H - 0.45;
+  const out = Math.sin(f.angle) * reach;
+  return [x + f.ux * out, groundAt(x, z) + pivot + Math.cos(f.angle) * reach, z + f.uz * out];
+}
+
+/** The clock for the damage: topples what's falling (a pendulum upside
+    down: a tree's weight is in its crown, a lamp's all along the post),
+    and puts back what's been down a while, unless something's standing
+    where it would go (`blocked`, given a point and a radius). */
+export function tickDamage(now: number, dt: number, blocked: (x: number, z: number, r: number) => boolean) {
   damage.now = now;
+  for (const kind of ['tree', 'lamp'] as const) {
+    for (const [id, f] of damage.falling[kind]) {
+      const s = kind === 'tree' ? TREES[id][2] : 1;
+      const k = kind === 'tree' ? G / ((CROWN_Y - STUMP) * s) : (1.5 * G) / LAMP_H;
+      f.spin += k * Math.sin(f.angle) * dt;
+      f.angle += f.spin * dt;
+      const [x, y, z] = fallTip(kind, id, f);
+      // a crown is about 2 m deep below its middle; a lantern a hand's width
+      const touch = kind === 'tree' ? 1.9 * s : 0.25;
+      if (y - groundAt(x, z) > touch && f.angle < Math.PI / 2) continue;
+      const reach = kind === 'tree' ? (CROWN_Y - STUMP) * s : LAMP_H;
+      const v = f.spin * reach;
+      damage.events.push({ kind, id, phase: 'land', x, y, z, vx: f.ux * v, vz: f.uz * v });
+      damage.falling[kind].delete(id);
+      damage.version++;
+    }
+  }
   for (const kind of ['tree', 'lamp', 'fence'] as const) {
     for (const [id, since] of damage.down[kind]) {
-      if (now - since < REGROW) continue;
+      if (now - since < REGROW || (kind !== 'fence' && damage.falling[kind].has(id))) continue;
       const posts = breakable[kind][id];
-      if (posts.some((p) => Math.hypot(p.x - px, p.z - pz) < p.r + 3)) continue;
+      if (posts.some((p) => blocked(p.x, p.z, p.r + 0.6))) continue;
       for (const q of posts) q.broken = false;
       damage.down[kind].delete(id);
       damage.back[kind].set(id, now);

@@ -1,13 +1,16 @@
 /* traffic — cars (and the odd van and bus) driving the roads around campus:
    keeping to the right, slowing for bends and for whoever's ahead, waiting
-   for you (and anyone else) to get out of the road, choosing a way at each
-   junction, turning round at dead ends. They're solid: run into one and you
-   bounce off, and it puts its hazards on. Cars that end up far away are
-   brought back somewhere out of sight nearer you, so the roads around you
-   always have some. */
+   for you (and anyone else) to get out of the road. Coming up to a
+   junction, each picks its way early, signals if it's turning and brakes
+   smoothly down to a speed it can take the turn at; it turns round at dead
+   ends. The body dips under braking, squats pulling away and leans out of
+   turns; the wheels roll and the front ones steer. They're solid: run into
+   one and you bounce off, and it puts its hazards on. Cars that end up far
+   away are brought back somewhere out of sight nearer you, so the roads
+   around you always have some. */
 
 import { floorAt, groundAt } from './world';
-import { network, pointOn, spotAround, waysOn, type Network, type Point } from './routes';
+import { network, pointOn, spotAround, waysOn, type Network, type Point, type Route, type Way } from './routes';
 
 export type CarType = {
   len: number;
@@ -50,6 +53,14 @@ export type Car = {
   lane: number;
   speed: number;
   cruise: number;
+  /** the junction coming up (a point on this route, or −1) and the way
+      it'll take there */
+  junction: number;
+  junctionRoute: number;
+  plan: Way | null;
+  /** −1 left, 1 right, 0 not signalling; and seconds to keep it on after the turn */
+  signal: number;
+  signalHold: number;
   /** where it is (easing after the route, so lane changes and turns are smooth) */
   x: number;
   z: number;
@@ -57,6 +68,13 @@ export type Car = {
   /** facing: 0 is +z (as the models are built), and nose up */
   yaw: number;
   pitch: number;
+  /** how fast it's turning, rad/s; the front wheels' angle; metres rolled */
+  yawRate: number;
+  steer: number;
+  rolled: number;
+  /** the body on its springs: nose down (+) under braking, and leaning out of a turn */
+  dive: number;
+  lean: number;
   braking: boolean;
   /** seconds of hazard lights left, after a knock */
   hazard: number;
@@ -71,6 +89,7 @@ export type Car = {
 export const cars: Car[] = [];
 
 const p = { x: 0, z: 0, ux: 1, uz: 0, seg: 0 } as Point;
+const tp = { x: 0, z: 0, ux: 1, uz: 0, seg: 0 } as Point;
 
 /** Where on the road a car wants to be: on its line, in its lane */
 function target(net: Network, c: Car, out: Point) {
@@ -108,12 +127,17 @@ export function placeCar(c: Car, net: Network, route: number, d: number) {
   c.lane = laneFor(r.half);
   c.cruise = cruiseFor(r.half, c.type);
   c.speed = c.cruise * 0.6;
+  c.junction = -1;
+  c.plan = null;
+  c.signal = 0;
+  c.signalHold = 0;
   target(net, c, p);
   c.x = p.x;
   c.z = p.z;
   c.y = r.bridge ? floorAt(p.x, p.z).y : floorAt(p.x, p.z, groundAt(p.x, p.z) + 0.5).y;
   c.yaw = Math.atan2(p.ux * c.dir, p.uz * c.dir);
   c.pitch = 0;
+  c.yawRate = c.steer = c.dive = c.lean = 0;
   c.hazard = 0;
   c.kx = c.kz = 0;
   c.braking = false;
@@ -130,11 +154,21 @@ export function newCar(): Car {
     lane: 1,
     speed: 0,
     cruise: 10,
+    junction: -1,
+    junctionRoute: -1,
+    plan: null,
+    signal: 0,
+    signalHold: 0,
     x: 0,
     z: 0,
     y: 0,
     yaw: 0,
     pitch: 0,
+    yawRate: 0,
+    steer: 0,
+    rolled: Math.random() * 10,
+    dive: 0,
+    lean: 0,
     braking: false,
     hazard: 0,
     kx: 0,
@@ -143,7 +177,54 @@ export function newCar(): Car {
   };
 }
 
-/** Carry a car along its route by `dist` metres, choosing at junctions */
+/** The way into point v of a route going `dir`, as a vector */
+function wayIn(r: Route, v: number, dir: 1 | -1): [number, number, number] {
+  const prev = v - dir;
+  if (prev < 0 || prev >= r.pts.length) return [0, 0, 1];
+  const x = r.pts[v][0] - r.pts[prev][0];
+  const z = r.pts[v][1] - r.pts[prev][1];
+  return [x, z, Math.hypot(x, z) || 1];
+}
+
+/** The ways on from point v (not sharply back the way it came), and a pick:
+    mostly the straightest, sometimes any */
+function chooseWay(net: Network, route: number, v: number, dir: 1 | -1): Way | null {
+  const [inX, inZ, inLen] = wayIn(net.routes[route], v, dir);
+  const ways = waysOn(net, route, v, dir).filter((w) => (w.ux * inX + w.uz * inZ) / inLen > -0.35);
+  if (!ways.length) return null;
+  if (Math.random() >= 0.6) return ways[Math.floor(Math.random() * ways.length)];
+  let best = ways[0];
+  let bestDot = -2;
+  for (const w of ways) {
+    const dot = (w.ux * inX + w.uz * inZ) / inLen;
+    if (dot > bestDot) {
+      bestDot = dot;
+      best = w;
+    }
+  }
+  return best;
+}
+
+/** How sharply a way turns off the road coming into point v: radians,
+    + to the right */
+function turnOf(r: Route, v: number, dir: 1 | -1, w: Way): number {
+  const [inX, inZ, inLen] = wayIn(r, v, dir);
+  return Math.atan2((inX * w.uz - inZ * w.ux) / inLen, (inX * w.ux + inZ * w.uz) / inLen);
+}
+
+/** The next point ahead (within `range` m) where the car must choose a way
+    or turn round, and how far off it is */
+function junctionAhead(r: Route, c: Car, range: number): [number, number] | null {
+  for (let v = c.next; v >= 0 && v < r.pts.length; v += c.dir) {
+    const dist = (r.cum[v] - c.d) * c.dir;
+    if (dist > range) return null;
+    if (r.joins[v].length || v === 0 || v === r.pts.length - 1) return [v, dist];
+  }
+  return null;
+}
+
+/** Carry a car along its route by `dist` metres, taking the way it planned
+    at a junction */
 function advance(net: Network, c: Car, dist: number) {
   for (let guard = 0; dist > 0 && guard < 8; guard++) {
     const r = net.routes[c.route];
@@ -155,31 +236,22 @@ function advance(net: Network, c: Car, dist: number) {
     }
     c.d = at;
     dist -= Math.max(0, gap);
-    // the way it was going, into this point
-    const prev = c.next - c.dir;
-    const inX = prev >= 0 && prev < r.pts.length ? r.pts[c.next][0] - r.pts[prev][0] : 0;
-    const inZ = prev >= 0 && prev < r.pts.length ? r.pts[c.next][1] - r.pts[prev][1] : 0;
-    const inLen = Math.hypot(inX, inZ) || 1;
-    const ways = waysOn(net, c.route, c.next, c.dir).filter((w) => (w.ux * inX + w.uz * inZ) / inLen > -0.35);
-    if (!ways.length) {
-      // a dead end: turn round
-      c.dir = c.dir > 0 ? -1 : 1;
-      c.next = c.next + c.dir;
-      c.speed = Math.min(c.speed, 3);
-      return;
-    }
-    // mostly straight on, sometimes a turn
-    let pick = ways[Math.floor(Math.random() * ways.length)];
-    if (Math.random() < 0.6) {
-      let best = -2;
-      for (const w of ways) {
-        const dot = (w.ux * inX + w.uz * inZ) / inLen;
-        if (dot > best) {
-          best = dot;
-          pick = w;
-        }
+    const planned = c.plan && c.junction === c.next && c.junctionRoute === c.route;
+    const pick = planned ? c.plan : r.joins[c.next].length || c.next === 0 || c.next === r.pts.length - 1 ? chooseWay(net, c.route, c.next, c.dir) : null;
+    c.plan = null;
+    c.junction = -1;
+    if (!pick) {
+      if (c.next === 0 || c.next === r.pts.length - 1 || r.joins[c.next].length) {
+        // a dead end: turn round
+        c.dir = c.dir > 0 ? -1 : 1;
+        c.next = c.next + c.dir;
+        c.speed = Math.min(c.speed, 3);
+        return;
       }
+      c.next += c.dir;
+      continue;
     }
+    if (c.signal) c.signalHold = 1.2;
     if (pick.route !== c.route) {
       const nr = net.routes[pick.route];
       c.route = pick.route;
@@ -192,10 +264,8 @@ function advance(net: Network, c: Car, dist: number) {
   }
 }
 
-const tp = { x: 0, z: 0, ux: 1, uz: 0, seg: 0 } as Point;
-
 /** Others in the road ahead of a car that it should stop for (the player,
-    people) as [x, z] points */
+    people) */
 export type Hazard = { x: number; z: number };
 
 /** One frame of driving for every car. `blockers` are people and the player. */
@@ -215,11 +285,32 @@ export function driveCars(dt: number, blockers: Hazard[]) {
     const bend = Math.acos(Math.max(-1, Math.min(1, p.ux * tp.ux + p.uz * tp.uz)));
     let want = c.cruise * Math.max(0.35, 1 - bend * 0.9);
 
+    /* the junction coming up: pick the way early, signal, and brake down
+       (at a comfortable 2.5 m/s²) to what the turn can be taken at */
+    const j = junctionAhead(r, c, 60);
+    if (j && (j[0] !== c.junction || c.junctionRoute !== c.route)) {
+      c.junction = j[0];
+      c.junctionRoute = c.route;
+      c.plan = chooseWay(net, c.route, j[0], c.dir);
+    }
+    c.signal = 0;
+    if (j) {
+      const turn = c.plan ? turnOf(r, j[0], c.dir, c.plan) : Math.PI;
+      const sharp = Math.abs(turn);
+      if (sharp > 0.45 && j[1] < 40 && c.plan) c.signal = turn > 0 ? 1 : -1;
+      const through = sharp < 0.25 ? want : sharp < 1.2 ? 6.5 : sharp < 2.4 ? 4.2 : 2.5;
+      want = Math.min(want, Math.sqrt(through * through + 2 * 2.5 * Math.max(0, j[1] - 2)));
+    }
+    if (c.signalHold > 0) {
+      c.signalHold -= dt;
+      if (!c.signal && c.signalHold > 0) c.signal = c.lean > 0 ? -1 : 1;
+    }
+
     if (c.far < 400) {
       /* the car ahead, and anyone crossing in front */
-      for (let j = 0; j < cars.length; j++) {
-        if (j === i) continue;
-        const o = cars[j];
+      for (let k = 0; k < cars.length; k++) {
+        if (k === i) continue;
+        const o = cars[k];
         const dx = o.x - c.x;
         const dz = o.z - c.z;
         if (Math.abs(dx) > 30 || Math.abs(dz) > 30) continue;
@@ -229,7 +320,8 @@ export function driveCars(dt: number, blockers: Hazard[]) {
         const same = Math.sin(o.yaw) * fx + Math.cos(o.yaw) * fz;
         const gap = ahead - (type.len + CAR_TYPES[o.type].len) / 2;
         if (side < 1.9 && same > 0.3) want = Math.min(want, Math.max(0, o.speed + (gap - 3.5) * 0.8));
-        else if (side < 3 && same <= 0.3 && j < i && gap < 9) want = Math.min(want, Math.max(0, (gap - 2) * 0.7));
+        // crossing (not oncoming in the other lane): the first of the two goes
+        else if (side < 3 && Math.abs(same) < 0.7 && k < i && gap < 9) want = Math.min(want, Math.max(0, (gap - 2) * 0.7));
       }
       /* people (and the player) in the road */
       for (const b of blockers) {
@@ -243,11 +335,15 @@ export function driveCars(dt: number, blockers: Hazard[]) {
       }
     }
 
-    /* speed up gently, brake harder */
+    /* speed up gently, brake harder; the body pitches on its springs */
+    const before = c.speed;
     c.braking = want < c.speed - 0.3;
     c.speed += Math.max(-7 * dt, Math.min(2.6 * dt, want - c.speed));
     c.speed = Math.max(0, c.speed);
+    const accel = (c.speed - before) / dt;
+    c.dive += (Math.max(-0.035, Math.min(0.045, -accel * 0.0065)) - c.dive) * Math.min(1, dt * 5);
     advance(net, c, c.speed * dt);
+    c.rolled += c.speed * dt;
 
     /* follow the road, easing into the lane (and back from a knock) */
     target(net, c, p);
@@ -259,10 +355,16 @@ export function driveCars(dt: number, blockers: Hazard[]) {
     c.kz *= Math.exp(-dt * 3);
     const mx = c.x - px;
     const mz = c.z - pz;
+    const yaw0 = c.yaw;
     if (mx * mx + mz * mz > 1e-5 && Math.hypot(c.kx, c.kz) < 1) {
       const yaw = Math.atan2(mx, mz);
       c.yaw += Math.atan2(Math.sin(yaw - c.yaw), Math.cos(yaw - c.yaw)) * Math.min(1, dt * 7);
     }
+    c.yawRate += ((c.yaw - yaw0) / dt - c.yawRate) * Math.min(1, dt * 6);
+    // front wheels at the angle that makes this turn (a bicycle model), body leaning out
+    const steer = c.speed > 0.5 ? Math.atan((type.wheelbase * c.yawRate) / c.speed) : c.steer;
+    c.steer += (Math.max(-0.6, Math.min(0.6, steer)) - c.steer) * Math.min(1, dt * 8);
+    c.lean += (Math.max(-0.06, Math.min(0.06, c.speed * c.yawRate * (c.type >= 3 ? 0.011 : 0.008))) - c.lean) * Math.min(1, dt * 4);
     c.hazard = Math.max(0, c.hazard - dt);
 
     /* on the road surface, nose up or down with the hill (close by only) */
