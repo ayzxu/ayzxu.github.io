@@ -44,7 +44,7 @@ export type PlayerState = {
   /** bunny hopping: the chain, and the timing of landings and presses */
   hop: HopState;
   /** sat at the chess table: where, and facing it (null on your feet) */
-  seat: { x: number; z: number; facing: number } | null;
+  seat: { x: number; z: number; facing: number; orbit?: number } | null;
   /** the way the runner faces: 0 is north (−z), positive turns west */
   facing: number;
   /** how fast the facing is turning, rad/s (the body leans into it) */

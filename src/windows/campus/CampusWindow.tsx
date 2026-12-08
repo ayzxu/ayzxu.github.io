@@ -1031,7 +1031,7 @@ export default function CampusWindow() {
         {seated && !intro && (
           <div className="campus-panel campus-chess" role="dialog" aria-label="Chess at the table">
             <div className="campus-chess-head">
-              <p className="campus-panel-title">At the chess table</p>
+              <p className="campus-panel-title">At the chess table · Andy Chess, ~1900</p>
               <button type="button" className="mac-button" onClick={standUp}>
                 Stand up
               </button>

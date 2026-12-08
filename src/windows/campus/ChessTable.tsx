@@ -14,7 +14,9 @@ import { buildRunner, fitRig, poseFigure, poseSeated, SEAT_HIPS, type FigureRest
 import { HumanCrowd, loadHumans } from './humans';
 
 /** The board's squares (m), and the table top's height */
-const SQUARE = 0.055;
+const SQUARE = 0.068;
+/** the pieces' profiles are for 55 mm squares: scaled up to these */
+const PIECE_SCALE = SQUARE / 0.055;
 const TOP = 0.76;
 
 /** Turned profiles (radius, height) for each piece, a club set's sizes */
@@ -196,7 +198,7 @@ export function ChessTable() {
       m: new THREE.Matrix4(),
       q: new THREE.Quaternion(),
       v: new THREE.Vector3(),
-      s: new THREE.Vector3(1, 1, 1),
+      s: new THREE.Vector3(PIECE_SCALE, PIECE_SCALE, PIECE_SCALE),
       up: new THREE.Vector3(0, 1, 0),
     }),
     [],
