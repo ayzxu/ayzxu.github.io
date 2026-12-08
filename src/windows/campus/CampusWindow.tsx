@@ -26,6 +26,19 @@ import { initialPlayer, parkBeside, type Mode, type PlayerState } from './runner
 import { dismount, mount, syncRider } from './drive';
 import { LANDMARKS, floorAt, isFree, viewpointFor } from './world';
 import { LOOK_LABEL, PHOTO_FOV, forgetSharedView, photo, readSharedView, shareLink, type Look, type SharedView } from './photo';
+import {
+  MESSAGE_MAX,
+  PATTERNS,
+  SWATCHES,
+  cleanText,
+  decodePaint,
+  loadPaint,
+  paintLink,
+  sanitizePaint,
+  savePaint,
+  type FencePaint,
+  type FencePattern,
+} from './fencePaint';
 import { sim } from './sim';
 import { formatTime, leaveTrial, sectionAt, startTrial, trial, type Phase } from './trialState';
 import { HASHES, MAX_YARDS, MIN_YARDS, VERDICT_LABEL, isGood, kick, leaveKick, pressKick, setKick, startKick, windFelt, type Hash, type KickPhase } from './kicking';
@@ -67,7 +80,6 @@ import {
 } from './graphics';
 
 /* Coats of paint the Fence gets, one per press */
-const PAINT = ['#c41230', '#1f4fa3', '#f2b705', '#2a8c4a', '#7b3fa0', '#ef6c1a', '#111111', '#e7e2d6'];
 
 const MOVE_KEYS = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight',
@@ -198,7 +210,7 @@ function Toggle({ label, checked, onChange }: { label: string; checked: boolean;
 const VIEW_LABEL: Record<View, string> = { behind: 'Behind', eyes: 'First person' };
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 
-type Panel = 'settings' | 'garage' | null;
+type Panel = 'settings' | 'garage' | 'paint' | null;
 
 /** The race's clock, the split against the best run at the last gate, and
     the section you're in with what to do there. Written straight to the page
@@ -316,9 +328,18 @@ export default function CampusWindow() {
   const touch = useMedia('(pointer: coarse)');
   // a shared link opens on its view (read once, as the window opens)
   const [opening] = useState(() => readSharedView(launchQuery));
+  // a link to a painted Fence opens in front of it
+  const [sharedFence] = useState(() => decodePaint(launchQuery.get('fence')));
   const [first] = useState(() => {
     const s = initialPlayer();
     if (opening) startAt(s, opening);
+    else if (sharedFence) {
+      const l = LANDMARKS.find((m) => m.n === 'The Fence');
+      if (l) {
+        const v = viewpointFor(l.x, l.z, l.n);
+        startAt(s, { x: v.x, y: floorAt(v.x, v.z).y, z: v.z, yaw: v.yaw, pitch: v.pitch, photo: false });
+      }
+    }
     return s;
   });
   const player = useRef<PlayerState>(first);
@@ -331,7 +352,14 @@ export default function CampusWindow() {
   const [kicking, setKicking] = useState<KickPhase>('off');
   /** re-render the kick's panel when its state changes */
   const [, setKickSeen] = useState(0);
-  const [coat, setCoat] = useState(0);
+  // the Fence's paint: yours, or (opened from a link) someone else's to look at
+  const [fence, setFence] = useState<FencePaint>(() => sharedFence ?? loadPaint());
+  const paintFence = (patch: Partial<FencePaint>) =>
+    setFence((f) => {
+      const next = sanitizePaint({ ...f, ...patch });
+      savePaint(next);
+      return next;
+    });
   const [panel, setPanel] = useState<Panel>(null);
   const [garage, setGarage] = useState<Garage>(loadGarage);
   const [muted, setMuted] = useState(false);
@@ -359,6 +387,7 @@ export default function CampusWindow() {
   /* --- Opening on a shared view; photo mode's state lives outside React ---- */
   useEffect(() => {
     forgetSharedView(launchQuery);
+    launchQuery.delete('fence');
     if (opening?.time) setCampusGraphics({ time: opening.time });
     if (opening?.season) setCampusGraphics({ season: opening.season });
     if (opening?.photo) {
@@ -609,6 +638,15 @@ export default function CampusWindow() {
       window.prompt('A link to this view:', url);
     }
   };
+  const copyFenceLink = async () => {
+    const url = paintLink(fence);
+    try {
+      await navigator.clipboard.writeText(url);
+      setNote('Link copied: it opens at the Fence, painted like this');
+    } catch {
+      window.prompt('A link to your Fence:', url);
+    }
+  };
   const setPhotoZoom = (fov: number) => {
     const v = Math.max(PHOTO_FOV[0], Math.min(PHOTO_FOV[1], fov));
     photo.fov = v;
@@ -837,7 +875,7 @@ export default function CampusWindow() {
           player={player}
           garage={race === 'off' ? garage : BUGGY}
           hud={hud}
-          fenceColour={PAINT[coat % PAINT.length]}
+          fencePaint={fence}
           volume={muted || (shooting && frozen) ? 0 : graphics.volume}
           onPlace={onPlace}
           onNearFence={onNearFence}
@@ -864,7 +902,13 @@ export default function CampusWindow() {
           <div className="campus-side">
             <div className="campus-actions">
               {nearFence && mode !== 'fly' && (
-                <button type="button" className="mac-button" onClick={() => setCoat((c) => c + 1)}>
+                <button
+                  type="button"
+                  className="mac-button"
+                  aria-expanded={panel === 'paint'}
+                  aria-controls="campus-paint"
+                  onClick={() => openPanel('paint')}
+                >
                   Paint the Fence
                 </button>
               )}
@@ -947,6 +991,80 @@ export default function CampusWindow() {
                 </button>
               )}
             </div>
+
+            {panel === 'paint' && (
+              <div className="campus-panel campus-paint" id="campus-paint" role="dialog" aria-label="Paint the Fence">
+                <p className="campus-panel-title">Paint the Fence</p>
+                {(
+                  [
+                    ['base', 'Coat'],
+                    ['accent', 'Second colour'],
+                    ['ink', 'Lettering'],
+                  ] as const
+                ).map(([key, label]) => (
+                  <fieldset key={key} className="campus-setting">
+                    <legend>{label}</legend>
+                    <div className="campus-swatches" role="radiogroup" aria-label={label}>
+                      {SWATCHES.map((c) => (
+                        <label key={c} className={fence[key] === c ? 'is-selected' : ''} title={c}>
+                          <input type="radio" name={`campus-fence-${key}`} checked={fence[key] === c} onChange={() => paintFence({ [key]: c })} />
+                          <span className="campus-swatch" style={{ background: c }} />
+                          <span className="campus-visually-hidden">{c}</span>
+                        </label>
+                      ))}
+                      <label className={SWATCHES.includes(fence[key]) ? '' : 'is-selected'} title="Any colour">
+                        <input type="color" value={fence[key]} onChange={(e) => paintFence({ [key]: e.target.value })} aria-label={`${label}: any colour`} />
+                      </label>
+                    </div>
+                  </fieldset>
+                ))}
+                <Segmented<FencePattern>
+                  label="Pattern"
+                  value={fence.pattern}
+                  options={Object.fromEntries(PATTERNS.map((x) => [x.id, x.label])) as Record<FencePattern, string>}
+                  onChange={(pattern) => paintFence({ pattern })}
+                />
+                <label className="campus-setting campus-paint-message">
+                  <span>Message</span>
+                  <input
+                    type="text"
+                    value={fence.text}
+                    maxLength={MESSAGE_MAX}
+                    placeholder="Say something"
+                    onChange={(e) => paintFence({ text: cleanText(e.target.value) })}
+                    onKeyDown={(e) => e.stopPropagation()}
+                  />
+                </label>
+                <div className="campus-paint-buttons">
+                  <button
+                    type="button"
+                    className="mac-button"
+                    onClick={() => {
+                      const pick = () => SWATCHES[Math.floor(Math.random() * SWATCHES.length)];
+                      const base = pick();
+                      let accent = pick();
+                      while (accent === base) accent = pick();
+                      paintFence({ base, accent, ink: accent, pattern: PATTERNS[Math.floor(Math.random() * PATTERNS.length)].id });
+                    }}
+                  >
+                    Surprise me
+                  </button>
+                  <button type="button" className="mac-button" onClick={copyFenceLink}>
+                    Copy link
+                  </button>
+                  <button
+                    type="button"
+                    className="mac-button default"
+                    onClick={() => {
+                      setPanel(null);
+                      focusView();
+                    }}
+                  >
+                    Done
+                  </button>
+                </div>
+              </div>
+            )}
 
             {panel === 'garage' && (
               <div className="campus-panel campus-garage" id="campus-garage" role="dialog" aria-label="Garage">

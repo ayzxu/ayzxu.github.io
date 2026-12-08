@@ -56,6 +56,7 @@ import { animateRunner, buildRunner, fitRig, poseFigure, poseRider, poseThrow, t
 import { HumanCrowd, loadHumans } from './humans';
 import { airSteer, HOP_WINDOW, strafeGain } from './hop';
 import { SkidMarks } from './skids';
+import { paintCanvas, type FencePaint } from './fencePaint';
 import { onSnow, SNOW_MARK } from './snowy';
 import { along, stepRide, syncRider, type RideInput } from './drive';
 import { specFor, type Garage, type Spec } from './vehicle';
@@ -155,7 +156,7 @@ type SceneProps = {
   player: React.RefObject<PlayerState>;
   garage: Garage;
   hud: React.RefObject<HudEls>;
-  fenceColour: string;
+  fencePaint: FencePaint;
   /** 0…1, 0 when muted */
   volume: number;
   onPlace: (name: string | null) => void;
@@ -170,7 +171,7 @@ export default function CampusScene({
   player,
   garage,
   hud,
-  fenceColour,
+  fencePaint,
   volume,
   onPlace,
   onNearFence,
@@ -207,7 +208,7 @@ export default function CampusScene({
       <Trees modern={modern} still={reducedMotion} season={season} />
       {season === 'winter' && graphics.clouds && <Snowfall still={reducedMotion} light={light} />}
       <Lamps modern={modern} light={light} player={player} />
-      <Landmarks fenceColour={fenceColour} />
+      <Landmarks fencePaint={fencePaint} />
       <Ride player={player} garage={garage} seat={seat} modern={modern} />
       <Runner player={player} view={graphics.view} seat={seat} body={garage.body} />
       <Ballgames player={player} />
@@ -216,7 +217,7 @@ export default function CampusScene({
       <FieldGoal />
       <Crowd player={player} walkers={quality.crowd} near={quality.figures} still={reducedMotion} />
       <Traffic player={player} light={light} count={quality.traffic} modern={modern} />
-      <Shatter player={player} modern={modern} fenceColour={fenceColour} />
+      <Shatter player={player} modern={modern} fenceColour={fencePaint.base} />
       {modern && quality.grass > 0 && season !== 'winter' && <Grass count={quality.grass} still={reducedMotion} season={season} />}
       <HudFeed player={player} hud={hud} />
       <Sound player={player} garage={garage} light={light} volume={volume} />
@@ -1126,12 +1127,12 @@ function Lamps({ modern, light, player }: { modern: boolean; light: React.RefObj
 
 /* --- Landmarks --------------------------------------------------------------------- */
 
-function Landmarks({ fenceColour }: { fenceColour: string }) {
+function Landmarks({ fencePaint }: { fencePaint: FencePaint }) {
   const sky = LANDMARKS.find((l) => l.n === 'Walking to the Sky');
   const scotty = LANDMARKS.find((l) => l.n === 'Scotty');
   return (
     <>
-      {FENCE && <Fence colour={fenceColour} />}
+      {FENCE && <Fence paint={fencePaint} />}
       {sky && <WalkingToTheSky x={sky.x} z={sky.z} />}
       {scotty && <Scotty x={scotty.x} z={scotty.z} />}
       {BUILDINGS.filter((b) => b.spire).map((b) => (
@@ -1145,16 +1146,54 @@ function Landmarks({ fenceColour }: { fenceColour: string }) {
 }
 
 /** The Fence on the Cut, under its many coats of paint, in sections that
-    can each be knocked flat and put back */
-function Fence({ colour }: { colour: string }) {
-  const segs = useMemo(
-    () =>
-      FENCE_PIECES.map(([ax, az, bx, bz]) => {
-        const mx = (ax + bx) / 2;
-        const mz = (az + bz) / 2;
-        return { pos: [mx, groundAt(mx, mz) + 0.8, mz] as [number, number, number], len: Math.hypot(bx - ax, bz - az), rot: -Math.atan2(bz - az, bx - ax) };
-      }),
-    [],
+    can each be knocked flat and put back. The paint (fencePaint.ts) is one
+    canvas the length of the whole Fence: its sides take it continuously,
+    each reading left to right from its own side. */
+function Fence({ paint }: { paint: FencePaint }) {
+  const { segs, total } = useMemo(() => {
+    const lens = FENCE_PIECES.map(([ax, az, bx, bz]) => Math.hypot(bx - ax, bz - az));
+    const total = lens.reduce((a, l) => a + l, 0) || 1;
+    let s0 = 0;
+    const segs = FENCE_PIECES.map(([ax, az, bx, bz], i) => {
+      const mx = (ax + bx) / 2;
+      const mz = (az + bz) / 2;
+      const len = lens[i];
+      const geo = new THREE.BoxGeometry(len + 0.02, 1.6, 0.5);
+      // where each point of this section is along the whole Fence
+      const pos = geo.attributes.position;
+      const nrm = geo.attributes.normal;
+      const uv = geo.attributes.uv;
+      for (let k = 0; k < pos.count; k++) {
+        const along = Math.min(total, Math.max(0, s0 + pos.getX(k) + len / 2));
+        const v = (pos.getY(k) + 0.8) / 1.6;
+        const nz = nrm.getZ(k);
+        // the far side reads the other way; the top takes the paint's top edge
+        uv.setXY(k, nz < -0.5 ? 1 - along / total : along / total, nrm.getY(k) > 0.5 ? 0.98 : v);
+      }
+      s0 += len;
+      return { pos: [mx, groundAt(mx, mz) + 0.8, mz] as [number, number, number], rot: -Math.atan2(bz - az, bx - ax), geo };
+    });
+    return { segs, total };
+  }, []);
+  useEffect(() => () => segs.forEach((s) => s.geo.dispose()), [segs]);
+  const canvas = useMemo(() => document.createElement('canvas'), []);
+  const material = useMemo(() => {
+    const t = new THREE.CanvasTexture(canvas);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 8;
+    // glossy fresh paint, a little bright, as it always looks
+    return new THREE.MeshStandardMaterial({ map: t, emissiveMap: t, emissive: '#ffffff', emissiveIntensity: 0.3, roughness: 0.35 });
+  }, [canvas]);
+  useEffect(() => {
+    paintCanvas(canvas, paint, total);
+    if (material.map) material.map.needsUpdate = true;
+  }, [paint, canvas, material, total]);
+  useEffect(
+    () => () => {
+      material.map?.dispose();
+      material.dispose();
+    },
+    [material],
   );
   const refs = useRef<(THREE.Mesh | null)[]>([]);
   const seen = useRef(-1);
@@ -1191,12 +1230,11 @@ function Fence({ colour }: { colour: string }) {
           }}
           position={s.pos}
           rotation={[0, s.rot, 0]}
+          geometry={s.geo}
+          material={material}
           castShadow
           receiveShadow
-        >
-          <boxGeometry args={[s.len + 0.02, 1.6, 0.5]} />
-          <meshStandardMaterial color={colour} emissive={colour} emissiveIntensity={0.3} roughness={0.35} />
-        </mesh>
+        />
       ))}
     </>
   );

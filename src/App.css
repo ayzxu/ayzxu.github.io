@@ -3920,6 +3920,36 @@
   border: 1px solid #000000;
 }
 
+/* any colour: the browser's own picker, drawn as one more swatch */
+.campus-swatches input[type="color"] {
+  display: block;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid #000000;
+  background: none;
+  cursor: pointer;
+}
+
+/* Painting the Fence: the message, and the buttons along the bottom */
+.campus-paint-message {
+  display: grid;
+  gap: 4px;
+}
+
+.campus-paint-message input {
+  font: inherit;
+  padding: 4px 6px;
+  border: 1px solid #000000;
+  min-width: 0;
+}
+
+.campus-paint-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 .campus-stats {
   display: grid;
   gap: 5px;
