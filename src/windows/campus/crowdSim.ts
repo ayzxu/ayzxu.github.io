@@ -1,4 +1,4 @@
-/* crowd — the people on campus: students walking the paths (keeping right,
+/* crowdSim — the people on campus: students walking the paths (keeping right,
    picking a way at each junction, stopping now and then to look at a
    phone), and little groups standing or sitting about on the lawns. They
    notice you: heads turn as you pass, and some wave. They're solid: they
@@ -13,7 +13,7 @@
 import * as THREE from 'three';
 import { LANDMARKS, clearOfBuildings, floorAt, groundAt, isFree } from './world';
 import { network, pointOn, spotAround, waysOn, type Network, type Point } from './routes';
-import { CAR_TYPES, carAt } from './traffic';
+import { CAR_TYPES, carAt } from './trafficSim';
 import type { PlayerState } from './runner';
 import { sfx } from './sfx';
 import type { Play } from './fieldPlay';

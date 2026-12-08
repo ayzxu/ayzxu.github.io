@@ -5,13 +5,14 @@
    round the tennis courts, with gates; light poles at the courts and the
    soccer pitch; benches along the sidelines; and where each basketball
    hoop is, for the balls. Everything solid is registered with the world
-   here: the stands and benches as blocks you can climb (blocks.ts), the
-   fences, poles and legs as posts. */
+   here, as world.ts does the pitches' own posts (pitches.ts pitchPosts):
+   the stands and benches as blocks you can climb (blocks.ts), the fences,
+   poles and legs as posts. */
 
 import raw from '../../data/campus.json';
 import { addBlock } from './blocks';
 import { addPost, clearOfBuildings, floorAt, groundAt, PITCHES, TRACK } from './world';
-import { pitchLocal, pitchWorld, type Pitch } from './sports';
+import { pitchLocal, pitchWorld, type Pitch } from './pitches';
 
 type Frame = { x: number; z: number; ux: number; uz: number };
 
@@ -343,7 +344,7 @@ for (const p of PITCHES) {
 
 /** A hoop: the rim's centre (and its height), the way the board faces
     (toward the court), the board's middle and half-width, and the court */
-export type Hoop = { x: number; y: number; z: number; nx: number; nz: number; bx: number; bz: number; px: number; pz: number; court: Pitch; side: 1 | -1 };
+export type Hoop = { x: number; y: number; z: number; nx: number; nz: number; bx: number; bz: number; court: Pitch; side: 1 | -1 };
 export const RIM = 0.23;
 export const BOARD = { half: 0.9, bottom: 2.9, top: 3.95 };
 
@@ -357,8 +358,7 @@ for (const p of PITCHES) {
     // board 0.375 behind its centre
     const [x, z] = pitchWorld(p, e - s * 1.575, 0);
     const [bx, bz] = pitchWorld(p, e - s * 1.2, 0);
-    const [px, pz] = pitchWorld(p, e + s * Math.min(1.2, p.run[0] - 0.3), 0);
-    HOOPS.push({ x, y: g + 3.05, z, nx: -s * p.ux, nz: -s * p.uz, bx, bz, px, pz, court: p, side: s });
+    HOOPS.push({ x, y: g + 3.05, z, nx: -s * p.ux, nz: -s * p.uz, bx, bz, court: p, side: s });
   }
 }
 

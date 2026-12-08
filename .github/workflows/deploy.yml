@@ -46,6 +46,11 @@ jobs:
           SPOTIFY_CLIENT_SECRET: ${{ secrets.SPOTIFY_CLIENT_SECRET }}
           SPOTIFY_REFRESH_TOKEN: ${{ secrets.SPOTIFY_REFRESH_TOKEN }}
 
+      # The campus's pure modules (pitch layout, ride physics, the buggy
+      # course, skid marks): a failing test stops the deploy
+      - name: Test
+        run: npm test
+
       - name: Build
         run: npm run build
         env:

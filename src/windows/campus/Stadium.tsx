@@ -11,7 +11,7 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { floorAt, groundAt } from './world';
-import { pitchWorld } from './sports';
+import { pitchWorld } from './pitches';
 import { BENCH, BENCHES, ENCLOSURES, FENCE_BAY, fenceRuns, GATE, POOLS, SCOREBOARD, STANDS, TOWERS, type Tower } from './venues';
 import { snowPatch } from './materials';
 import { tally } from './ballPhysics';

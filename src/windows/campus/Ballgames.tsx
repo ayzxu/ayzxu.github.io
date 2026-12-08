@@ -13,7 +13,7 @@ import { useEffect, useMemo } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { floorAt } from './world';
-import { pitchWorld } from './sports';
+import { pitchWorld } from './pitches';
 import { PITCHES } from './world';
 import { HOOPS } from './venues';
 import { balls, hoopNear, launch, makeBall, scored, shotAt, stepBalls, type Ball, type BallKind } from './ballPhysics';

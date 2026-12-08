@@ -13,7 +13,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { Synth, level, param, type Voice } from './audio';
 import { sfxQueue, type SfxEvent, type SfxKind } from './sfx';
-import { cars, BUS, type Car } from './traffic';
+import { cars, BUS, type Car } from './trafficSim';
 import { groundAt, groundMask, standAt } from './world';
 import { specFor, type Garage, type Spec } from './vehicle';
 import type { Lighting } from './graphics';

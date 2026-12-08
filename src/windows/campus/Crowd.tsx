@@ -1,4 +1,4 @@
-/* Crowd — draws the people (crowd.ts moves them): MakeHuman figures
+/* Crowd — draws the people (crowdSim.ts moves them): MakeHuman figures
    (humans.ts), nine outfits skinned on the GPU, each person in their own
    skin tone, hair colour, top and trousers, thinner or heavier, some with a
    backpack. Until those load (or if they can't), simple figures in jointed
@@ -16,7 +16,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { Act, GROUP_ROOM, palette, people, populate, stepCrowd, type Person } from './crowd';
+import { Act, GROUP_ROOM, palette, people, populate, stepCrowd, type Person } from './crowdSim';
 import { HumanCrowd, Joint, loadHumans, type HumanSet } from './humans';
 import type { PlayerState } from './runner';
 import { sim, stepOf } from './sim';

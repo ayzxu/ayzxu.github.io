@@ -43,8 +43,8 @@ import {
   type BuildingStyle,
   type Fall,
 } from './world';
-import { carAt, outOfCars } from './traffic';
-import { bumpPeople, outOfPeople } from './crowd';
+import { carAt, outOfCars } from './trafficSim';
+import { bumpPeople, outOfPeople } from './crowdSim';
 import { Traffic } from './Traffic';
 import { Crowd } from './Crowd';
 import { Shatter } from './Shatter';
@@ -62,7 +62,7 @@ import { Trial } from './Trial';
 import { Sports } from './Sports';
 import { Stadium } from './Stadium';
 import { Ballgames } from './Ballgames';
-import { stepTrial, trialInput } from './trial';
+import { stepTrial, trialInput } from './trialState';
 import {
   CROWN_SHAPES,
   leafColour,

@@ -11,7 +11,7 @@
 
 import * as THREE from 'three';
 import { postAt, solidAt, standAt } from './world';
-import { hitPerson, personAt, type Person } from './crowd';
+import { hitPerson, personAt, type Person } from './crowdSim';
 import { BOARD, HOOPS, RIM, type Hoop } from './venues';
 import { SNOW } from './materials';
 import { sfx } from './sfx';
@@ -223,15 +223,6 @@ function hoopHits(b: Ball, h: Hoop, prevY: number) {
       const hit = bounceOff(b, h.nx * s, 0, h.nz * s, 0.6);
       if (hit > 1) sfx('rim', b.x, b.y, b.z, Math.min(1, hit / 10));
     }
-  }
-  // the pole
-  const pd = Math.hypot(b.x - h.px, b.z - h.pz);
-  if (pd < b.r + 0.1 && b.y < ground + 3.4 && pd > 1e-5) {
-    const nx = (b.x - h.px) / pd;
-    const nz = (b.z - h.pz) / pd;
-    b.x = h.px + nx * (b.r + 0.1);
-    b.z = h.pz + nz * (b.r + 0.1);
-    bounceOff(b, nx, 0, nz, 0.5);
   }
   // down through the ring: a basket
   if (prevY > h.y && b.y <= h.y && b.vy < 0 && flat < RIM - b.r * 0.35 && clock - b.scoredT > 1.2) {

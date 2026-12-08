@@ -1,4 +1,4 @@
-/* Traffic — draws the cars (traffic.ts drives them): one instanced mesh per
+/* Traffic — draws the cars (trafficSim.ts drives them): one instanced mesh per
    part, filled each frame with just the cars in view. A car's body (its
    bonnet and boot sloping down from the glasshouse; a van's or a bus's
    square), the glass and the roof, bumpers and number plates, mirrors, and
@@ -14,9 +14,9 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { network, spotAround } from './routes';
-import { BUS, CAR_TYPES, PAINTS, cars, driveCars, newCar, placeCar, recycleCar, type Hazard } from './traffic';
-import { onCourse, trial } from './trial';
-import { hazardsFromPeople } from './crowd';
+import { BUS, CAR_TYPES, PAINTS, cars, driveCars, newCar, placeCar, recycleCar, type Hazard } from './trafficSim';
+import { onCourse, trial } from './trialState';
+import { hazardsFromPeople } from './crowdSim';
 import type { PlayerState } from './runner';
 import type { Lighting } from './graphics';
 import { sim, stepOf } from './sim';
@@ -303,8 +303,13 @@ export function Traffic({ player, light, count, modern }: Props) {
         return (dx * tmp.fwd.x + dz * tmp.fwd.z < 0 || Math.hypot(dx, dz) > 420) && !(racing && onCourse(x, z));
       };
       if (s.mode !== 'fly') {
-        let budget = racing ? 4 : 2;
-        for (const c of cars) if (budget > 0 && (c.far > RECYCLE || (racing && onCourse(c.x, c.z))) && recycleCar(c, px, pz, unseen)) budget--;
+        // a few far-off cars a frame; any on a closed road all at once, so
+        // none is left parked in the buggy's way
+        let budget = 2;
+        for (const c of cars) {
+          const closed = racing && onCourse(c.x, c.z);
+          if ((closed || (budget > 0 && c.far > RECYCLE)) && recycleCar(c, px, pz, unseen) && !closed) budget--;
+        }
       }
     }
 

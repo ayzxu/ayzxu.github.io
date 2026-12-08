@@ -1,4 +1,4 @@
-/* Trial — the time trial on the ground (trial.ts runs the race): a banner
+/* Trial — the time trial on the ground (trialState.ts runs the race): a banner
    over the start and over the finish, a pair of cones at each gate with
    beacons lit on the next one, hay bales round the outside of the Chute, and
    the ghost of your best run, a pale buggy racing alongside. All of it
@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { BUGGY, buildVehicle } from './vehicle';
-import { FINISH, GATES, SECTIONS, START, ghostAt, pointAt, trial } from './trial';
+import { FINISH, GATES, SECTIONS, START, ghostAt, pointAt, trial } from './trialState';
 import { groundAt } from './world';
 
 /** Metres from the centreline to a gate's cones, and to a banner's posts */

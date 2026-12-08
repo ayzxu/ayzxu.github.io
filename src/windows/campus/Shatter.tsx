@@ -13,8 +13,8 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { FENCE_PIECES, LAMPS, STUMP, TREES, damage, floorAt, groundAt, tickDamage, trunkRadius } from './world';
 import { leafColour } from './materials';
-import { people } from './crowd';
-import { carAt } from './traffic';
+import { people } from './crowdSim';
+import { carAt } from './trafficSim';
 import type { PlayerState } from './runner';
 import { sim } from './sim';
 

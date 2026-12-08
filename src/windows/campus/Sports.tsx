@@ -11,7 +11,7 @@ import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { groundAt, PITCHES, terrainTriangles, TRACK } from './world';
-import { baseFor, pitchLocal, pitchWorld, type Pitch, type Track } from './sports';
+import { GOAL, TENNIS_POST, UPRIGHTS, baseFor, pitchLocal, pitchPosts, pitchWorld, type Pitch, type Track } from './pitches';
 import { SNOW } from './materials';
 
 /** Painted surfaces sit a hair over the ground (and are pulled toward the
@@ -583,47 +583,54 @@ function panel(a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, d: THREE.Ve
 }
 
 function furnish(p: Pitch, kit: Kit) {
-  const L = p.len / 2;
   const W = p.wid / 2;
   const g0 = groundAt(p.x, p.z);
+  // the posts stand where pitchPosts says (world.ts makes the same ones solid)
+  const posts = pitchPosts(p);
   if (p.kind === 'football') {
-    // goalposts on the end lines: a gooseneck up from behind, the crossbar,
-    // and the uprights
-    for (const s of [-1, 1]) {
-      const e = s * L;
+    // goalposts on the end lines: a gooseneck up from behind, in its pad,
+    // the crossbar, and the uprights
+    const { half, bar, top } = UPRIGHTS;
+    for (const neck of posts) {
+      const s = Math.sign(neck.u);
+      const e = neck.u - s * UPRIGHTS.back;
       const g = groundAt(...pitchWorld(p, e, 0));
-      kit.yellow.push(rod(on(p, e + s * 1.8, 0, 0, g), on(p, e + s * 1.8, 0, 3.05, g), 0.13));
-      kit.yellow.push(rod(on(p, e + s * 1.8, 0, 3.05, g), on(p, e, 0, 3.05, g), 0.1));
-      kit.yellow.push(rod(on(p, e, -2.82, 3.05, g), on(p, e, 2.82, 3.05, g), 0.07));
-      for (const t of [-1, 1]) kit.yellow.push(rod(on(p, e, t * 2.82, 3.05, g), on(p, e, t * 2.82, 12.2, g), 0.055));
-      kit.white.push(rod(on(p, e + s * 1.8, 0, 0, g), on(p, e + s * 1.8, 0, 1.9, g), 0.2, 10));
+      kit.yellow.push(rod(on(p, neck.u, 0, 0, g), on(p, neck.u, 0, bar, g), 0.13));
+      kit.yellow.push(rod(on(p, neck.u, 0, bar, g), on(p, e, 0, bar, g), 0.1));
+      kit.yellow.push(rod(on(p, e, -half, bar, g), on(p, e, half, bar, g), 0.07));
+      for (const t of [-1, 1]) kit.yellow.push(rod(on(p, e, t * half, bar, g), on(p, e, t * half, top, g), 0.055));
+      kit.white.push(rod(on(p, neck.u, 0, 0, g), on(p, neck.u, 0, 1.9, g), neck.r, 10));
     }
   } else if (p.kind === 'soccer') {
-    for (const s of [-1, 1]) {
-      const e = s * L;
+    const H = GOAL.height;
+    const D = 1.8;
+    for (const post of posts) {
+      const s = Math.sign(post.u);
+      const e = post.u;
+      const v = post.v;
       const g = groundAt(...pitchWorld(p, e, 0));
-      const H = 2.44;
-      const D = 1.8;
-      for (const t of [-1, 1]) {
-        kit.white.push(rod(on(p, e, t * 3.66, 0, g), on(p, e, t * 3.66, H, g), 0.06));
-        kit.white.push(rod(on(p, e + s * D, t * 3.66, 0, g), on(p, e + s * 0.8, t * 3.66, H, g), 0.03));
-        kit.white.push(rod(on(p, e, t * 3.66, H, g), on(p, e + s * 0.8, t * 3.66, H, g), 0.03));
-        kit.net.push(panel(on(p, e, t * 3.66, 0, g), on(p, e + s * D, t * 3.66, 0, g), on(p, e + s * 0.8, t * 3.66, H, g), on(p, e, t * 3.66, H, g), 8, 10));
-      }
-      kit.white.push(rod(on(p, e, -3.66, H, g), on(p, e, 3.66, H, g), 0.06));
-      kit.white.push(rod(on(p, e + s * D, -3.66, 0.03, g), on(p, e + s * D, 3.66, 0.03, g), 0.03));
-      kit.net.push(panel(on(p, e + s * D, -3.66, 0, g), on(p, e + s * D, 3.66, 0, g), on(p, e + s * 0.8, 3.66, H, g), on(p, e + s * 0.8, -3.66, H, g), 30, 10));
-      kit.net.push(panel(on(p, e, -3.66, H, g), on(p, e, 3.66, H, g), on(p, e + s * 0.8, 3.66, H, g), on(p, e + s * 0.8, -3.66, H, g), 30, 4));
+      kit.white.push(rod(on(p, e, v, 0, g), on(p, e, v, H, g), post.r));
+      kit.white.push(rod(on(p, e + s * D, v, 0, g), on(p, e + s * 0.8, v, H, g), 0.03));
+      kit.white.push(rod(on(p, e, v, H, g), on(p, e + s * 0.8, v, H, g), 0.03));
+      kit.net.push(panel(on(p, e, v, 0, g), on(p, e + s * D, v, 0, g), on(p, e + s * 0.8, v, H, g), on(p, e, v, H, g), 8, 10));
+      if (v > 0) continue;
+      // once a goal: the crossbar, the net's foot, its back and its roof
+      const G = GOAL.half;
+      kit.white.push(rod(on(p, e, -G, H, g), on(p, e, G, H, g), 0.06));
+      kit.white.push(rod(on(p, e + s * D, -G, 0.03, g), on(p, e + s * D, G, 0.03, g), 0.03));
+      kit.net.push(panel(on(p, e + s * D, -G, 0, g), on(p, e + s * D, G, 0, g), on(p, e + s * 0.8, G, H, g), on(p, e + s * 0.8, -G, H, g), 30, 10));
+      kit.net.push(panel(on(p, e, -G, H, g), on(p, e, G, H, g), on(p, e + s * 0.8, G, H, g), on(p, e + s * 0.8, -G, H, g), 30, 4));
     }
   } else if (p.kind === 'basketball') {
     const { rim } = basketFor(p);
-    for (const s of [-1, 1]) {
-      const e = s * L;
+    for (const post of posts) {
+      const s = Math.sign(post.u);
+      const e = s * (p.len / 2);
       const g = groundAt(...pitchWorld(p, e, 0));
-      const pole = e + s * Math.min(1.2, p.run[0] - 0.3);
+      const pole = post.u;
       const board = e - s * (rim - 0.375);
-      kit.dark.push(rod(on(p, pole, 0, 0, g), on(p, pole, 0, 3.3, g), 0.09));
-      kit.dark.push(rod(on(p, pole, 0, 3.3, g), on(p, board + s * 0.1, 0, 3.4, g), 0.06));
+      kit.dark.push(rod(on(p, pole, 0, 0, g), on(p, pole, 0, post.height, g), post.r));
+      kit.dark.push(rod(on(p, pole, 0, post.height, g), on(p, board + s * 0.1, 0, 3.4, g), 0.06));
       kit.white.push(panel(on(p, board, -0.9, 2.9, g), on(p, board, 0.9, 2.9, g), on(p, board, 0.9, 3.95, g), on(p, board, -0.9, 3.95, g)));
       // the rim, a ring of short rods
       const c = e - s * rim;
@@ -644,14 +651,14 @@ function furnish(p: Pitch, kit: Kit) {
       }
     }
   } else if (p.kind === 'tennis') {
-    const post = 10.97 / 2 + 0.914;
-    for (const t of [-1, 1]) kit.dark.push(rod(on(p, 0, t * post, 0, g0), on(p, 0, t * post, 1.07, g0), 0.045));
+    const post = TENNIS_POST;
+    for (const q of posts) kit.dark.push(rod(on(p, 0, q.v, 0, g0), on(p, 0, q.v, q.height, g0), q.r));
     kit.net.push(panel(on(p, 0, -post, 0.05, g0), on(p, 0, post, 0.05, g0), on(p, 0, post, 1.0, g0), on(p, 0, -post, 1.0, g0), 160, 20));
     kit.white.push(rod(on(p, 0, -post, 1.04, g0), on(p, 0, 0, 0.9, g0), 0.035, 5));
     kit.white.push(rod(on(p, 0, 0, 0.9, g0), on(p, 0, post, 1.04, g0), 0.035, 5));
   } else if (p.kind === 'volleyball') {
     const post = W + 1;
-    for (const t of [-1, 1]) kit.dark.push(rod(on(p, 0, t * post, 0, g0), on(p, 0, t * post, 2.55, g0), 0.05));
+    for (const q of posts) kit.dark.push(rod(on(p, 0, q.v, 0, g0), on(p, 0, q.v, q.height, g0), q.r));
     kit.net.push(panel(on(p, 0, -W - 0.5, 1.43, g0), on(p, 0, W + 0.5, 1.43, g0), on(p, 0, W + 0.5, 2.38, g0), on(p, 0, -W - 0.5, 2.38, g0), 90, 10));
     kit.white.push(rod(on(p, 0, -post, 2.41, g0), on(p, 0, post, 2.41, g0), 0.03, 5));
   }

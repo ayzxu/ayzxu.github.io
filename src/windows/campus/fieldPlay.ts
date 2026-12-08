@@ -7,9 +7,9 @@
    just as everyone else does, and the game waits for them. The balls are
    real (ballPhysics.ts), except a rally's, which is flown along its arcs. */
 
-import { Act, blank, people, type Person } from './crowd';
+import { Act, blank, people, type Person } from './crowdSim';
 import { floorAt, PITCHES, TRACK } from './world';
-import { pitchLocal, pitchWorld, trackLoop, type Pitch } from './sports';
+import { pitchLocal, pitchWorld, trackLoop, type Pitch } from './pitches';
 import { HOOPS, type Hoop } from './venues';
 import { ballClock, balls, launch, makeBall, returnHome, shotAt, type Ball } from './ballPhysics';
 import { sfx } from './sfx';
