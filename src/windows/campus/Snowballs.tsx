@@ -13,6 +13,7 @@ import { carAt } from './traffic';
 import { Particles } from './particles';
 import type { PlayerState } from './runner';
 import { sfx } from './sfx';
+import { sim } from './sim';
 
 const BALLS = 24;
 const SPLATS = 48;
@@ -84,7 +85,8 @@ export function Snowballs({ player }: { player: React.RefObject<PlayerState> }) 
 
   useFrame((_, delta) => {
     const s = player.current;
-    if (!s) return;
+    // stopped for a photo: snowballs hang in the air
+    if (!s || sim.paused) return;
     const dt = Math.min(delta, 0.05);
 
     /* a throw, if one was asked for (only on foot) */

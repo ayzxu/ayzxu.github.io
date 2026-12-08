@@ -549,6 +549,57 @@
     linear-gradient(90deg, var(--m-accent, #0a84ff) calc(var(--v) * 100%), rgba(120, 120, 128, 0.24) 0);
 }
 
+:root[data-theme="modern"] .campus-content:fullscreen {
+  margin: 0;
+  height: 100%;
+}
+
+/* full screen has no title bar to clear */
+:root[data-theme="modern"] .campus-content:fullscreen :is(.campus-place, .campus-side) {
+  top: 10px;
+}
+
+:root[data-theme="modern"] .campus-photo-hint {
+  color: var(--m-label-2);
+  font-size: var(--m-text-caption);
+}
+
+:root[data-theme="modern"] .campus-photo-look span {
+  color: var(--m-label-2);
+  font-family: var(--m-font);
+  font-size: var(--m-text-caption);
+  font-weight: 600;
+}
+
+:root[data-theme="modern"] .campus-photo-look select {
+  padding: 0 26px 0 12px;
+  border: 0;
+  border-radius: var(--m-radius-pill);
+  background-color: var(--lg-tint-text);
+  box-shadow: var(--lg-rim), var(--lg-edge);
+  font-family: var(--m-font);
+  font-size: var(--m-text-body);
+}
+
+:root[data-theme="modern"] .campus-note {
+  top: calc(var(--m-titlebar-h) + 12px);
+  padding: 6px 14px;
+  border: 0;
+  border-radius: var(--m-radius-pill);
+  background: var(--lg-tint-text);
+  -webkit-backdrop-filter: var(--lg-backdrop-text);
+  backdrop-filter: var(--lg-backdrop-text);
+  box-shadow: var(--lg-rim), var(--lg-edge), var(--lg-lift-small);
+  color: var(--m-label);
+  font-family: var(--m-font);
+  font-size: var(--m-text-callout);
+  font-weight: 600;
+}
+
+:root[data-theme="modern"] .campus-content:fullscreen .campus-note {
+  top: 12px;
+}
+
 :root[data-theme="modern"] .campus-loading {
   font-family: var(--m-font);
   font-size: var(--m-text-body);

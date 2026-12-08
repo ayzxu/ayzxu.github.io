@@ -24,6 +24,16 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import type { Lighting, QualitySpec } from './graphics';
+import { gradeNow, photo } from './photo';
+
+/** A photo asked for: the frame just drawn, read before the browser shows
+    (and clears) it */
+function develop(gl: THREE.WebGLRenderer) {
+  const done = photo.shutter;
+  if (!done) return;
+  photo.shutter = null;
+  gl.domElement.toBlob(done, 'image/png');
+}
 
 /** The view settings the finish reads */
 export type Finish = { vignette: number; sharpness: number };
@@ -71,9 +81,22 @@ const CLAMP = {
   `,
 };
 
-/** Sharpening and vignette, in display space after the output pass */
+/** Sharpening, photo mode's grade and the vignette, in display space after
+    the output pass */
 const FINISH = {
-  uniforms: { tDiffuse: { value: null }, uTexel: { value: new THREE.Vector2(1, 1) }, uSharp: { value: 0 }, uVignette: { value: 0 }, uAspect: { value: 1 } },
+  uniforms: {
+    tDiffuse: { value: null },
+    uTexel: { value: new THREE.Vector2(1, 1) },
+    uSharp: { value: 0 },
+    uVignette: { value: 0 },
+    uAspect: { value: 1 },
+    uSat: { value: 1 },
+    uWarm: { value: 0 },
+    uContrast: { value: 1 },
+    uFade: { value: 0 },
+    uGrain: { value: 0 },
+    uSeed: { value: 0 },
+  },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
     void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
@@ -84,6 +107,12 @@ const FINISH = {
     uniform float uSharp;
     uniform float uVignette;
     uniform float uAspect;
+    uniform float uSat;
+    uniform float uWarm;
+    uniform float uContrast;
+    uniform float uFade;
+    uniform float uGrain;
+    uniform float uSeed;
     varying vec2 vUv;
     void main() {
       vec3 c = texture2D(tDiffuse, vUv).rgb;
@@ -99,6 +128,16 @@ const FINISH = {
         vec3 wt = -amp / mix(8.0, 4.5, uSharp);
         vec3 sharp = (c + (n + s + e + w) * wt) / (1.0 + 4.0 * wt);
         c = mix(c, clamp(sharp, 0.0, 1.0), smoothstep(0.0, 0.25, uSharp));
+      }
+      // the look: saturation, warmth, contrast, lifted blacks, grain
+      if (uSat != 1.0 || uWarm != 0.0 || uContrast != 1.0 || uFade > 0.0 || uGrain > 0.0) {
+        float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        c = mix(vec3(l), c, uSat);
+        c *= vec3(1.0 + 0.13 * uWarm, 1.0 + 0.025 * uWarm, 1.0 - 0.15 * uWarm);
+        c = clamp((c - 0.5) * uContrast + 0.5, 0.0, 1.0);
+        c = uFade * vec3(1.0, 0.97, 0.92) + c * (1.0 - uFade);
+        float n = fract(sin(dot(gl_FragCoord.xy + uSeed, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+        c += n * uGrain * 0.09;
       }
       vec2 p = (vUv - 0.5) * vec2(uAspect, 1.0);
       float r = length(p) / length(vec2(uAspect, 1.0) * 0.5);
@@ -165,10 +204,19 @@ export function ModernEffects({ quality, light, finish }: { quality: QualitySpec
       chain.bloom.strength = l.bloom;
       chain.bloom.threshold = l.bloomThreshold;
     }
-    chain.last.uniforms.uSharp.value = finish.sharpness;
-    chain.last.uniforms.uVignette.value = finish.vignette;
+    const u = chain.last.uniforms;
+    u.uSharp.value = finish.sharpness;
+    u.uVignette.value = finish.vignette;
+    const grade = gradeNow();
+    u.uSat.value = grade.sat;
+    u.uWarm.value = grade.warm;
+    u.uContrast.value = grade.contrast;
+    u.uFade.value = grade.fade;
+    u.uGrain.value = grade.grain;
+    u.uSeed.value = (u.uSeed.value + 17.13) % 1000;
     gl.shadowMap.needsUpdate = true;
     chain.composer.render(delta);
+    develop(gl);
   }, 1);
 
   return null;
@@ -268,6 +316,7 @@ export function OneBitEffects({ finish }: { finish: Finish }) {
     gl.render(scene, cam);
     gl.setRenderTarget(null);
     gl.render(pass.screen, pass.screenCamera);
+    develop(gl);
   }, 1);
   return null;
 }

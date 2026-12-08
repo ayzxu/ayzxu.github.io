@@ -49,6 +49,8 @@ import { Crowd } from './Crowd';
 import { Shatter } from './Shatter';
 import { Sound } from './Sound';
 import { sfx } from './sfx';
+import { sim } from './sim';
+import { PHOTO_FOV, photo } from './photo';
 import { animateRunner, buildRunner, poseRider, poseThrow, type PlayerState, type RunnerAnim } from './runner';
 import { along, stepRide, syncRider, type RideInput } from './drive';
 import { specFor, type Garage, type Spec } from './vehicle';
@@ -416,14 +418,14 @@ function Atmosphere({ modern, still, graphics, quality, player, light }: Atmosph
 
   const focus = useMemo(() => new THREE.Vector3(), []);
 
-  useFrame(({ clock }, delta) => {
+  useFrame((_, delta) => {
     const l = light.current;
     if (!l) return;
     easeLighting(l, target, 1 - Math.exp(-Math.min(delta, 0.1) * 2.4));
 
     const u = sky.material.uniforms;
     u.cloudCoverage.value = graphics.clouds ? l.clouds : 0;
-    if (!still) u.time.value = clock.elapsedTime;
+    if (!still) u.time.value = sim.time;
     u.sunPosition.value.copy(l.skySun).multiplyScalar(1000);
     u.turbidity.value = l.turbidity;
     u.rayleigh.value = l.rayleigh;
@@ -699,8 +701,8 @@ function Trees({ modern, still }: { modern: boolean; still: boolean }) {
   // knocked down: a stump; grown back: up from the stump
   const seen = useRef(damage.version);
   const growing = useRef(new Set<number>());
-  useFrame(({ clock }) => {
-    if (!still) wind.value = clock.elapsedTime;
+  useFrame(() => {
+    if (!still) wind.value = sim.time;
     let dirty = false;
     if (seen.current !== damage.version) {
       seen.current = damage.version;
@@ -795,11 +797,11 @@ const ahead = new THREE.Vector3();
 function Grass({ count, still }: { count: number; still: boolean }) {
   const grass = useMemo(() => createGrass(count, { base: new THREE.Color('#4d7a30'), tip: new THREE.Color('#8aab4f') }), [count]);
   useEffect(() => () => grass.dispose(), [grass]);
-  useFrame(({ camera, clock }) => {
+  useFrame(({ camera }) => {
     camera.getWorldDirection(ahead);
     ahead.y = 0;
     ahead.normalize();
-    grass.update(still ? 0 : clock.elapsedTime, camera.position.x + ahead.x * 9, camera.position.z + ahead.z * 9);
+    grass.update(still ? 0 : sim.time, camera.position.x + ahead.x * 9, camera.position.z + ahead.z * 9);
   });
   return <primitive object={grass.mesh} />;
 }
@@ -1114,7 +1116,9 @@ function Runner({
     const s = player.current;
     if (!s) return;
     const dt = Math.min(delta, 0.05);
-    rig.root.visible = view === 'behind' || s.mode === 'fly' || s.showroom;
+    rig.root.visible = view === 'behind' || s.mode === 'fly' || s.showroom || photo.on;
+    // in photo mode, the runner holds the pose they were caught in
+    if (photo.on) return;
 
     // the jetpack in place of the backpack, its flames as hard as it fires
     rig.jet.visible = s.jet.equipped;
@@ -1150,6 +1154,55 @@ function Runner({
   });
 
   return <primitive object={rig.root} />;
+}
+
+/* --- Photo mode's free camera ----------------------------------------------------- */
+
+const photoAim = new THREE.Euler(0, 0, 0, 'YXZ');
+
+/** Fly the loose camera: WASD along the view, Space or E up, Q or C down,
+    Shift for faster; never into the ground */
+function flyPhoto(s: PlayerState, cam: THREE.PerspectiveCamera, dt: number, distance: number) {
+  const p = photo;
+  if (p.fresh) {
+    // from wherever the view was
+    p.fresh = false;
+    photoAim.setFromQuaternion(cam.quaternion, 'YXZ');
+    p.x = cam.position.x;
+    p.y = cam.position.y;
+    p.z = cam.position.z;
+    p.yaw = photoAim.y;
+    p.pitch = photoAim.x;
+  }
+  // slower turning when zoomed in, as through a long lens
+  const zoom = p.fov / 60;
+  p.yaw -= s.lookDX * LOOK * zoom;
+  p.pitch = THREE.MathUtils.clamp(p.pitch - s.lookDY * LOOK * zoom, -1.55, 1.55);
+  s.lookDX = s.lookDY = 0;
+  let fwd = (held(s, 'KeyW', 'ArrowUp') ? 1 : 0) - (held(s, 'KeyS', 'ArrowDown') ? 1 : 0) - s.joy.y;
+  let side = (held(s, 'KeyD', 'ArrowRight') ? 1 : 0) - (held(s, 'KeyA', 'ArrowLeft') ? 1 : 0) + s.joy.x;
+  const up = (held(s, 'Space', 'KeyE') ? 1 : 0) - (held(s, 'KeyQ', 'KeyC') ? 1 : 0);
+  const mag = Math.hypot(fwd, side);
+  if (mag > 1) {
+    fwd /= mag;
+    side /= mag;
+  }
+  const speed = (held(s, 'ShiftLeft', 'ShiftRight') ? 28 : 7) * dt;
+  const cp = Math.cos(p.pitch);
+  p.x += (-Math.sin(p.yaw) * cp * fwd + Math.cos(p.yaw) * side) * speed;
+  p.z += (-Math.cos(p.yaw) * cp * fwd - Math.sin(p.yaw) * side) * speed;
+  p.y += (Math.sin(p.pitch) * fwd + up) * speed;
+  p.y = THREE.MathUtils.clamp(p.y, groundAt(p.x, p.z) + 0.25, 1500);
+  cam.position.set(p.x, p.y, p.z);
+  cam.rotation.set(p.pitch, p.yaw, 0, 'YXZ');
+  const fov = THREE.MathUtils.clamp(p.fov, PHOTO_FOV[0], PHOTO_FOV[1]);
+  const nextFov = cam.fov + (fov - cam.fov) * Math.min(1, dt * 10);
+  const far = Math.max(distance, 1200) * 1.06 + 40;
+  if (Math.abs(nextFov - cam.fov) > 0.01 || Math.abs(cam.far - far) > 0.5) {
+    cam.fov = nextFov;
+    cam.far = far;
+    cam.updateProjectionMatrix();
+  }
 }
 
 /* --- Movement on foot, on the jetpack and on the ride, and the camera ------------- */
@@ -1216,8 +1269,14 @@ function Walker({ player, graphics, spec, reducedMotion, onPlace, onNearFence }:
   useFrame((_, delta) => {
     const s = player.current;
     if (!s) return;
+    // the world's clock (this runs before everything else that moves)
+    if (!sim.paused) sim.time += Math.min(delta, 0.05);
     const dt = Math.min(delta, 0.05);
     const cam = camera as THREE.PerspectiveCamera;
+    if (photo.on) {
+      flyPhoto(s, cam, Math.min(delta, 0.1), graphics.distance);
+      return;
+    }
     const eyes = graphics.view === 'eyes';
     const effects = reducedMotion ? 0 : graphics.fovEffects;
     const bobbing = graphics.bobbing && !reducedMotion;

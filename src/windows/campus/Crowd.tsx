@@ -19,6 +19,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { Act, GROUP_ROOM, palette, people, populate, stepCrowd, type Person } from './crowd';
 import { HumanCrowd, Joint, loadHumans, type HumanSet } from './humans';
 import type { PlayerState } from './runner';
+import { sim, stepOf } from './sim';
 
 /** People further than this aren't drawn */
 const DRAW = 230;
@@ -360,11 +361,11 @@ export function Crowd({ player, walkers, near, still }: Props) {
     [],
   );
 
-  useFrame(({ clock }, delta) => {
+  useFrame((_, delta) => {
     const s = player.current;
     if (!s || !ready.current) return;
-    const dt = Math.min(delta, 0.05);
-    const t = still ? 0 : clock.elapsedTime;
+    const dt = stepOf(delta);
+    const t = still ? 0 : sim.time;
 
     camera.getWorldDirection(tmp.fwd);
     const unseen = (x: number, z: number) => {
@@ -372,7 +373,7 @@ export function Crowd({ player, walkers, near, still }: Props) {
       const dz = z - camera.position.z;
       return dx * tmp.fwd.x + dz * tmp.fwd.z < -8 || Math.hypot(dx, dz) > 240;
     };
-    stepCrowd(dt, s, unseen);
+    if (dt > 0) stepCrowd(dt, s, unseen);
 
     tmp.pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     tmp.frustum.setFromProjectionMatrix(tmp.pv);
