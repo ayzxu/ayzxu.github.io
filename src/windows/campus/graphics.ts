@@ -41,6 +41,8 @@ export type CampusGraphics = {
   invertY: boolean;
   clouds: boolean;
   showFps: boolean;
+  /** 0 silent … 1 full */
+  volume: number;
 };
 
 export type QualitySpec = {
@@ -106,6 +108,7 @@ function defaults(): CampusGraphics {
     invertY: false,
     clouds: true,
     showFps: false,
+    volume: 0.7,
   };
 }
 
@@ -133,6 +136,7 @@ function load(): CampusGraphics {
       invertY: bool(saved.invertY, base.invertY),
       clouds: bool(saved.clouds, base.clouds),
       showFps: bool(saved.showFps, base.showFps),
+      volume: clampTo(saved.volume, 0, 1, base.volume),
     };
   } catch {
     return base;

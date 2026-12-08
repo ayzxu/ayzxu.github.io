@@ -1,0 +1,44 @@
+/* sfx — what happens in the world that makes a noise, queued where it
+   happens and heard by Sound.tsx, which synthesises everything with Web
+   Audio (no recordings to download). Kept free of audio code so the world's
+   rules run anywhere, the tests included. */
+
+export type SfxKind =
+  /** a trunk snapping, and the tree hitting the ground */
+  | 'treeHit'
+  | 'treeLand'
+  /** a lamp post knocked over, and its lantern shattering */
+  | 'lampHit'
+  | 'lampLand'
+  /** a panel of the Fence splintering */
+  | 'fenceHit'
+  /** a snowball thrown, and where it lands */
+  | 'throw'
+  | 'snowHit'
+  /** someone knocked down, or just jostled */
+  | 'knock'
+  | 'bump'
+  /** the ride into a wall, a car, a parked thing */
+  | 'crash'
+  | 'carHit'
+  /** the ride's hop, a mini-turbo charging up a tier, its boost, a landing */
+  | 'hop'
+  | 'turbo'
+  | 'boost'
+  | 'rideLand'
+  /** on foot: a footstep (power: speed, m/s), a jump and a landing */
+  | 'step'
+  | 'jump'
+  | 'land'
+  /** a car held up by someone in the road (power 2: the bus) */
+  | 'horn';
+
+export type SfxEvent = { kind: SfxKind; x: number; y: number; z: number; power: number };
+
+/** Waiting to be heard; Sound.tsx empties it every frame (and it's capped,
+    so nothing piles up while the sound is off) */
+export const sfxQueue: SfxEvent[] = [];
+
+export function sfx(kind: SfxKind, x: number, y: number, z: number, power = 1) {
+  if (sfxQueue.length < 48) sfxQueue.push({ kind, x, y, z, power });
+}

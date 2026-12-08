@@ -31,3 +31,4 @@ tools/campus/cache
 
 # TypeScript incremental build info
 *.tsbuildinfo
+__pycache__/

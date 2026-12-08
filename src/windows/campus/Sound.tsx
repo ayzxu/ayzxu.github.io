@@ -1,0 +1,777 @@
+/* Sound — what the campus sounds like, from where the camera is. It reads
+   the game every frame: the events queued in sfx.ts become short sounds
+   where they happened, and the ride's engine and tyres, the jetpack, the
+   wind, the traffic going by, birds by day and crickets by night are
+   voices turned up and down to suit.
+
+   Browsers only allow sound after a click or a key, so nothing is made
+   until the first one inside the campus window. Hidden or muted, the audio
+   is suspended and costs nothing. */
+
+import { useEffect, useMemo, useRef } from 'react';
+import { useFrame, useThree } from '@react-three/fiber';
+import * as THREE from 'three';
+import { Synth, level, param, type Voice } from './audio';
+import { sfxQueue, type SfxEvent, type SfxKind } from './sfx';
+import { cars, BUS, type Car } from './traffic';
+import { groundAt, groundMask, standAt } from './world';
+import { specFor, type Garage, type Spec } from './vehicle';
+import type { Lighting } from './graphics';
+import type { PlayerState } from './runner';
+
+type SoundProps = {
+  player: React.RefObject<PlayerState>;
+  garage: Garage;
+  light: React.RefObject<Lighting>;
+  /** 0…1, 0 for muted */
+  volume: number;
+};
+
+export function Sound({ player, garage, light, volume }: SoundProps) {
+  const { camera, gl } = useThree();
+  const scape = useRef<Soundscape | null>(null);
+  const vol = useRef(volume);
+  const spec = useMemo(() => specFor(garage), [garage]);
+
+  /* start on the first click or key in the campus window; stop when hidden */
+  useEffect(() => {
+    const area = gl.domElement.closest('.campus-content') ?? gl.domElement;
+    const start = () => {
+      if (!scape.current) {
+        try {
+          scape.current = new Soundscape();
+        } catch {
+          return; // no Web Audio here: a silent campus
+        }
+        scape.current.volume(vol.current);
+      }
+      if (vol.current > 0 && !document.hidden) void scape.current.synth.ctx.resume();
+    };
+    const onVisible = () => {
+      const s = scape.current;
+      if (!s) return;
+      if (document.hidden) void s.synth.ctx.suspend();
+      else if (vol.current > 0) void s.synth.ctx.resume();
+    };
+    area.addEventListener('pointerdown', start);
+    area.addEventListener('keydown', start);
+    area.addEventListener('touchend', start);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      area.removeEventListener('pointerdown', start);
+      area.removeEventListener('keydown', start);
+      area.removeEventListener('touchend', start);
+      document.removeEventListener('visibilitychange', onVisible);
+      void scape.current?.synth.ctx.close();
+      scape.current = null;
+      sfxQueue.length = 0;
+    };
+  }, [gl]);
+
+  useEffect(() => {
+    vol.current = volume;
+    const s = scape.current;
+    if (!s) return;
+    s.volume(volume);
+    if (volume <= 0) void s.synth.ctx.suspend();
+    else if (!document.hidden) void s.synth.ctx.resume();
+  }, [volume]);
+
+  useFrame((_, delta) => {
+    const s = scape.current;
+    const p = player.current;
+    if (!s || !p || s.synth.ctx.state !== 'running') {
+      sfxQueue.length = 0;
+      return;
+    }
+    s.frame(Math.min(delta, 0.1), camera, p, spec, light.current?.night ?? 0);
+  });
+
+  return null;
+}
+
+/* --- Where you're standing: what a footstep sounds like there ---------------------- */
+
+type Surface = 'grass' | 'path' | 'deck' | 'roof';
+
+let maskData: { data: Uint8Array | Uint8ClampedArray; w: number; h: number; x0: number; z0: number } | null = null;
+
+function surfaceAt(x: number, y: number, z: number): Surface {
+  const at = standAt(x, z, y + 0.4);
+  if (at.roof) return 'roof';
+  if (at.deck) return 'deck';
+  if (!maskData) {
+    const m = groundMask();
+    const img = m.texture.image as { data: Uint8Array; width: number; height: number };
+    maskData = { data: img.data, w: img.width, h: img.height, x0: m.origin.x, z0: m.origin.y };
+  }
+  const i = Math.floor(x - maskData.x0);
+  const j = Math.floor(z - maskData.z0);
+  if (i < 0 || j < 0 || i >= maskData.w || j >= maskData.h) return 'grass';
+  const k = (j * maskData.w + i) * 4;
+  return maskData.data[k] > 110 || maskData.data[k + 2] > 110 ? 'grass' : 'path';
+}
+
+/* --- The soundscape ----------------------------------------------------------------- */
+
+/** How close each sound is heard at full strength, metres (bigger things carry) */
+const NEAR: Partial<Record<SfxKind, number>> = { step: 3, jump: 3, land: 3, throw: 3, bump: 3, treeHit: 6, treeLand: 8, lampHit: 6, lampLand: 6, fenceHit: 6, crash: 5, carHit: 5, horn: 8 };
+/** And how loud, against the rest of the mix */
+const MIX: Partial<Record<SfxKind, number>> = { step: 2, jump: 1.6, throw: 2, snowHit: 1.5, treeLand: 0.75, hop: 2.5, turbo: 3, boost: 2.5, horn: 1.5 };
+
+const smooth = THREE.MathUtils.smoothstep;
+const clamp = THREE.MathUtils.clamp;
+const FAR = 260;
+
+type Engine = {
+  voice: Voice;
+  saw: OscillatorNode;
+  saw2: OscillatorNode;
+  sub: OscillatorNode;
+  filter: BiquadFilterNode;
+  intake: BiquadFilterNode;
+  intakeGain: GainNode;
+  rpm: number;
+  gear: number;
+  shift: number;
+  on: number;
+};
+
+type Tyres = {
+  voice: Voice;
+  squeal: GainNode;
+  squealF: BiquadFilterNode;
+  squealF2: BiquadFilterNode;
+  roll: GainNode;
+  rollF: BiquadFilterNode;
+  crunch: GainNode;
+};
+
+type CarVoice = { voice: Voice; car: Car | null; fade: number; osc: OscillatorNode; filter: BiquadFilterNode };
+
+/** Gear ratios, as the fraction of top speed where each gear runs out */
+const GEARS = [0.17, 0.34, 0.52, 0.72, 1.02];
+
+const BODY_TONE: Record<Spec['body'], { base: number; span: number; wave: OscillatorType; sub: OscillatorType; bright: number }> = {
+  // a twin: a deep burble that climbs to a howl
+  sport: { base: 30, span: 105, wave: 'sawtooth', sub: 'square', bright: 1 },
+  // a little single on a belt: buzzy and high, one long note
+  scooter: { base: 58, span: 150, wave: 'sawtooth', sub: 'triangle', bright: 1.3 },
+  // a kart: a blatty square
+  kart: { base: 34, span: 92, wave: 'square', sub: 'sawtooth', bright: 0.8 },
+};
+
+class Soundscape {
+  readonly synth = new Synth();
+  private engine: Engine;
+  private tyres: Tyres;
+  private jet: { voice: Voice; hiss: BiquadFilterNode; roar: GainNode };
+  private wind: { voice: Voice; band: BiquadFilterNode; whistle: BiquadFilterNode; whistleGain: GainNode; gust: number };
+  private night: { out: GainNode };
+  private hum: GainNode;
+  private traffic: CarVoice[] = [];
+  private cam = new THREE.Vector3();
+  private camPrev = new THREE.Vector3();
+  private camSpeed = 0;
+  private fwd = new THREE.Vector3();
+  private up = new THREE.Vector3();
+  private prev = { mode: '', jet: false, thrust: 0, body: '' as Spec['body'] | '' };
+  private birdIn = 2;
+
+  constructor() {
+    const { ctx } = this.synth;
+    this.engine = this.makeEngine();
+    this.tyres = this.makeTyres();
+
+    /* the jetpack: a roar of noise, brighter the harder it fires */
+    {
+      const voice = this.synth.voice(true, 4);
+      const n = this.synth.noiseSource(false, true);
+      const hiss = ctx.createBiquadFilter();
+      hiss.type = 'lowpass';
+      hiss.frequency.value = 800;
+      hiss.Q.value = 0.7;
+      const b = this.synth.noiseSource(true, true);
+      const roar = ctx.createGain();
+      roar.gain.value = 0.9;
+      n.connect(hiss).connect(voice.out);
+      b.connect(roar).connect(voice.out);
+      n.start();
+      b.start(0, 0.7);
+      this.jet = { voice, hiss, roar };
+    }
+
+    /* wind: noise in a band that climbs with speed, and a whistle when fast */
+    {
+      const voice = this.synth.voice(false);
+      const n = this.synth.noiseSource(false, true);
+      const band = ctx.createBiquadFilter();
+      band.type = 'bandpass';
+      band.frequency.value = 300;
+      band.Q.value = 0.5;
+      const whistle = ctx.createBiquadFilter();
+      whistle.type = 'bandpass';
+      whistle.frequency.value = 900;
+      whistle.Q.value = 6;
+      const whistleGain = ctx.createGain();
+      whistleGain.gain.value = 0;
+      n.connect(band).connect(voice.out);
+      n.connect(whistle).connect(whistleGain).connect(voice.out);
+      n.start(0, 0.3);
+      this.wind = { voice, band, whistle, whistleGain, gust: 1 };
+    }
+
+    /* the city: a low hum from everywhere */
+    {
+      this.hum = ctx.createGain();
+      this.hum.gain.value = 0;
+      const b = this.synth.noiseSource(true, true);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 160;
+      b.connect(lp).connect(this.hum).connect(this.synth.bed);
+      b.start(0, 1.1);
+    }
+
+    this.night = this.makeCrickets();
+    surfaceAt(0, groundAt(0, 0), 0); // paint the ground map now, not on the first step
+    for (let i = 0; i < 4; i++) this.traffic.push(this.makeCarVoice());
+  }
+
+  volume(v: number) {
+    // a gentle curve, so the slider's middle is about half as loud
+    level(this.synth.master, v * v * 1.6, this.synth.now, 0.05);
+  }
+
+  private makeEngine(): Engine {
+    const { ctx } = this.synth;
+    const voice = this.synth.voice(true, 4);
+    const saw = ctx.createOscillator();
+    const saw2 = ctx.createOscillator();
+    const sub = ctx.createOscillator();
+    // the sub an octave down and the third voice a fifth up are all harmonics
+    // of the sub, so they lock together like uneven firing rather than beat
+    const mix = ctx.createGain();
+    mix.gain.value = 0.5;
+    const subGain = ctx.createGain();
+    subGain.gain.value = 0.6;
+    const fifth = ctx.createGain();
+    fifth.gain.value = 0.3;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.Q.value = 2.5;
+    saw.connect(mix);
+    saw2.connect(fifth).connect(mix);
+    sub.connect(subGain).connect(mix);
+    mix.connect(filter).connect(voice.out);
+    // the intake and exhaust: noise in a band that follows the revs
+    const n = this.synth.noiseSource(true, true);
+    const intake = ctx.createBiquadFilter();
+    intake.type = 'bandpass';
+    intake.Q.value = 1.5;
+    const intakeGain = ctx.createGain();
+    intakeGain.gain.value = 0;
+    n.connect(intake).connect(intakeGain).connect(voice.out);
+    saw.start();
+    saw2.start();
+    sub.start();
+    n.start(0, 0.4);
+    return { voice, saw, saw2, sub, filter, intake, intakeGain, rpm: 0.2, gear: 0, shift: 0, on: 0 };
+  }
+
+  private makeTyres(): Tyres {
+    const { ctx } = this.synth;
+    const voice = this.synth.voice(true, 4);
+    level(voice, 1, this.synth.now);
+    const n = this.synth.noiseSource(false, true);
+    const squealF = ctx.createBiquadFilter();
+    squealF.type = 'bandpass';
+    squealF.frequency.value = 1900;
+    squealF.Q.value = 14;
+    const squealF2 = ctx.createBiquadFilter();
+    squealF2.type = 'bandpass';
+    squealF2.frequency.value = 2900;
+    squealF2.Q.value = 18;
+    const squeal = ctx.createGain();
+    squeal.gain.value = 0;
+    n.connect(squealF).connect(squeal);
+    n.connect(squealF2).connect(squeal);
+    squeal.connect(voice.out);
+    const b = this.synth.noiseSource(true, true);
+    const rollF = ctx.createBiquadFilter();
+    rollF.type = 'lowpass';
+    rollF.frequency.value = 300;
+    const roll = ctx.createGain();
+    roll.gain.value = 0;
+    b.connect(rollF).connect(roll).connect(voice.out);
+    const crunchF = ctx.createBiquadFilter();
+    crunchF.type = 'bandpass';
+    crunchF.frequency.value = 2400;
+    crunchF.Q.value = 0.6;
+    const crunch = ctx.createGain();
+    crunch.gain.value = 0;
+    n.connect(crunchF).connect(crunch).connect(voice.out);
+    n.start(0, 0.9);
+    b.start(0, 0.2);
+    return { voice, squeal, squealF, squealF2, roll, rollF, crunch };
+  }
+
+  /** Crickets: a high note pulsed fast, in chirps, a few of them about */
+  private makeCrickets() {
+    const { ctx } = this.synth;
+    const out = ctx.createGain();
+    out.gain.value = 0;
+    out.connect(this.synth.bed);
+    // a pulse wave with a duty of a third, for the chirps
+    const harmonics = 24;
+    const real = new Float32Array(harmonics);
+    const imag = new Float32Array(harmonics);
+    for (let n = 1; n < harmonics; n++) real[n] = (2 / (n * Math.PI)) * Math.sin(n * Math.PI * 0.33);
+    const pulse = ctx.createPeriodicWave(real, imag, { disableNormalization: true });
+    [
+      [4400, 31, 1.15, -0.7],
+      [4750, 27, 0.9, 0.55],
+      [4150, 35, 1.4, 0.05],
+    ].forEach(([f, rate, chirp, pan]) => {
+      const tone = ctx.createOscillator();
+      tone.frequency.value = f;
+      const trill = ctx.createGain();
+      trill.gain.value = 0.5;
+      const trillLfo = ctx.createOscillator();
+      trillLfo.type = 'square';
+      trillLfo.frequency.value = rate;
+      const trillDepth = ctx.createGain();
+      trillDepth.gain.value = 0.5;
+      trillLfo.connect(trillDepth).connect(trill.gain);
+      const chirps = ctx.createGain();
+      chirps.gain.value = 0.33;
+      const chirpLfo = ctx.createOscillator();
+      chirpLfo.setPeriodicWave(pulse);
+      chirpLfo.frequency.value = chirp;
+      chirpLfo.connect(chirps.gain);
+      const stereo = ctx.createStereoPanner();
+      stereo.pan.value = pan;
+      tone.connect(trill).connect(chirps).connect(stereo).connect(out);
+      for (const o of [tone, trillLfo, chirpLfo]) o.start();
+    });
+    return { out };
+  }
+
+  private makeCarVoice(): CarVoice {
+    const { ctx } = this.synth;
+    const voice = this.synth.voice(true, 6);
+    const b = this.synth.noiseSource(true, true);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 200;
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.value = 30;
+    const oscF = ctx.createBiquadFilter();
+    oscF.type = 'lowpass';
+    oscF.frequency.value = 260;
+    const oscGain = ctx.createGain();
+    oscGain.gain.value = 0.35;
+    b.connect(filter).connect(voice.out);
+    osc.connect(oscF).connect(oscGain).connect(voice.out);
+    b.start(0, this.synth.rand() * 1.8);
+    osc.start();
+    return { voice, car: null, fade: 0, osc, filter };
+  }
+
+  /* --- Every frame -------------------------------------------------------------------- */
+
+  frame(dt: number, camera: THREE.Camera, s: PlayerState, spec: Spec, night: number) {
+    const t = this.synth.now;
+
+    /* the listener is the camera */
+    camera.getWorldPosition(this.cam);
+    camera.getWorldDirection(this.fwd);
+    this.up.set(0, 1, 0).applyQuaternion(camera.quaternion);
+    this.synth.listen(this.cam.x, this.cam.y, this.cam.z, this.fwd.x, this.fwd.y, this.fwd.z, this.up.x, this.up.y, this.up.z);
+    const moved = this.cam.distanceTo(this.camPrev) / Math.max(dt, 1e-3);
+    this.camPrev.copy(this.cam);
+    if (moved < 160) this.camSpeed += (moved - this.camSpeed) * Math.min(1, dt * 3);
+    const height = this.cam.y - groundAt(this.cam.x, this.cam.z);
+
+    /* what happened since last frame */
+    for (let i = 0; i < sfxQueue.length && i < 16; i++) this.play(sfxQueue[i]);
+    sfxQueue.length = 0;
+
+    /* getting on and off, and the jetpack */
+    const riding = s.mode === 'ride';
+    if (this.prev.mode && s.mode !== this.prev.mode) {
+      if (riding) this.starter(s.ride.x, s.ride.y, s.ride.z, spec.body);
+    }
+    if (this.prev.mode && s.jet.equipped !== this.prev.jet) this.synth.clang(this.synth.place(s.x, s.y + 1.2, s.z, 3), t, 820, 0.05, 0.12);
+    if (s.jet.thrust > 0.15 && this.prev.thrust <= 0.15) this.ignite(s.x, s.y + 1, s.z);
+    this.prev.mode = s.mode;
+    this.prev.jet = s.jet.equipped;
+    this.prev.thrust = s.jet.thrust;
+
+    this.updateEngine(dt, t, s, spec, riding);
+    this.updateTyres(t, s, riding);
+
+    /* the jetpack */
+    const thrust = s.jet.thrust;
+    this.jet.voice.at(s.x, s.y + 1.1, s.z);
+    level(this.jet.voice, thrust * 0.34, t, 0.03);
+    param(this.jet.hiss.frequency, 500 + thrust * 2200 * (0.85 + this.synth.rand() * 0.3), t, 0.02);
+
+    /* wind, from how fast the camera moves and how high it is */
+    const w = this.wind;
+    w.gust = clamp(w.gust + (this.synth.rand() - 0.5) * dt * 1.6, 0.6, 1.4);
+    const rush = smooth(this.camSpeed, 3, 40);
+    const breeze = 0.025 + 0.07 * smooth(height, 15, 220);
+    level(w.voice, (breeze + rush * 0.32) * w.gust, t, 0.12);
+    param(w.band.frequency, 260 + this.camSpeed * 16 + (w.gust - 1) * 120, t, 0.1);
+    level(w.whistleGain, smooth(this.camSpeed, 18, 45) * 0.25, t, 0.2);
+    param(w.whistle.frequency, 700 + this.camSpeed * 18 * w.gust, t, 0.15);
+
+    /* the city's hum, the crickets at night, birds by day (not up in the air) */
+    const low = 1 - smooth(height, 30, 120);
+    level(this.hum, 0.05 * (1 - night * 0.4), t, 0.5);
+    level(this.night.out, night * night * 0.028 * low, t, 0.8);
+    this.birdIn -= dt;
+    if (this.birdIn <= 0) {
+      this.birdIn = 1.2 + this.synth.rand() * 5;
+      if (night < 0.5 && low > 0.3) this.bird(1 - night * 2);
+    }
+
+    this.updateTraffic(dt, t);
+  }
+
+  private updateEngine(dt: number, t: number, s: PlayerState, spec: Spec, riding: boolean) {
+    const e = this.engine;
+    const r = s.ride;
+    const tone = BODY_TONE[spec.body];
+    const v = Math.abs(r.speed);
+    const frac = v / spec.maxSpeed;
+    const throttle = riding && (s.keys.has('KeyW') || s.keys.has('ArrowUp') || s.joy.y < -0.15) ? 1 : 0;
+    let target: number;
+    if (spec.body === 'scooter') target = 0.22 + 0.7 * Math.min(1, frac * 1.6) + 0.08 * throttle;
+    else {
+      let g = 0;
+      while (g < GEARS.length - 1 && frac > GEARS[g]) g++;
+      if (g > e.gear) e.shift = 0.12;
+      e.gear = g;
+      const lo = g ? GEARS[g - 1] * 0.62 : 0;
+      target = (g ? 0.32 : 0.2) + (g ? 0.68 : 0.8) * clamp((frac - lo) / (GEARS[g] - lo), 0, 1);
+    }
+    if (r.airborne) target = throttle ? 1 : 0.35;
+    if (r.boost > 0) target += 0.08;
+    e.shift = Math.max(0, e.shift - dt);
+    e.rpm += (target - e.rpm) * Math.min(1, dt * (e.shift > 0 ? 18 : 7));
+    const load = (throttle || r.boost > 0 ? 1 : 0) * (e.shift > 0 ? 0.25 : 1);
+    e.on += ((riding ? 1 : 0) - e.on) * Math.min(1, dt * (riding ? 2.5 : 4));
+
+    const f = (tone.base + tone.span * e.rpm) * (1 + (this.synth.rand() - 0.5) * 0.012);
+    param(e.saw.frequency, f, t, 0.02);
+    param(e.saw2.frequency, f * 1.5, t, 0.02);
+    param(e.sub.frequency, f / 2, t, 0.02);
+    if (e.saw.type !== tone.wave) e.saw.type = e.saw2.type = tone.wave;
+    if (e.sub.type !== tone.sub) e.sub.type = tone.sub;
+    param(e.filter.frequency, (220 + e.rpm * 900 + load * 2100) * tone.bright, t, 0.04);
+    param(e.intake.frequency, f * 5, t, 0.04);
+    level(e.intakeGain, 0.25 + load * 0.6, t, 0.05);
+    e.voice.at(r.x, r.y + 0.6, r.z);
+    level(e.voice, e.on * (0.11 + 0.09 * load + 0.06 * e.rpm), t, 0.04);
+
+    // off the throttle at high revs, the twin pops and crackles
+    if (riding && spec.body === 'sport' && !load && e.rpm > 0.55 && this.synth.rand() < dt * 4) {
+      const p = this.synth.place(r.x, r.y + 0.4, r.z, 4);
+      this.synth.burst(p, t, { type: 'bandpass', f: 300 + this.synth.rand() * 500, q: 1.5, gain: 0.18, decay: 0.03 });
+      this.release(p, 0.3);
+    }
+  }
+
+  private updateTyres(t: number, s: PlayerState, riding: boolean) {
+    const r = s.ride;
+    const ty = this.tyres;
+    const v = Math.abs(r.speed);
+    const down = riding && !r.airborne;
+    ty.voice.at(r.x, r.y + 0.2, r.z);
+    const sliding = down && v > 4 ? (r.drift ? 0.06 + 0.035 * r.tier : r.braking && v > 9 ? 0.05 : 0) : 0;
+    level(ty.squeal, sliding * smooth(v, 4, 10), t, 0.06);
+    const wobble = 1 + (this.synth.rand() - 0.5) * 0.08;
+    param(ty.squealF.frequency, (1750 + v * 18) * wobble, t, 0.03);
+    param(ty.squealF2.frequency, (2700 + v * 25) * wobble, t, 0.03);
+    const grass = down && v > 1 && surfaceAt(r.x, r.y, r.z) === 'grass';
+    level(ty.roll, down ? Math.min(1, v / 22) * 0.5 : 0, t, 0.08);
+    param(ty.rollF.frequency, 140 + v * 22, t, 0.1);
+    level(ty.crunch, grass ? Math.min(1, v / 18) * 0.06 : 0, t, 0.1);
+  }
+
+  /** The four nearest cars get a voice each; a voice lets its car go (fading
+      out) before taking another */
+  private updateTraffic(dt: number, t: number) {
+    const near: Car[] = [];
+    for (const c of cars) {
+      if (c.far > 90) continue;
+      near.push(c);
+    }
+    near.sort((a, b) => a.far - b.far);
+    near.length = Math.min(near.length, this.traffic.length);
+    for (const v of this.traffic) {
+      if (v.car && !near.includes(v.car)) {
+        v.fade -= dt;
+        level(v.voice, 0, t, 0.04);
+        if (v.fade <= 0) v.car = null;
+      }
+    }
+    for (const c of near) {
+      if (this.traffic.some((v) => v.car === c)) continue;
+      const free = this.traffic.find((v) => !v.car);
+      if (!free) break;
+      free.car = c;
+      free.fade = 0.15;
+    }
+    for (const v of this.traffic) {
+      const c = v.car;
+      if (!c || !near.includes(c)) continue;
+      v.fade = 0.15;
+      v.voice.at(c.x, c.y + 0.5, c.z);
+      const bus = c.type === BUS;
+      level(v.voice, 0.06 + Math.min(1, c.speed / 14) * 0.3 + (bus ? 0.1 : 0), t, 0.1);
+      param(v.osc.frequency, (bus ? 18 : 26) + c.speed * (bus ? 2.2 : 3.4), t, 0.1);
+      param(v.filter.frequency, 110 + c.speed * 30, t, 0.1);
+    }
+  }
+
+  /* --- Short sounds ------------------------------------------------------------------- */
+
+  /** Let a one-off sound's panner go once it's done */
+  private release(p: AudioNode, after: number) {
+    setTimeout(() => p.disconnect(), (after + 0.3) * 1000);
+  }
+
+  private play(ev: SfxEvent) {
+    const dx = ev.x - this.cam.x;
+    const dy = ev.y - this.cam.y;
+    const dz = ev.z - this.cam.z;
+    if (dx * dx + dy * dy + dz * dz > FAR * FAR) return;
+    const sy = this.synth;
+    const t = sy.now + 0.005;
+    const k = ev.power;
+    const r = () => sy.rand();
+    const p = sy.place(ev.x, ev.y, ev.z, NEAR[ev.kind] ?? 4);
+    const o = sy.ctx.createGain();
+    o.gain.value = MIX[ev.kind] ?? 1;
+    o.connect(p);
+    let length = 1;
+    switch (ev.kind) {
+      case 'step': {
+        const surface = surfaceAt(ev.x, ev.y, ev.z);
+        const g = 0.45 + Math.min(1, k / 8) * 0.7;
+        const pitch = 0.9 + r() * 0.2;
+        if (surface === 'grass') {
+          sy.burst(o, t, { type: 'lowpass', f: 1300 * pitch, gain: 0.11 * g, decay: 0.07 });
+          sy.crackle(o, t, 3, 0.05, 2500, 6500, 0.025 * g);
+          sy.thud(o, t, 0.06 * g, 75 * pitch, 0.05);
+        } else if (surface === 'deck') {
+          sy.thud(o, t, 0.13 * g, 135 * pitch, 0.09);
+          sy.burst(o, t, { type: 'bandpass', f: 650 * pitch, q: 3, gain: 0.1 * g, decay: 0.06 });
+        } else if (surface === 'roof') {
+          sy.crackle(o, t, 5, 0.06, 1400, 5000, 0.05 * g);
+          sy.thud(o, t, 0.08 * g, 95 * pitch, 0.05);
+        } else {
+          sy.burst(o, t, { type: 'bandpass', f: 2100 * pitch, q: 1.1, gain: 0.11 * g, decay: 0.03 });
+          sy.thud(o, t, 0.1 * g, 105 * pitch, 0.05);
+          sy.burst(o, t + 0.02, { type: 'highpass', f: 4200, gain: 0.025 * g, decay: 0.03 });
+        }
+        length = 0.2;
+        break;
+      }
+      case 'jump':
+        sy.burst(o, t, { type: 'bandpass', f: 1800, q: 1, gain: 0.08, decay: 0.05 });
+        sy.burst(o, t, { type: 'bandpass', f: 800, f2: 1500, q: 1.2, gain: 0.04, attack: 0.03, decay: 0.12 });
+        length = 0.3;
+        break;
+      case 'land': {
+        const g = Math.min(2, k);
+        const grass = surfaceAt(ev.x, ev.y, ev.z) === 'grass';
+        sy.thud(o, t, 0.28 * g, 85, 0.12 + 0.05 * g);
+        sy.burst(o, t, { type: grass ? 'lowpass' : 'bandpass', f: grass ? 1100 : 1700, q: 0.9, gain: 0.14 * g, decay: 0.08 });
+        length = 0.5;
+        break;
+      }
+      case 'throw':
+        sy.burst(o, t, { type: 'bandpass', f: 500, f2: 1700, q: 1.4, gain: 0.16, attack: 0.03, decay: 0.16 });
+        length = 0.3;
+        break;
+      case 'snowHit': {
+        const g = 0.5 + Math.min(1.5, k) * 0.5;
+        sy.burst(o, t, { type: 'lowpass', f: 1500, f2: 320, gain: 0.32 * g, decay: 0.11 });
+        sy.thud(o, t, 0.12 * g, 130, 0.06);
+        sy.crackle(o, t, 4, 0.06, 2200, 5500, 0.05 * g);
+        length = 0.3;
+        break;
+      }
+      case 'treeHit':
+        sy.burst(o, t, { type: 'bandpass', f: 2600, q: 0.9, gain: 0.6, decay: 0.05 });
+        sy.thud(o, t, 0.32, 115, 0.12);
+        sy.crackle(o, t, 10, 0.35, 900, 3500, 0.35, 3);
+        sy.tone(o, t + 0.05, { type: 'sawtooth', f: 78, f2: 52, glide: 0.7, gain: 0.1, attack: 0.08, decay: 0.7, filter: 700 });
+        sy.burst(o, t, { type: 'highpass', f: 2800, gain: 0.14, attack: 0.15, decay: 0.6 });
+        length = 1.1;
+        break;
+      case 'treeLand': {
+        const g = clamp(k, 0.7, 1.6);
+        sy.thud(o, t, 0.7 * g, 62, 0.45);
+        sy.burst(o, t, { type: 'lowpass', f: 320, gain: 0.45 * g, decay: 0.5, brown: true });
+        sy.burst(o, t, { type: 'highpass', f: 2500, gain: 0.32, attack: 0.02, decay: 0.9 });
+        sy.crackle(o, t, 14, 0.5, 700, 3000, 0.22);
+        length = 1.2;
+        break;
+      }
+      case 'lampHit':
+        sy.clang(o, t, 360, 0.32, 1.2);
+        sy.thud(o, t, 0.24, 140, 0.1);
+        length = 1.4;
+        break;
+      case 'lampLand':
+        sy.clang(o, t, 250, 0.26, 0.8);
+        sy.thud(o, t, 0.36, 90, 0.18);
+        sy.crackle(o, t + 0.01, 18, 0.35, 3000, 9000, 0.28, 6);
+        for (let i = 0; i < 6; i++)
+          sy.tone(o, t + r() * 0.3, { type: 'sine', f: 3000 + r() * 4000, gain: 0.05, decay: 0.05 + r() * 0.1 });
+        length = 1.1;
+        break;
+      case 'fenceHit':
+        sy.burst(o, t, { type: 'bandpass', f: 1400, q: 1, gain: 0.5, decay: 0.08 });
+        sy.crackle(o, t, 12, 0.3, 600, 2600, 0.35, 2.5);
+        sy.thud(o, t, 0.35, 100, 0.14);
+        length = 0.6;
+        break;
+      case 'knock':
+        sy.oof(o, t + 0.02, 0.16, 110 + r() * 120);
+        sy.thud(o, t, 0.34, 90, 0.12);
+        sy.burst(o, t, { type: 'bandpass', f: 1300, q: 0.8, gain: 0.08, decay: 0.1 });
+        length = 0.5;
+        break;
+      case 'bump':
+        sy.thud(o, t, 0.16, 115, 0.07);
+        sy.burst(o, t, { type: 'bandpass', f: 1500, q: 0.8, gain: 0.06, decay: 0.08 });
+        if (r() < 0.5) sy.oof(o, t + 0.03, 0.06, 120 + r() * 110);
+        length = 0.4;
+        break;
+      case 'crash':
+      case 'carHit': {
+        const g = clamp(k, 0.3, 1.5);
+        sy.thud(o, t, 0.6 * g, 70, 0.28);
+        sy.burst(o, t, { type: 'bandpass', f: 1100, q: 0.6, gain: 0.5 * g, decay: 0.35 });
+        sy.crackle(o, t, 14, 0.4, 1500, 6000, 0.3 * g);
+        sy.clang(o, t, 170 + r() * 90, 0.18 * g, 0.6);
+        if (ev.kind === 'carHit') sy.crackle(o, t + 0.02, 10, 0.3, 3500, 9000, 0.22, 6);
+        length = 1;
+        break;
+      }
+      case 'hop':
+        sy.tone(o, t, { type: 'sine', f: 260, f2: 520, glide: 0.07, gain: 0.12, decay: 0.12 });
+        sy.tone(o, t + 0.02, { type: 'triangle', f: 1300, f2: 900, gain: 0.025, decay: 0.08 });
+        length = 0.3;
+        break;
+      case 'turbo': {
+        const notes = k >= 3 ? [1047, 1397, 2093] : k >= 2 ? [988, 1319] : [880];
+        notes.forEach((f, i) => sy.tone(o, t + i * 0.05, { type: 'triangle', f, gain: 0.08, decay: 0.2 }));
+        sy.crackle(o, t, 6, 0.15, 5000, 10000, 0.03, 8);
+        length = 0.4;
+        break;
+      }
+      case 'boost':
+        sy.burst(o, t, { type: 'bandpass', f: 300, f2: 2600, q: 1.2, gain: 0.32, attack: 0.05, decay: 0.6 });
+        sy.tone(o, t, { type: 'sawtooth', f: 55, f2: 95, gain: 0.1, decay: 0.5, filter: 400 });
+        sy.thud(o, t, 0.18, 160, 0.05);
+        length = 0.8;
+        break;
+      case 'rideLand': {
+        const g = clamp(k, 0.3, 1.6);
+        sy.thud(o, t, 0.42 * g, 75, 0.2);
+        sy.clang(o, t, 520, 0.05 * g, 0.15);
+        sy.burst(o, t, { type: 'lowpass', f: 600, gain: 0.18 * g, decay: 0.12 });
+        length = 0.5;
+        break;
+      }
+      case 'horn': {
+        const notes = k >= 2 ? [233, 294] : [415, 523];
+        const twice = r() < 0.5;
+        const beeps: [number, number][] = twice ? [[0, 0.13], [0.2, 0.16]] : [[0, 0.5]];
+        for (const [at, len] of beeps) for (const f of notes) this.hornNote(o, t + at, f, len);
+        length = 0.8;
+        break;
+      }
+    }
+    this.release(o, length);
+  }
+
+  private hornNote(out: AudioNode, t: number, f: number, length: number) {
+    const { ctx } = this.synth;
+    const o = ctx.createOscillator();
+    o.type = 'square';
+    o.frequency.value = f;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 1700;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.06, t + 0.012);
+    g.gain.setValueAtTime(0.06, t + length);
+    g.gain.linearRampToValueAtTime(0, t + length + 0.04);
+    o.connect(lp).connect(g).connect(out);
+    o.start(t);
+    o.stop(t + length + 0.06);
+  }
+
+  /** The engine catching: the starter's whirr, then the first cough */
+  private starter(x: number, y: number, z: number, body: Spec['body']) {
+    const sy = this.synth;
+    const t = sy.now + 0.01;
+    const p = sy.place(x, y + 0.5, z, 4);
+    sy.tone(p, t, { type: 'sawtooth', f: 26, f2: 34, gain: 0.08, attack: 0.02, decay: 0.32, filter: 600 });
+    sy.burst(p, t + 0.3, { type: 'lowpass', f: body === 'scooter' ? 900 : 500, gain: 0.2, decay: 0.1, brown: true });
+    this.engine.rpm = 0.6;
+    this.release(p, 0.6);
+  }
+
+  /** The jetpack lighting: a whump of gas */
+  private ignite(x: number, y: number, z: number) {
+    const sy = this.synth;
+    const t = sy.now + 0.005;
+    const p = sy.place(x, y, z, 4);
+    sy.burst(p, t, { type: 'lowpass', f: 700, f2: 2600, gain: 0.26, decay: 0.16, brown: true });
+    sy.crackle(p, t, 4, 0.08, 1500, 4000, 0.05);
+    this.release(p, 0.4);
+  }
+
+  /** A bird somewhere in the trees around: a few chirps, a trill or a whistle */
+  private bird(amount: number) {
+    const sy = this.synth;
+    const a = sy.rand() * Math.PI * 2;
+    const d = 14 + sy.rand() * 30;
+    const p = sy.place(this.cam.x + Math.cos(a) * d, this.cam.y + 4 + sy.rand() * 6, this.cam.z + Math.sin(a) * d, 6);
+    const gain = 0.05 * amount;
+    let t = sy.now + 0.01;
+    const song = sy.rand();
+    const f0 = 2600 + sy.rand() * 2400;
+    if (song < 0.4) {
+      // chirps
+      const n = 2 + Math.floor(sy.rand() * 4);
+      for (let i = 0; i < n; i++) {
+        sy.tone(p, t, { type: 'sine', f: f0, f2: f0 * (1.25 + sy.rand() * 0.3), glide: 0.05, gain, attack: 0.005, decay: 0.06 });
+        t += 0.09 + sy.rand() * 0.06;
+      }
+    } else if (song < 0.7) {
+      // a trill
+      for (let i = 0; i < 9; i++) {
+        sy.tone(p, t, { type: 'sine', f: f0 * 1.1, f2: f0 * 0.85, glide: 0.025, gain: gain * 0.8, attack: 0.003, decay: 0.03 });
+        t += 0.045;
+      }
+    } else {
+      // a two-note whistle, falling
+      sy.tone(p, t, { type: 'sine', f: f0 * 0.9, f2: f0 * 0.95, gain, attack: 0.02, decay: 0.22 });
+      sy.tone(p, t + 0.3, { type: 'sine', f: f0 * 0.72, f2: f0 * 0.7, gain, attack: 0.02, decay: 0.28 });
+      t += 0.6;
+    }
+    this.release(p, t - sy.now + 0.3);
+  }
+}

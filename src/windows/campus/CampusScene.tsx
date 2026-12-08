@@ -47,6 +47,8 @@ import { bumpPeople, outOfPeople } from './crowd';
 import { Traffic } from './Traffic';
 import { Crowd } from './Crowd';
 import { Shatter } from './Shatter';
+import { Sound } from './Sound';
+import { sfx } from './sfx';
 import { animateRunner, buildRunner, poseRider, poseThrow, type PlayerState, type RunnerAnim } from './runner';
 import { along, stepRide, syncRider, type RideInput } from './drive';
 import { specFor, type Garage, type Spec } from './vehicle';
@@ -59,6 +61,7 @@ import {
   createGrass,
   crownGeometry,
   facadeMaps,
+  roofTiles,
   patchGroundMaterial,
   trunkGeometry,
   windPatch,
@@ -130,6 +133,8 @@ type SceneProps = {
   garage: Garage;
   hud: React.RefObject<HudEls>;
   fenceColour: string;
+  /** 0…1, 0 when muted */
+  volume: number;
   onPlace: (name: string | null) => void;
   onNearFence: (near: boolean) => void;
 };
@@ -142,6 +147,7 @@ export default function CampusScene({
   garage,
   hud,
   fenceColour,
+  volume,
   onPlace,
   onNearFence,
 }: SceneProps) {
@@ -177,6 +183,7 @@ export default function CampusScene({
       <Shatter player={player} modern={modern} fenceColour={fenceColour} />
       {modern && quality.grass > 0 && <Grass count={quality.grass} still={reducedMotion} />}
       <HudFeed player={player} hud={hud} />
+      <Sound player={player} garage={garage} light={light} volume={volume} />
       <Anisotropy level={graphics.aniso} modern={modern} garage={garage} />
       {modern ? <ModernEffects quality={quality} light={light} finish={finish} /> : <OneBitEffects finish={finish} />}
     </>
@@ -534,6 +541,7 @@ function Buildings({ modern, light }: { modern: boolean; light: React.RefObject<
       for (const s of Object.values(geometry)) {
         s.walls.dispose();
         s.roofs.dispose();
+        s.tiles.dispose();
       }
     },
     [geometry],
@@ -555,15 +563,19 @@ function Buildings({ modern, light }: { modern: boolean; light: React.RefObject<
               emissiveIntensity: 0,
             })
           : new THREE.MeshStandardMaterial({ map: maps.map, roughness: 0.88 });
-        return [s, { walls, roofs: new THREE.MeshStandardMaterial({ color: ROOF_COLOURS[s], roughness: 0.9 }) }];
+        const roofs = new THREE.MeshStandardMaterial({ color: ROOF_COLOURS[s], roughness: 0.9 });
+        // pitched roofs: seen from below where they overhang the walls too
+        const tiles = new THREE.MeshStandardMaterial({ map: roofTiles(s, aniso), roughness: 0.78, side: THREE.DoubleSide });
+        return [s, { walls, roofs, tiles }];
       }),
-    ) as Record<BuildingStyle, { walls: THREE.MeshStandardMaterial; roofs: THREE.MeshStandardMaterial }>;
+    ) as Record<BuildingStyle, { walls: THREE.MeshStandardMaterial; roofs: THREE.MeshStandardMaterial; tiles: THREE.MeshStandardMaterial }>;
   }, [modern, gl]);
   useEffect(
     () => () => {
       for (const m of Object.values(materials)) {
         m.walls.dispose();
         m.roofs.dispose();
+        m.tiles.dispose();
       }
     },
     [materials],
@@ -581,6 +593,7 @@ function Buildings({ modern, light }: { modern: boolean; light: React.RefObject<
         <group key={s}>
           <mesh geometry={geometry[s].walls} material={materials[s].walls} castShadow receiveShadow />
           <mesh geometry={geometry[s].roofs} material={materials[s].roofs} castShadow receiveShadow />
+          <mesh geometry={geometry[s].tiles} material={materials[s].tiles} castShadow receiveShadow />
         </group>
       ))}
     </>
@@ -1125,8 +1138,15 @@ function Runner({
     rig.root.rotation.set(0, s.facing + Math.PI, 0);
     rig.body.position.z = 0;
     const feet = s.y;
+    const before = anim.current.phase;
     animateRunner(rig, anim.current, s.mode === 'walk' ? s.speed : 0, s.airborne, s.turnRate, dt, (x, z) => standAt(x, z, feet).y);
     poseThrow(rig, s.throwT);
+    // a footstep as each heel comes down (a quarter and three quarters round the stride)
+    const after = anim.current.phase;
+    if (s.mode === 'walk' && !s.airborne && s.speed > 0.3 && after !== before) {
+      const crossed = (at: number) => (after > before ? before < at && after >= at : before < at || after >= at);
+      if (crossed(Math.PI / 2) || crossed(Math.PI * 1.5)) sfx('step', s.x, s.y, s.z, s.speed);
+    }
   });
 
   return <primitive object={rig.root} />;
@@ -1287,6 +1307,7 @@ function Walker({ player, graphics, spec, reducedMotion, onPlace, onNearFence }:
       if (s.jump && !s.airborne) {
         s.vy = JUMP;
         s.airborne = true;
+        sfx('jump', s.x, s.y, s.z);
       }
       s.jump = false;
       const thrust = jet.equipped && held(s, 'Space') && jet.fuel > 0 && s.y < groundAt(s.x, s.z) + JET_CEILING;
@@ -1304,6 +1325,7 @@ function Walker({ player, graphics, spec, reducedMotion, onPlace, onNearFence }:
         if (jet.equipped) s.vy = Math.max(s.vy, -20);
         s.y += s.vy * dt;
         if (s.y <= floor.y) {
+          if (s.vy < -3) sfx('land', s.x, floor.y, s.z, -s.vy / 12);
           s.y = floor.y;
           s.vy = 0;
           s.airborne = false;
