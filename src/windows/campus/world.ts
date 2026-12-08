@@ -490,7 +490,7 @@ function addWingBox(walls: GeometryParts, roofs: GeometryParts, w: WingRoof, fro
 
 export type BuildingMeshes = { walls: THREE.BufferGeometry; roofs: THREE.BufferGeometry; tiles: THREE.BufferGeometry };
 
-/** Walls, flat roofs (and the undersides of raised parts) and pitched
+/** Walls (and the undersides of raised parts), flat roofs and pitched
     roofs per style, merged */
 export function buildingGeometry(): Record<BuildingStyle, BuildingMeshes> {
   const styles = STYLES;
@@ -505,7 +505,16 @@ export function buildingGeometry(): Record<BuildingStyle, BuildingMeshes> {
     addWalls(a.walls, b.ring, from, b.eave, b.base);
     for (const h of b.holes) addWalls(a.walls, h, from, b.eave, b.base);
     addCap(a.roofs, b, b.eave, true);
-    if (raised) addCap(a.roofs, b, b.bottom, false);
+    if (raised) {
+      // the ceiling over an arcade or under a bridge, finished in the
+      // facade's own stone: every corner on the brick between two windows
+      const from = a.walls.uv.length;
+      addCap(a.walls, b, b.bottom, false);
+      for (let i = from; i < a.walls.uv.length; i += 2) {
+        a.walls.uv[i] = 0;
+        a.walls.uv[i + 1] = 0.15;
+      }
+    }
     // a loggia's pillars, square, from the ground up to its ceiling
     if (b.loggia) {
       const { ux, uz } = b.loggia;

@@ -6,7 +6,7 @@
    Also links that share a view of campus: where the camera is, which way it
    looks, the time of day, and (from photo mode) the zoom and the look. */
 
-import { TIME_LABEL, type TimeOfDay } from './graphics';
+import { TIME_LABEL, type Season, type TimeOfDay } from './graphics';
 
 export type Look = 'natural' | 'vivid' | 'mono' | 'golden' | 'cool' | 'film';
 
@@ -57,10 +57,12 @@ export type SharedView = {
   photo: boolean;
   fov?: number;
   time?: TimeOfDay;
+  season?: Season;
   look?: Look;
 };
 
-const KEYS = ['at', 'photo', 'fov', 'time', 'look'];
+const KEYS = ['at', 'photo', 'fov', 'time', 'season', 'look'];
+const SEASONS: Season[] = ['spring', 'summer', 'autumn', 'winter'];
 
 export function shareLink(v: SharedView): string {
   const q = new URLSearchParams();
@@ -68,6 +70,7 @@ export function shareLink(v: SharedView): string {
   if (v.photo) q.set('photo', '1');
   if (v.fov !== undefined) q.set('fov', String(Math.round(v.fov)));
   if (v.time) q.set('time', v.time);
+  if (v.season) q.set('season', v.season);
   if (v.look && v.look !== 'natural') q.set('look', v.look);
   return `${window.location.origin}${import.meta.env.BASE_URL}cmu/?${q.toString().replace(/%2C/g, ',')}`;
 }
@@ -81,6 +84,7 @@ export function forgetSharedView(q: URLSearchParams) {
 export function readSharedView(q: URLSearchParams): SharedView | null {
   const at = q.get('at')?.split(',').map(Number);
   const time = q.get('time') ?? '';
+  const season = q.get('season') ?? '';
   const look = q.get('look') ?? '';
   const fov = Number(q.get('fov'));
   const isPhoto = q.get('photo') === '1';
@@ -97,6 +101,7 @@ export function readSharedView(q: URLSearchParams): SharedView | null {
     photo: isPhoto,
     fov: fov >= PHOTO_FOV[0] && fov <= PHOTO_FOV[1] ? fov : undefined,
     time: time in TIME_LABEL ? (time as TimeOfDay) : undefined,
+    season: SEASONS.find((x) => x === season),
     look: look in LOOKS ? (look as Look) : undefined,
   };
 }

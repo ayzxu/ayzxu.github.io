@@ -4,11 +4,15 @@
    ground colours itself from the map's mask (world.ts): crisp lawn edges,
    mottled grass, woods. Blades of grass grow only on the lawns, in a tile
    that follows the camera, bent by the wind. Tree crowns are spheres pushed
-   into lumps of foliage by noise, in three shapes, swaying a little. */
+   into lumps of foliage by noise, in three shapes, swaying a little. The
+   seasons colour the leaves, and in winter snow settles on the lawns, the
+   roofs and the tops of the trees, and the trees that drop their leaves go
+   bare. */
 
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { groundMask, terrainTexture, type BuildingStyle } from './world';
+import type { Season } from './graphics';
 
 /* --- Facades ------------------------------------------------------------------ */
 
@@ -437,16 +441,30 @@ export function trunkGeometry(): THREE.BufferGeometry {
   return merged;
 }
 
-/** Leaf colours: mostly summer-into-autumn greens, a few trees turning */
-export const LEAF_MODERN = ['#5f8f3a', '#4f7f31', '#6e9a45', '#587f36', '#7a9d3f', '#c58a2a', '#b35a24', '#d2a43a'];
-export const LEAF_TURNING_FROM = 5; // indices from here are the turning trees
-export const LEAF_CLASSIC = ['#6a6a6a', '#5a5a5a', '#747474', '#626262'];
+/** The season on campus, set by the scene: the leaves (and the debris of a
+    crown knocked flying) take their colours from it */
+export const SEASON: { now: Season } = { now: 'summer' };
 
-/** The leaf colour of tree i: most trees green, about one in seven turning */
-export function leafColour(i: number, modern: boolean): string {
-  const leaf = modern ? LEAF_MODERN : LEAF_CLASSIC;
+/** Leaf colours for each season. The first `evergreen` of winter's are the
+    pines and hollies that keep theirs; the rest are bare twigs. */
+const LEAVES: Record<Season, { common: string[]; rare: string[]; share: number }> = {
+  spring: { common: ['#79ac46', '#6a9f3d', '#88b852', '#71a548'], rare: ['#f0c3d3', '#f3e9ee', '#e7a9c0'], share: 0.13 },
+  summer: { common: ['#5f8f3a', '#4f7f31', '#6e9a45', '#587f36', '#7a9d3f'], rare: ['#c58a2a', '#b35a24', '#d2a43a'], share: 0.14 },
+  autumn: { common: ['#c8862c', '#b5542a', '#d6a23a', '#a8462a', '#c9703a', '#8f9a3c'], rare: ['#5f8f3a', '#6e7f34'], share: 0.18 },
+  winter: { common: ['#8a7d71', '#958779', '#7f7268', '#8f8276'], rare: ['#2f4a30', '#36553a', '#2b4430'], share: 0.2 },
+};
+export const LEAF_CLASSIC = ['#6a6a6a', '#5a5a5a', '#747474', '#626262'];
+const BARE_CLASSIC = ['#8a8a8a', '#808080', '#909090'];
+
+/** The leaf colour of tree i this season: mostly the season's colour, a few
+    trees ahead or behind it (turning early in summer, still green in autumn,
+    in blossom in spring, evergreen in winter) */
+export function leafColour(i: number, modern: boolean, season: Season = SEASON.now): string {
   const h = ((i * 2654435761) >>> 0) % 1000;
-  return leaf[modern && h < 140 ? LEAF_TURNING_FROM + (h % (leaf.length - LEAF_TURNING_FROM)) : h % (modern ? LEAF_TURNING_FROM : leaf.length)];
+  const set = LEAVES[season];
+  const rare = h < set.share * 1000;
+  if (!modern) return season === 'winter' && !rare ? BARE_CLASSIC[h % BARE_CLASSIC.length] : LEAF_CLASSIC[h % LEAF_CLASSIC.length];
+  return rare ? set.rare[h % set.rare.length] : set.common[h % set.common.length];
 }
 
 /** Sway a material's vertices with the wind, more the higher they are.
@@ -469,6 +487,84 @@ export function windPatch(material: THREE.Material, time: { value: number }, amo
         float lift = max(0.0, transformed.y + 1.0);
         transformed.x += sway * ${amount.toFixed(3)} * lift;
         transformed.z += cos(uWindTime * 1.7 + rootPos.x * 0.09) * ${(amount * 0.6).toFixed(3)} * lift;`,
+      );
+  };
+  material.customProgramCacheKey = () => key;
+  material.needsUpdate = true;
+}
+
+/* --- Snow ------------------------------------------------------------------------ */
+
+/** How much snow lies on the campus, 0…1, and its colour. Shared by every
+    material that can carry it; the scene eases the amount with the light. */
+export const SNOW = { amount: { value: 0 }, colour: { value: new THREE.Color('#f2f5f9') } };
+
+const SNOW_NOISE = /* glsl */ `
+  float sHash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+  float sNoise(vec3 p) {
+    vec3 i = floor(p);
+    vec3 f = fract(p);
+    vec3 u = f * f * (3.0 - 2.0 * f);
+    return mix(
+      mix(mix(sHash(i), sHash(i + vec3(1, 0, 0)), u.x), mix(sHash(i + vec3(0, 1, 0)), sHash(i + vec3(1, 1, 0)), u.x), u.y),
+      mix(mix(sHash(i + vec3(0, 0, 1)), sHash(i + vec3(1, 0, 1)), u.x), mix(sHash(i + vec3(0, 1, 1)), sHash(i + vec3(1, 1, 1)), u.x), u.y),
+      u.z);
+  }
+`;
+
+/** Let snow settle on whatever in a material faces up: flat roofs whole,
+    pitched ones in drifts, the tops of tree crowns. With `bare` (a uniform,
+    1 in winter) a crown thins to twigs unless it is an evergreen, told by its
+    green. Keeps any patch the material already has (the wind's). */
+export function snowPatch(material: THREE.Material, key: string, bare?: { value: number }) {
+  const before = material.onBeforeCompile;
+  material.onBeforeCompile = (shader, renderer) => {
+    before.call(material, shader, renderer);
+    shader.uniforms.uSnow = SNOW.amount;
+    shader.uniforms.uSnowColour = SNOW.colour;
+    shader.uniforms.uBare = bare ?? { value: 0 };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying float vSnowUp;\nvarying vec3 vSnowAt;\nvarying vec3 vSnowLocal;')
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        vec3 snowN = objectNormal;
+        vec4 snowP = vec4(transformed, 1.0);
+        #ifdef USE_INSTANCING
+          snowN = mat3(instanceMatrix) * snowN;
+          snowP = instanceMatrix * snowP;
+        #endif
+        vSnowUp = normalize(mat3(modelMatrix) * snowN).y;
+        vSnowAt = (modelMatrix * snowP).xyz;
+        vSnowLocal = transformed;`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform float uSnow;
+        uniform vec3 uSnowColour;
+        uniform float uBare;
+        varying float vSnowUp;
+        varying vec3 vSnowAt;
+        varying vec3 vSnowLocal;
+        ${SNOW_NOISE}`,
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        float bareTwig = 0.0;
+        #ifdef USE_COLOR
+          if (uBare > 0.5 && vColor.g < vColor.r * 1.15) {
+            // twigs: a fine haze of them, thinning toward the crown's edge
+            float twig = sNoise(vSnowLocal * 13.0) * 0.55 + sNoise(vSnowLocal * 37.0) * 0.45;
+            if (twig < 0.57) discard;
+            bareTwig = 1.0;
+          }
+        #endif
+        float settle = smoothstep(0.42, 0.82, vSnowUp) * (0.72 + 0.28 * sNoise(vSnowAt * 0.6));
+        // (bare twigs hold none of it)
+        diffuseColor.rgb = mix(diffuseColor.rgb, uSnowColour, uSnow * settle * (1.0 - bareTwig));`,
       );
   };
   material.customProgramCacheKey = () => key;
@@ -507,6 +603,8 @@ export function patchGroundMaterial(material: THREE.MeshStandardMaterial, colour
     shader.uniforms.uLawn = { value: colours.lawn };
     shader.uniforms.uLawnDry = { value: colours.lawnDry };
     shader.uniforms.uWoods = { value: colours.woods };
+    shader.uniforms.uSnow = SNOW.amount;
+    shader.uniforms.uSnowColour = SNOW.colour;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vGround;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGround = (modelMatrix * vec4(transformed, 1.0)).xz;');
@@ -522,6 +620,8 @@ export function patchGroundMaterial(material: THREE.MeshStandardMaterial, colour
         uniform vec3 uLawn;
         uniform vec3 uLawnDry;
         uniform vec3 uWoods;
+        uniform float uSnow;
+        uniform vec3 uSnowColour;
         ${NOISE}`,
       )
       .replace(
@@ -533,6 +633,12 @@ export function patchGroundMaterial(material: THREE.MeshStandardMaterial, colour
         vec3 lawn = mix(uLawn, uLawnDry, smoothstep(0.35, 0.8, broad)) * (0.9 + 0.18 * fine);
         vec3 pave = uPave * (0.93 + 0.12 * gNoise(vGround * 0.35));
         vec3 woods = uWoods * (0.8 + 0.35 * broad);
+        // snow: whole on the lawns, thinner in the woods, a dusting on paving
+        float drift = smoothstep(0.3, 0.65, gFbm(vGround * 0.12 + 7.0));
+        vec3 snowy = uSnowColour * (0.93 + 0.07 * fine);
+        lawn = mix(lawn, snowy, uSnow * (0.84 + 0.16 * drift));
+        woods = mix(woods, snowy * 0.9, uSnow * (0.62 + 0.3 * drift));
+        pave = mix(pave, snowy, uSnow * 0.18 * drift);
         vec3 ground = mix(pave, lawn, groundMask.g);
         ground = mix(ground, woods, groundMask.b * (1.0 - groundMask.g));
         diffuseColor.rgb = ground;`,

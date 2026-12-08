@@ -48,14 +48,17 @@ import {
   FOV_RANGE,
   QUALITY,
   QUALITY_LABEL,
+  SEASON_LABEL,
   TIME_LABEL,
   getCampusGraphics,
   resetViewSettings,
+  seasonFor,
   sensitivityScale,
   setCampusGraphics,
   useCampusGraphics,
   type Anisotropy,
   type Quality,
+  type SeasonSetting,
   type TimeOfDay,
   type View,
 } from './graphics';
@@ -235,6 +238,7 @@ export default function CampusWindow() {
   useEffect(() => {
     forgetSharedView(launchQuery);
     if (opening?.time) setCampusGraphics({ time: opening.time });
+    if (opening?.season) setCampusGraphics({ season: opening.season });
     if (opening?.photo) {
       Object.assign(photo, { on: true, fresh: false, x: opening.x, y: opening.y, z: opening.z, yaw: opening.yaw, pitch: opening.pitch });
       photo.fov = opening.fov ?? getCampusGraphics().fov;
@@ -435,7 +439,7 @@ export default function CampusWindow() {
     if (!reducedMotion) setFlash((f) => f + 1);
   };
   const copyLink = async () => {
-    const url = shareLink({ x: photo.x, y: photo.y, z: photo.z, yaw: photo.yaw, pitch: photo.pitch, photo: true, fov: photo.fov, time: graphics.time, look: photo.look });
+    const url = shareLink({ x: photo.x, y: photo.y, z: photo.z, yaw: photo.yaw, pitch: photo.pitch, photo: true, fov: photo.fov, time: graphics.time, season: seasonFor(graphics.season), look: photo.look });
     try {
       await navigator.clipboard.writeText(url);
       setNote('Link copied: it opens on this view');
@@ -796,6 +800,7 @@ export default function CampusWindow() {
                   onChange={(quality) => setCampusGraphics({ quality })}
                 />
                 <Segmented<TimeOfDay> label="Time of day" value={graphics.time} options={TIME_LABEL} onChange={(time) => setCampusGraphics({ time })} />
+                <Segmented<SeasonSetting> label="Season" value={graphics.season} options={SEASON_LABEL} onChange={(season) => setCampusGraphics({ season })} />
                 <Segmented<View> label="Camera" value={graphics.view} options={VIEW_LABEL} onChange={(view) => setCampusGraphics({ view })} />
                 <Slider
                   label="Render distance"
@@ -898,6 +903,7 @@ export default function CampusWindow() {
             </p>
             <div className="campus-photo-row">
               <Segmented<TimeOfDay> label="Time of day" value={graphics.time} options={TIME_LABEL} onChange={(time) => setCampusGraphics({ time })} />
+              <Segmented<SeasonSetting> label="Season" value={graphics.season} options={SEASON_LABEL} onChange={(season) => setCampusGraphics({ season })} />
               <label className="campus-photo-look">
                 <span>Look</span>
                 <select
