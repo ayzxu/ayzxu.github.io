@@ -18,6 +18,8 @@ Buildings finished after the 2019 flights keep build-campus.mjs's heights.
   python3 tools/campus/lidar.py fetch    # points → tools/campus/cache/lidar (gitignored)
   python3 tools/campus/lidar.py apply    # after build-campus.mjs: rewrites src/data/campus.json
   python3 tools/campus/lidar.py report   # how far each building is from the scan
+  python3 tools/campus/tidy.py           # then: straighter lines between tiers
+  python3 tools/campus/loggias.py        # then: the walkways under Purnell and the UC
 
 The LiDAR is public domain (USGS). Elevations are NAVD88 metres, the same
 datum as the AWS terrain tiles build-campus.mjs uses.
