@@ -204,6 +204,9 @@ export type Building = {
   base: number;
   /** where its walls start: the base, or higher for a skybridge or an upper storey */
   bottom: number;
+  /** where its walls are drawn from, when they start on the ground: below
+      the lowest ground anywhere along them, so no slope shows a gap */
+  foot: number;
   /** the highest point of its roof */
   top: number;
   /** where its walls stop, under a pitched roof (else the top) */
@@ -236,16 +239,30 @@ function wingRoof(r: number[], y: number): WingRoof {
   };
 }
 
+/** The lowest ground anywhere along a ring's walls, a metre apart */
+function lowestAlong(ring: [number, number][]): number {
+  let low = Infinity;
+  for (let i = 0; i < ring.length; i++) {
+    const [ax, az] = ring[i];
+    const [bx, bz] = ring[(i + 1) % ring.length];
+    const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az)));
+    for (let k = 0; k < n; k++) low = Math.min(low, groundAt(ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n));
+  }
+  return low;
+}
+
 export const BUILDINGS: Building[] = data.buildings.map((b) => {
   const ring = points(b.p);
+  const holes = (b.q ?? []).map(points);
   const xs = ring.map((p) => p[0]);
   const zs = ring.map((p) => p[1]);
   const roofs = b.e !== undefined && b.r ? b.r.map((r) => wingRoof(r, b.y)) : [];
   return {
     ring,
-    holes: (b.q ?? []).map(points),
+    holes,
     base: b.y,
     bottom: b.y + (b.m ?? 0),
+    foot: Math.min(b.y - SINK, ...[ring, ...holes].map(lowestAlong).map((y) => y - 0.4)),
     top: b.y + b.h,
     eave: roofs.length ? b.y + b.e! : b.y + b.h,
     roofs,
@@ -256,6 +273,33 @@ export const BUILDINGS: Building[] = data.buildings.map((b) => {
     centre: [xs.reduce((a, v) => a + v, 0) / xs.length, zs.reduce((a, v) => a + v, 0) / zs.length],
   };
 });
+
+/* A raised part (OpenStreetMap's min_height) is a skybridge, or an upper
+   storey over a lower one. A wide one with nothing under it is a building
+   whose ground floor the map leaves out (Hillman Library, the William Pitt
+   Union, David Lawrence Hall): it stands on the ground instead of floating. */
+{
+  const inside = (o: Building, x: number, z: number) =>
+    x >= o.box[0] && x <= o.box[2] && z >= o.box[1] && z <= o.box[3] && inRing(x, z, o.ring) && !o.holes.some((h) => inRing(x, z, h));
+  for (const b of BUILDINGS) {
+    if (b.bottom <= b.base) continue;
+    let area = 0;
+    let edge = 0;
+    for (let i = 0; i < b.ring.length; i++) {
+      const [ax, az] = b.ring[i];
+      const [bx, bz] = b.ring[(i + 1) % b.ring.length];
+      area += ax * bz - bx * az;
+      edge += Math.hypot(bx - ax, bz - az);
+    }
+    // area over half the perimeter: ab/(a+b) for an a × b box, so a 5 × 36 m
+    // bridge is 4.4 and a 29 × 52 m hall 18.6
+    const width = Math.abs(area) / 2 / (edge / 2);
+    if (width < 6) continue;
+    const [cx, cz] = b.centre;
+    const held = BUILDINGS.some((o) => o !== b && o.bottom < b.bottom && o.top >= b.bottom - 1 && inside(o, cx, cz));
+    if (!held && groundAt(cx, cz) < b.bottom - 0.5) b.bottom = b.base;
+  }
+}
 
 /** How high a wing's roof is over a point, or −∞ off it */
 function wingHeight(w: WingRoof, x: number, z: number): number {
@@ -427,7 +471,7 @@ export function buildingGeometry(): Record<BuildingStyle, BuildingMeshes> {
   for (const b of BUILDINGS) {
     const a = acc[b.style];
     const raised = b.bottom > b.base;
-    const from = raised ? b.bottom : b.base - SINK;
+    const from = raised ? b.bottom : b.foot;
     addWalls(a.walls, b.ring, from, b.eave, b.base);
     for (const h of b.holes) addWalls(a.walls, h, from, b.eave, b.base);
     addCap(a.roofs, b, b.eave, true);

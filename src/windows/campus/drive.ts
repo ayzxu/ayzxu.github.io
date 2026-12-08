@@ -301,12 +301,29 @@ export function stepRide(r: RideState, spec: Spec, input: RideInput | null, dt: 
   }
   if (r.airborne) yaw *= 0.55;
   r.yawRate += (yaw - r.yawRate) * Math.min(1, dt * 10);
+  const wasHeading = r.heading;
+  const wasSlide = r.slide;
   r.heading += r.yawRate * dt;
 
   // in a drift the body swings round, nose into the corner
   const into = r.steer * r.drift;
   const slide = r.drift * (0.36 + (into > 0 ? 0.19 : 0.2) * into);
   r.slide += (slide - r.slide) * Math.min(1, dt * (r.drift ? 6 : 7));
+
+  /* the whole body (nose to tail, not just the middle) keeps off walls; a
+     wall in the way of the nose stops it swinging round. If it's already
+     wedged (just mounted, or landed against one), only the middle counts,
+     so it can always back out. */
+  const bodyClear = (x: number, z: number, h: number) => {
+    const b = along(h);
+    return spec.footprint.every(([a, rad]) => clearOfBuildings(x + b.x * a, z + b.z * a, rad + 0.05, r.y));
+  };
+  const wedged = !bodyClear(r.x, r.z, wasHeading + wasSlide);
+  if (!wedged && !bodyClear(r.x, r.z, r.heading + r.slide)) {
+    r.heading = wasHeading;
+    r.slide = wasSlide;
+    r.yawRate = 0;
+  }
 
   /* move, a short step at a time, glancing off what's in the way. Its
      shape (a few circles nose to tail, turned with the body) meets trees,
@@ -327,6 +344,7 @@ export function stepRide(r: RideState, spec: Spec, input: RideInput | null, dt: 
   }
   const hit = (x: number, z: number): Post | 'wall' | null => {
     if (!clearOfBuildings(x, z, spec.radius, r.y) || (r.onDeck && r.y - floorAt(x, z, r.y).y > 1.2)) return 'wall';
+    if (!wedged && !bodyClear(x, z, r.heading + r.slide)) return 'wall';
     for (const [a, rad] of spec.footprint) {
       const p = postAt(x + body.x * a, z + body.z * a, rad, r.y);
       if (p) return p;
