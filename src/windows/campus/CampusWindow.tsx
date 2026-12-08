@@ -1013,17 +1013,17 @@ export default function CampusWindow() {
                   setFrozen(v);
                 }}
               />
-            </div>
-            <div className="campus-photo-buttons">
+              <div className="campus-photo-buttons">
               <button type="button" className="mac-button" onClick={leavePhoto}>
                 Done
               </button>
               <button type="button" className="mac-button" onClick={() => void copyLink()}>
                 Copy link
               </button>
-              <button type="button" className="mac-button default" onClick={takePhoto}>
-                Take photo
-              </button>
+                <button type="button" className="mac-button default" onClick={takePhoto}>
+                  Take photo
+                </button>
+              </div>
             </div>
           </div>
         )}
