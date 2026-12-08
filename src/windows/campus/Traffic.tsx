@@ -15,6 +15,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { network, spotAround } from './routes';
 import { BUS, CAR_TYPES, PAINTS, cars, driveCars, newCar, placeCar, recycleCar, type Hazard } from './traffic';
+import { onCourse, trial } from './trial';
 import { hazardsFromPeople } from './crowd';
 import type { PlayerState } from './runner';
 import type { Lighting } from './graphics';
@@ -294,14 +295,16 @@ export function Traffic({ player, light, count, modern }: Props) {
 
       /* bring far-off cars back nearer, out of sight */
       camera.getWorldDirection(tmp.fwd);
+      // in a buggy race the course's roads are closed: cars on it go elsewhere
+      const racing = trial.phase !== 'off';
       const unseen = (x: number, z: number) => {
         const dx = x - camera.position.x;
         const dz = z - camera.position.z;
-        return dx * tmp.fwd.x + dz * tmp.fwd.z < 0 || Math.hypot(dx, dz) > 420;
+        return (dx * tmp.fwd.x + dz * tmp.fwd.z < 0 || Math.hypot(dx, dz) > 420) && !(racing && onCourse(x, z));
       };
       if (s.mode !== 'fly') {
-        let budget = 2;
-        for (const c of cars) if (budget > 0 && c.far > RECYCLE && recycleCar(c, px, pz, unseen)) budget--;
+        let budget = racing ? 4 : 2;
+        for (const c of cars) if (budget > 0 && (c.far > RECYCLE || (racing && onCourse(c.x, c.z))) && recycleCar(c, px, pz, unseen)) budget--;
       }
     }
 

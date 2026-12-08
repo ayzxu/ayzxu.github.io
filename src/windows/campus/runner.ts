@@ -631,6 +631,8 @@ const RIDER: Record<Body, RiderPose> = {
   sport: { spine: 0.62, hip: -1.25, splay: 0.3, knee: 2.0, ankle: -0.55, shoulder: -1.5, armSplay: 0.2, elbow: -0.35, neck: -0.62 },
   scooter: { spine: 0.08, hip: -1.5, splay: 0.12, knee: 1.55, ankle: -0.05, shoulder: -1.3, armSplay: 0.22, elbow: -0.4, neck: -0.06 },
   kart: { spine: -0.15, hip: -1.4, splay: 0.2, knee: 0.25, ankle: 0.2, shoulder: -0.9, armSplay: 0.16, elbow: -0.25, neck: 0.12 },
+  // lying inside the buggy, out of sight
+  buggy: { spine: 0, hip: 0, splay: 0.05, knee: 0, ankle: 0, shoulder: -3, armSplay: 0.1, elbow: 0, neck: 0 },
 };
 
 /**

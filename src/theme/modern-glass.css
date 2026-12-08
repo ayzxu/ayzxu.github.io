@@ -344,6 +344,10 @@
   top: calc(var(--m-titlebar-h) + 10px);
 }
 
+:root[data-theme="modern"] .campus-race {
+  top: calc(var(--m-titlebar-h) + 56px);
+}
+
 /* on a phone the actions sit at the bottom, by the thumb (App.css) */
 @media (max-width: 560px) {
   :root[data-theme="modern"] .campus-side {
@@ -462,6 +466,45 @@
   border-radius: 18px;
 }
 
+:root[data-theme="modern"] .campus-race {
+  border: 0;
+  border-radius: 18px;
+  background: var(--lg-tint-text);
+  -webkit-backdrop-filter: var(--lg-backdrop-text);
+  backdrop-filter: var(--lg-backdrop-text);
+  box-shadow: var(--lg-rim), var(--lg-edge), var(--lg-lift-small);
+  color: var(--m-label);
+  font-family: var(--m-font);
+}
+
+:root[data-theme="modern"] :is(.campus-race-time, .campus-race-final) {
+  font-family: var(--m-font);
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+:root[data-theme="modern"] .campus-race.is-ready .campus-race-time {
+  font-size: 40px;
+}
+
+:root[data-theme="modern"] :is(.campus-race-where, .campus-race-hint, .campus-race-note) {
+  color: var(--m-label-2);
+  font-size: var(--m-text-caption);
+}
+
+:root[data-theme="modern"] .campus-race-split {
+  font-weight: 600;
+}
+
+:root[data-theme="modern"] .campus-race-split[data-ahead="yes"] {
+  color: #2fa55a;
+}
+
+:root[data-theme="modern"] .campus-race-split[data-ahead="no"] {
+  color: #e0344f;
+}
+
 :root[data-theme="modern"] .campus-speed {
   font-family: var(--m-font);
   font-size: 34px;
@@ -557,6 +600,10 @@
 /* full screen has no title bar to clear */
 :root[data-theme="modern"] .campus-content:fullscreen :is(.campus-place, .campus-side) {
   top: 10px;
+}
+
+:root[data-theme="modern"] .campus-content:fullscreen .campus-race {
+  top: 56px;
 }
 
 :root[data-theme="modern"] .campus-photo-hint {

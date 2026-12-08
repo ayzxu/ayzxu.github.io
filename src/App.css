@@ -3576,6 +3576,99 @@
   pointer-events: none;
 }
 
+/* The buggy race: the section, the clock, the split against your best,
+   and what to do here, at the top in the middle; the result in a panel */
+.campus-race {
+  position: absolute;
+  top: 52px;
+  left: 10px;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: baseline;
+  justify-items: start;
+  column-gap: 10px;
+  max-width: min(360px, calc(100% - 24px));
+  padding: 6px 14px 8px;
+  background: #ffffff;
+  border: 2px solid #000000;
+  box-shadow: 3px 3px 0 #000000;
+  pointer-events: none;
+}
+
+.campus-race-where {
+  grid-column: 1 / -1;
+  font-size: 13px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.campus-race-time {
+  justify-self: end;
+  font-family: "Press Start 2P", monospace;
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+}
+
+.campus-race.is-ready .campus-race-time {
+  font-size: 30px;
+}
+
+.campus-race-split {
+  justify-self: start;
+  min-width: 4.5em;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.campus-race-split[data-ahead="yes"] {
+  color: #1f7a3a;
+}
+
+.campus-race-split[data-ahead="no"] {
+  color: #b3122b;
+}
+
+.campus-race-hint {
+  grid-column: 1 / -1;
+  margin-top: 2px;
+  font-size: 13px;
+}
+
+.campus-race-hint[data-warn="yes"] {
+  color: #b3122b;
+  font-weight: 700;
+}
+
+.campus-race-done {
+  position: absolute;
+  z-index: 3;
+  top: 50%;
+  left: 50%;
+  right: auto;
+  bottom: auto;
+  transform: translate(-50%, -50%);
+  width: min(320px, calc(100% - 32px));
+  text-align: center;
+}
+
+.campus-race-final {
+  margin: 4px 0;
+  font-family: "Press Start 2P", monospace;
+  font-size: 24px;
+  font-variant-numeric: tabular-nums;
+}
+
+.campus-race-note {
+  margin: 6px 0 12px;
+  font-size: 13px;
+}
+
+.campus-race-buttons {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+
 /* Riding: the speed, and the drift's mini-turbo as it charges, in the
    corner, clear of the ride */
 .campus-speedo {
@@ -3911,6 +4004,13 @@
 
   .campus-speedo {
     min-width: 0;
+  }
+
+  .campus-race {
+    top: auto;
+    bottom: 150px;
+    left: 50%;
+    transform: translateX(-50%);
   }
 
   .campus-photo {

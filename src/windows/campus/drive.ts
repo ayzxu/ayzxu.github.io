@@ -269,9 +269,11 @@ export function stepRide(r: RideState, spec: Spec, input: RideInput | null, dt: 
     r.speed -= Math.sign(r.speed) * Math.min(Math.abs(r.speed), 7 * dt);
     r.braking = Math.abs(r.speed) > 0.1;
   } else if (grounded) {
+    // a buggy's throttle is a pusher, who can only run so fast
+    const drive = spec.roll ? spec.roll.push : top;
     if (inp.throttle > 0) {
       if (r.speed < -0.3) r.speed = Math.min(0, r.speed + 16 * dt);
-      else if (r.speed < top) r.speed = Math.min(top, r.speed + spec.accel * inp.throttle * dt * Math.max(0.18, 1 - r.speed / top));
+      else if (r.speed < drive) r.speed = Math.min(drive, r.speed + spec.accel * inp.throttle * dt * Math.max(0.18, 1 - r.speed / drive));
     }
     if (inp.brake > 0) {
       if (r.speed > 0.3) {
@@ -279,7 +281,12 @@ export function stepRide(r: RideState, spec: Spec, input: RideInput | null, dt: 
         r.braking = true;
       } else r.speed = Math.max(-REVERSE, r.speed - 7 * inp.brake * dt);
     }
-    if (inp.throttle === 0 && inp.brake === 0 && !boosting) {
+    if (spec.roll) {
+      // a buggy rolls with the hill (pitched nose up is uphill), on bearings
+      // that barely slow it, with a nose cut for the air
+      r.speed -= 9.8 * Math.sin(r.pitch) * dt;
+      r.speed -= Math.sign(r.speed) * Math.min(Math.abs(r.speed), (0.05 + 0.0007 * r.speed * r.speed) * dt);
+    } else if (inp.throttle === 0 && inp.brake === 0 && !boosting) {
       // rolling resistance and air
       r.speed -= Math.sign(r.speed) * Math.min(Math.abs(r.speed), (1.5 + 0.011 * r.speed * r.speed) * dt);
     }

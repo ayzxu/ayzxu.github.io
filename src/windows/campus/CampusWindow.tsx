@@ -27,7 +27,9 @@ import { dismount, mount, syncRider } from './drive';
 import { LANDMARKS, floorAt, isFree, viewpointFor } from './world';
 import { LOOK_LABEL, PHOTO_FOV, forgetSharedView, photo, readSharedView, shareLink, type Look, type SharedView } from './photo';
 import { sim } from './sim';
+import { formatTime, leaveTrial, sectionAt, startTrial, trial, type Phase } from './trial';
 import {
+  BUGGY,
   BODY_LABEL,
   PAINTS,
   STAT_LABEL,
@@ -36,7 +38,7 @@ import {
   saveGarage,
   specFor,
   statsFor,
-  type Body,
+  type GarageBody,
   type Garage,
   type Paint,
   type Stats,
@@ -197,6 +199,60 @@ const pct = (v: number) => `${Math.round(v * 100)}%`;
 
 type Panel = 'settings' | 'garage' | null;
 
+/** The race's clock, the split against the best run at the last gate, and
+    the section you're in with what to do there. Written straight to the page
+    each frame; the phase goes back up to the window when it changes. */
+function RaceHud({ race, touch, onPhase }: { race: Phase; touch: boolean; onPhase: (p: Phase) => void }) {
+  const time = useRef<HTMLSpanElement>(null);
+  const split = useRef<HTMLSpanElement>(null);
+  const where = useRef<HTMLSpanElement>(null);
+  const hint = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    let frame = 0;
+    let seen = trial.version;
+    const tick = () => {
+      frame = requestAnimationFrame(tick);
+      if (trial.version !== seen) {
+        seen = trial.version;
+        onPhase(trial.phase);
+      }
+      if (time.current) {
+        time.current.textContent =
+          trial.phase === 'ready' ? String(Math.ceil(-trial.clock)) : trial.clock < 0.8 && trial.phase === 'racing' ? 'Go!' : formatTime(trial.clock);
+      }
+      if (split.current) {
+        const d = trial.delta;
+        split.current.textContent = d === null ? (trial.best ? `Best ${formatTime(trial.best.time)}` : '') : `${d < 0 ? '−' : '+'}${Math.abs(d).toFixed(2)}`;
+        split.current.dataset.ahead = d === null ? '' : d < 0 ? 'yes' : 'no';
+      }
+      const section = sectionAt(trial.progress);
+      if (where.current) where.current.textContent = trial.phase === 'ready' ? 'Sweepstakes' : section.name;
+      if (hint.current) {
+        const off = trial.phase === 'racing' && trial.off > 20;
+        hint.current.dataset.warn = off ? 'yes' : '';
+        hint.current.textContent =
+          trial.phase === 'ready'
+            ? 'Get ready: two hills of pushing, the freeroll, the Chute, three more hills'
+            : off
+              ? 'Off the course: back to the road (and the lit gate)'
+              : section.push
+                ? `${section.hint} (${touch ? 'stick up' : 'hold W'})`
+                : section.hint;
+      }
+    };
+    tick();
+    return () => cancelAnimationFrame(frame);
+  }, [onPhase, touch]);
+  return (
+    <div className={`campus-race${race === 'ready' ? ' is-ready' : ''}`} aria-hidden>
+      <span className="campus-race-where" ref={where} />
+      <span className="campus-race-time" ref={time} />
+      <span className="campus-race-split" ref={split} />
+      <span className="campus-race-hint" ref={hint} />
+    </div>
+  );
+}
+
 export default function CampusWindow() {
   const { theme } = useSettings();
   const graphics = useCampusGraphics();
@@ -227,6 +283,7 @@ export default function CampusWindow() {
   const [note, setNote] = useState<string | null>(null);
   const [full, setFull] = useState(false);
   const hud = useRef<HudEls>({ speed: null, drift: null, fuel: null, fps: null });
+  const [race, setRace] = useState<Phase>('off');
   const root = useRef<HTMLDivElement>(null);
 
   const onPlace = useCallback((name: string | null) => setPlace(name), []);
@@ -351,6 +408,24 @@ export default function CampusWindow() {
     j.equipped = !j.equipped;
     j.thrust = 0;
     setJetOn(j.equipped);
+    focusView();
+  };
+
+  /* --- The buggy race ---------------------------------------------------------- */
+  const startRace = () => {
+    const s = player.current;
+    if (s.mode === 'fly') return;
+    s.jet.equipped = false;
+    setJetOn(false);
+    startTrial(s);
+    setMode('ride');
+    setPanel(null);
+    setRace(trial.phase);
+    focusView();
+  };
+  const endRace = () => {
+    leaveTrial();
+    setRace('off');
     focusView();
   };
 
@@ -507,6 +582,9 @@ export default function CampusWindow() {
       case 'KeyM':
         if (!e.repeat) setMuted((m) => !m);
         return;
+      case 'KeyR':
+        if (race !== 'off' && !e.repeat) startRace();
+        return;
     }
     if (!MOVE_KEYS.has(e.code)) return;
     e.preventDefault();
@@ -641,7 +719,7 @@ export default function CampusWindow() {
           graphics={graphics}
           reducedMotion={reducedMotion}
           player={player}
-          garage={garage}
+          garage={race === 'off' ? garage : BUGGY}
           hud={hud}
           fenceColour={PAINT[coat % PAINT.length]}
           volume={muted || (shooting && frozen) ? 0 : graphics.volume}
@@ -699,6 +777,11 @@ export default function CampusWindow() {
                   {jetOn ? 'Jetpack on' : 'Jetpack'}
                 </button>
               )}
+              {mode !== 'fly' && (
+                <button type="button" className="mac-button" onClick={race === 'off' ? startRace : endRace}>
+                  {race === 'off' ? 'Buggy race' : 'Leave race'}
+                </button>
+              )}
               <button
                 type="button"
                 className="mac-button"
@@ -746,7 +829,7 @@ export default function CampusWindow() {
             {panel === 'garage' && (
               <div className="campus-panel campus-garage" id="campus-garage" role="dialog" aria-label="Garage">
                 <p className="campus-panel-title">Garage</p>
-                <Segmented<Body> label="Ride" value={garage.body} options={BODY_LABEL} onChange={(body) => setGarage((g) => ({ ...g, body }))} />
+                <Segmented<GarageBody> label="Ride" value={garage.body as GarageBody} options={BODY_LABEL} onChange={(body) => setGarage((g) => ({ ...g, body }))} />
                 <Segmented<Wheels>
                   label="Wheels"
                   value={garage.wheels}
@@ -968,6 +1051,29 @@ export default function CampusWindow() {
                 hud.current.drift = el;
               }}
             />
+          </div>
+        )}
+
+        {race !== 'off' && !shooting && <RaceHud race={race} touch={touch} onPhase={setRace} />}
+        {race === 'done' && !shooting && trial.result && (
+          <div className="campus-panel campus-race-done" role="dialog" aria-label="Buggy race result">
+            <p className="campus-panel-title">{trial.result.record ? 'New record!' : 'Finished'}</p>
+            <p className="campus-race-final">{formatTime(trial.result.time)}</p>
+            <p className="campus-race-note">
+              {trial.result.previous === null
+                ? 'Your first run. Next time, its ghost races you.'
+                : trial.result.record
+                  ? `${(trial.result.previous - trial.result.time).toFixed(2)} s faster than your best. The ghost is this run now.`
+                  : `Your best is ${formatTime(trial.result.previous)}, ${(trial.result.time - trial.result.previous).toFixed(2)} s faster.`}
+            </p>
+            <div className="campus-race-buttons">
+              <button type="button" className="mac-button default" onClick={startRace}>
+                Race again
+              </button>
+              <button type="button" className="mac-button" onClick={endRace}>
+                Done
+              </button>
+            </div>
           </div>
         )}
 

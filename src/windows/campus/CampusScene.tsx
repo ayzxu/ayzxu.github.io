@@ -57,6 +57,8 @@ import { along, stepRide, syncRider, type RideInput } from './drive';
 import { specFor, type Garage, type Spec } from './vehicle';
 import { Ride } from './Ride';
 import { Snowballs } from './Snowballs';
+import { Trial } from './Trial';
+import { stepTrial, trialInput } from './trial';
 import {
   CROWN_SHAPES,
   leafColour,
@@ -191,6 +193,7 @@ export default function CampusScene({
       <Ride player={player} garage={garage} seat={seat} modern={modern} />
       <Runner player={player} view={graphics.view} seat={seat} body={garage.body} />
       <Snowballs player={player} />
+      <Trial />
       <Crowd player={player} walkers={quality.crowd} near={quality.figures} still={reducedMotion} />
       <Traffic player={player} light={light} count={quality.traffic} modern={modern} />
       <Shatter player={player} modern={modern} fenceColour={fenceColour} />
@@ -1234,7 +1237,8 @@ function Runner({
     const s = player.current;
     if (!s) return;
     const dt = Math.min(delta, 0.05);
-    rig.root.visible = view === 'behind' || s.mode === 'fly' || s.showroom || photo.on;
+    // (lying inside a buggy, nobody sees them)
+    rig.root.visible = (view === 'behind' || s.mode === 'fly' || s.showroom || photo.on) && !(s.mode === 'ride' && body === 'buggy');
     // in photo mode, the runner holds the pose they were caught in
     if (photo.on) return;
 
@@ -1405,7 +1409,10 @@ function Walker({ player, graphics, spec, reducedMotion, onPlace, onNearFence }:
 
     // the ride runs whether or not it's ridden: left at speed, it coasts to a stop
     const riding = s.mode === 'ride';
-    stepRide(s.ride, spec, riding ? rideInput(s) : null, dt);
+    const input = riding ? rideInput(s) : null;
+    // in a buggy, the race says when the pushers may push
+    stepRide(s.ride, spec, input && spec.roll ? trialInput(input, s.ride) : input, dt);
+    stepTrial(s, dt);
 
     if (s.mode === 'walk') {
       s.yaw -= s.lookDX * LOOK;
