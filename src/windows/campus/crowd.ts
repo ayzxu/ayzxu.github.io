@@ -58,6 +58,8 @@ export type Look = {
   pack: number;
   /** 1 is 1.75 m tall */
   size: number;
+  /** which of the figures (humans.ts) they are, 0 … 1 */
+  body: number;
   girth: number;
 };
 
@@ -151,6 +153,7 @@ function randomLook(): Look {
     shoes: idx(SHOES.length),
     pack: Math.random() < 0.55 ? idx(PACKS.length) : -1,
     size: 0.92 + Math.random() * 0.15,
+    body: Math.random(),
     girth: 0.92 + Math.random() * 0.22,
   };
 }

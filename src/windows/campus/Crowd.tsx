@@ -1,8 +1,9 @@
-/* Crowd — draws the people (crowd.ts moves them): a figure in instanced
-   parts, jointed at the hips, knees, ankles, shoulders, elbows and neck
-   (thighs, shins, shoes, body, upper arms, forearms, hands, head with eyes,
-   four hairstyles, backpacks), each in their own clothes: trousers or
-   shorts, long sleeves or short. Posed every frame: a walk that lands on the
+/* Crowd — draws the people (crowd.ts moves them): MakeHuman figures
+   (humans.ts), nine outfits skinned on the GPU, each person in their own
+   skin tone, hair colour, top and trousers, thinner or heavier, some with a
+   backpack. Until those load (or if they can't), simple figures in jointed
+   parts stand in. Both are posed every frame through the same joints (hips,
+   knees, ankles, shoulders, elbows, wrists, neck): a walk that lands on the
    heel and bends the knee through the swing, a run with the arms pumping,
    standing about (hands hanging, in pockets or arms folded, weight shifting,
    talking with a hand), sitting on the lawn (knees up, or leaning back on
@@ -10,16 +11,19 @@
    fist, winding up a throw, and sprawled on the ground after being knocked
    down, then getting up. Only those in view are drawn. */
 
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Act, GROUP_ROOM, palette, people, populate, stepCrowd, type Person } from './crowd';
+import { HumanCrowd, Joint, loadHumans, type HumanSet } from './humans';
 import type { PlayerState } from './runner';
 
 /** People further than this aren't drawn */
 const DRAW = 230;
+/** Beyond the full-detail figures (`near`), lighter ones to here, lightest beyond */
+const LOD_MID = 50;
 
 /** Give a geometry a flat vertex colour (a multiplier on its instance colour) */
 function tint(g: THREE.BufferGeometry, k: number): THREE.BufferGeometry {
@@ -104,8 +108,9 @@ const set = (l: Limb, rx: number, rz: number, bend: number, end: number) => {
 /** feet flat: the ankle undoes the hip and knee (and the body's tip) */
 const flatFoot = (l: Limb, lean: number) => (l.end = -(l.rx + l.bend + lean));
 
-/** How someone stands (or sits, or walks) this frame */
-function poseOf(w: Person, t: number, out: Pose): Pose {
+/** How someone stands (or sits, or walks) this frame, for a figure whose
+    hips are `hipY` up */
+function poseOf(w: Person, t: number, out: Pose, hipY = HIP[1]): Pose {
   const seed = w.seed * 50;
   const habit = Math.floor(w.seed * 3);
   const { legL, legR, armL, armR } = out;
@@ -135,7 +140,7 @@ function poseOf(w: Person, t: number, out: Pose): Pose {
       set(armR, 0.45 - out.lean, -0.28, -0.1, 0);
     }
     // sat on the ground (the hips turn with the lean, about the feet)
-    out.lift = 0.15 - HIP[1] * Math.cos(out.lean);
+    out.lift = 0.15 - hipY * Math.cos(out.lean);
     flatFoot(legL, out.lean);
     flatFoot(legR, out.lean);
     out.nod = -0.05 + 0.08 * Math.sin(t * 0.5 + seed);
@@ -157,7 +162,7 @@ function poseOf(w: Person, t: number, out: Pose): Pose {
       leg.bend = swing * Math.max(0, Math.cos(ph + 0.45)) ** 1.3 + stance * Math.max(0, -Math.cos(ph + 0.3));
       // heel first, then rolling off the toe
       leg.end = -(leg.rx + leg.bend) * 0.85 + (run ? 0 : 0.18 * Math.sin(ph + 2.6));
-      drop = Math.max(drop, HIP[1] * (1 - Math.cos(fwd)));
+      drop = Math.max(drop, hipY * (1 - Math.cos(fwd)));
       // arms swing against the legs; elbows bent, a lot when running
       arm.rx = fwd * (run ? 0.95 : 0.6);
       arm.bend = run ? -1.45 - 0.2 * Math.sin(ph) : -0.22 - 0.3 * Math.max(0, -Math.sin(ph));
@@ -220,8 +225,8 @@ function poseOf(w: Person, t: number, out: Pose): Pose {
       set(armR, -2.2 + 0.18 * jig(22), -0.12, -0.95, 0);
       break;
     case Act.Wave:
-      // the arm out to the side (the forearm's drawn standing up from it, waving)
-      set(armR, 0.2, -1.3, 0, 0);
+      // the arm out to the side, the forearm standing up from it, waving
+      set(armR, 0.2, -1.3, 0, -1.55 + 0.38 * Math.sin(w.reactT * 13));
       out.turn = 0;
       break;
     case Act.Throw:
@@ -258,9 +263,15 @@ function poseOf(w: Person, t: number, out: Pose): Pose {
 
 /* --- Drawing ------------------------------------------------------------------------ */
 
-type Props = { player: React.RefObject<PlayerState>; walkers: number; still: boolean };
+type Props = {
+  player: React.RefObject<PlayerState>;
+  walkers: number;
+  /** metres within which people are drawn in full detail */
+  near: number;
+  still: boolean;
+};
 
-export function Crowd({ player, walkers, still }: Props) {
+export function Crowd({ player, walkers, near, still }: Props) {
   const { camera } = useThree();
   const kit = useMemo(() => {
     const geos = parts();
@@ -300,6 +311,20 @@ export function Crowd({ player, walkers, still }: Props) {
     },
     [kit],
   );
+
+  // the real figures, once they've loaded
+  const [figures, setFigures] = useState<HumanSet | null>(null);
+  useEffect(() => {
+    let live = true;
+    void loadHumans().then((set) => {
+      if (live) setFigures(set);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  const human = useMemo(() => (figures ? new HumanCrowd(figures, kit.max) : null), [figures, kit.max]);
+  useEffect(() => () => human?.dispose(), [human]);
 
   const ready = useRef(false);
   useEffect(() => {
@@ -369,23 +394,68 @@ export function Crowd({ player, walkers, still }: Props) {
       return out.multiplyMatrices(parent, tmp.j);
     };
 
+    if (human) human.begin();
     for (const w of people) {
       if (n >= kit.max) break;
-      if (Math.hypot(w.x - camX, w.z - camZ) > DRAW) continue;
+      const far = Math.hypot(w.x - camX, w.z - camZ);
+      if (far > DRAW) continue;
       tmp.sphere.center.set(w.x, w.y + 1, w.z);
       if (!tmp.frustum.intersectsSphere(tmp.sphere)) continue;
       const L = w.look;
-      poseOf(w, t, pose);
+      const model = human ? Math.floor(L.body * human.models.length) : -1;
+      const sk = human ? human.models[model].skeleton : null;
+      poseOf(w, t, pose, sk ? sk.hip[1] : HIP[1]);
+      // the figures are made at their own heights, so vary them less
+      const size = sk ? 1 + (L.size - 1) * 0.6 : L.size;
       // knocked over: tipped about the feet onto the back (or front), lying
       // a body's depth off the ground
       const f = w.fall * w.fall * (3 - 2 * w.fall);
       tmp.e.set(pose.lean - f * w.fallBack * (Math.PI / 2), w.yaw + w.spin, 0, 'YXZ');
       tmp.q.setFromEuler(tmp.e);
-      tmp.base.compose(tmp.v.set(w.x, w.y + w.hop + (pose.lift * (1 - f) + 0.12 * f) * L.size, w.z), tmp.q, tmp.sc.setScalar(L.size));
+      tmp.base.compose(tmp.v.set(w.x, w.y + w.hop + (pose.lift * (1 - f) + 0.12 * f) * size, w.z), tmp.q, tmp.sc.setScalar(size));
 
       const pants = palette.pants[L.pants];
       const shirt = palette.shirts[L.shirt];
       const skin = palette.skins[L.skin];
+      if (human && sk) {
+        // each joint turns about its place on the figure at rest
+        const row = n;
+        human.joint(row, Joint.Body, tmp.base, 0, 0, 0);
+        const [hx, hy, hz] = sk.hip;
+        for (let side = 0; side < 2; side++) {
+          const l = side ? pose.legR : pose.legL;
+          const x = side ? -hx : hx;
+          joint(tmp.a, tmp.base, x, hy, hz, l.rx, 0, l.rz);
+          human.joint(row, Joint.ThighL + side, tmp.a, x, hy, hz);
+          joint(tmp.b, tmp.a, 0, -sk.thigh, 0, l.bend, 0, 0);
+          human.joint(row, Joint.ShinL + side, tmp.b, x, hy - sk.thigh, hz);
+          joint(tmp.c, tmp.b, 0, -sk.shin, 0, l.end, 0, 0);
+          human.joint(row, Joint.FootL + side, tmp.c, x, hy - sk.thigh - sk.shin, hz);
+        }
+        const [ax, ay, az] = sk.shoulder;
+        for (let side = 0; side < 2; side++) {
+          const l = side ? pose.armR : pose.armL;
+          const x = side ? -ax : ax;
+          joint(tmp.a, tmp.base, x, ay, az, l.rx, 0, l.rz);
+          human.joint(row, Joint.UpperL + side, tmp.a, x, ay, az);
+          joint(tmp.b, tmp.a, 0, -sk.upper, 0, l.bend, 0, l.end);
+          human.joint(row, Joint.ForeL + side, tmp.b, x, ay - sk.upper, az);
+          joint(tmp.c, tmp.b, 0, -sk.fore, 0, 0, 0, 0);
+          human.joint(row, Joint.HandL + side, tmp.c, x, ay - sk.upper - sk.fore, az);
+        }
+        const [nx, ny, nz] = sk.neck;
+        joint(tmp.a, tmp.base, nx, ny, nz, pose.nod, pose.turn, 0, 'YXZ');
+        human.joint(row, Joint.Head, tmp.a, nx, ny, nz);
+        human.colours(row, skin, palette.hairs[L.hair], shirt, pants, Math.max(0, (L.girth - 0.92) / 0.22) ** 1.5 * 0.75);
+        human.draw(model, far < near ? 0 : far < LOD_MID ? 1 : 2, row);
+        if (L.pack >= 0) {
+          tmp.local.makeTranslation(0, ay - 0.24, sk.back - 0.075);
+          put(kit.pack, packs++, tmp.m.multiplyMatrices(tmp.base, tmp.local), palette.packs[L.pack]);
+        }
+        n++;
+        continue;
+      }
+
       const shoe = palette.shoes[L.shoes];
       // legs: thigh, shin, shoe
       for (let side = 0; side < 2; side++) {
@@ -412,14 +482,6 @@ export function Crowd({ player, walkers, still }: Props) {
         joint(tmp.c, tmp.b, 0, -FORE, 0, 0, 0, 0);
         put(kit.hands, i, tmp.c, skin);
       }
-      // the wave: the forearm stands up from the elbow and swings
-      if (w.react === Act.Wave) {
-        joint(tmp.a, tmp.base, -sx, SHOULDER[1], 0, pose.armR.rx, 0, pose.armR.rz);
-        joint(tmp.b, tmp.a, 0, -UPPER, 0, 0, 0, -1.55 + 0.38 * Math.sin(w.reactT * 13));
-        put(kit.fores, n * 2 + 1, tmp.b, L.sleeves ? shirt : skin);
-        joint(tmp.c, tmp.b, 0, -FORE, 0, 0, 0, 0);
-        put(kit.hands, n * 2 + 1, tmp.c, skin);
-      }
       joint(tmp.a, tmp.base, 0, NECK, 0, pose.nod, pose.turn, 0, 'YXZ');
       put(kit.head, n, tmp.a, skin);
       const style = L.style;
@@ -435,16 +497,21 @@ export function Crowd({ player, walkers, still }: Props) {
       m.instanceMatrix.needsUpdate = true;
       if (m.instanceColor) m.instanceColor.needsUpdate = true;
     };
+    done(kit.pack, packs);
+    if (human) {
+      human.end();
+      return;
+    }
     for (const m of [kit.thighs, kit.shins, kit.shoes, kit.uppers, kit.fores, kit.hands]) done(m, n * 2);
     done(kit.body, n);
     done(kit.head, n);
     kit.hair.forEach((m, k) => done(m, hairN[k]));
-    done(kit.pack, packs);
   });
 
+  const shown = human ? [...human.meshes.flat(), kit.pack] : [kit.thighs, kit.shins, kit.shoes, kit.body, kit.uppers, kit.fores, kit.hands, kit.head, kit.pack, ...kit.hair];
   return (
     <>
-      {[kit.thighs, kit.shins, kit.shoes, kit.body, kit.uppers, kit.fores, kit.hands, kit.head, kit.pack, ...kit.hair].map((m) => (
+      {shown.map((m) => (
         <primitive key={m.uuid} object={m} />
       ))}
     </>

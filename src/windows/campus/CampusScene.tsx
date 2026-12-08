@@ -178,7 +178,7 @@ export default function CampusScene({
       <Ride player={player} garage={garage} seat={seat} modern={modern} />
       <Runner player={player} view={graphics.view} seat={seat} body={garage.body} />
       <Snowballs player={player} />
-      <Crowd player={player} walkers={quality.crowd} still={reducedMotion} />
+      <Crowd player={player} walkers={quality.crowd} near={quality.figures} still={reducedMotion} />
       <Traffic player={player} light={light} count={quality.traffic} modern={modern} />
       <Shatter player={player} modern={modern} fenceColour={fenceColour} />
       {modern && quality.grass > 0 && <Grass count={quality.grass} still={reducedMotion} />}
