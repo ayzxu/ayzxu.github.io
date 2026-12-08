@@ -9,12 +9,19 @@
    kerbs and bridge decks alike. On a ride they sit it, hands on the bars,
    leaning with it; with the jetpack on, it takes the backpack's place.
 
+   Once the people's MakeHuman figures load (humans.ts), the runner is one
+   of them too: the same skinned body as everyone else on campus, in a CMU
+   red jacket and jeans, its joints set where the skeleton says and posed
+   each frame from this rig. The turned shapes are only the stand-in until
+   then (or if the figures never come).
+
    The figure faces +z in its own space; its left is +x. */
 
 import * as THREE from 'three';
 import { groundAt, isFree } from './world';
 import { initialRide, type RideState } from './drive';
 import type { Body } from './vehicle';
+import { Joint, type HumanCrowd, type Skeleton } from './humans';
 
 export type Mode = 'walk' | 'fly' | 'ride';
 
@@ -144,6 +151,10 @@ export type Rig = {
   jet: THREE.Group;
   flames: THREE.Mesh[];
   pack: THREE.Object3D[];
+  /** the turned shapes of the body itself (not what's carried) */
+  figure: THREE.Object3D[];
+  /** what's carried on the back: the backpack, its straps, the jetpack */
+  carried: THREE.Object3D[];
   dispose(): void;
 };
 
@@ -390,11 +401,14 @@ export function buildRunner(): Rig {
       flames.push(f);
     }
   }
+  const straps: THREE.Object3D[] = [];
   for (const side of [1, -1]) {
     const band = keep(new THREE.TorusGeometry(0.16, 0.011, 5, 20, Math.PI * 1.15));
     band.rotateY(Math.PI / 2);
     band.rotateX(-Math.PI * 0.62);
-    spine.add(mesh(band, strap, side * 0.095, 0.27, -0.03));
+    const m = mesh(band, strap, side * 0.095, 0.27, -0.03);
+    spine.add(m);
+    straps.push(m);
   }
 
   /* Neck and head */
@@ -455,6 +469,14 @@ export function buildRunner(): Rig {
     return { shoulder, elbow };
   });
 
+  // the body's own shapes, apart from what's carried on the back
+  const carried: THREE.Object3D[] = [jet, bagMesh, flapMesh, ...straps];
+  const figure: THREE.Object3D[] = [];
+  root.traverse((o) => {
+    if (!(o as THREE.Mesh).isMesh) return;
+    for (let p: THREE.Object3D | null = o; p; p = p.parent) if (carried.includes(p)) return;
+    figure.push(o);
+  });
   return {
     root,
     body,
@@ -471,6 +493,8 @@ export function buildRunner(): Rig {
     jet,
     flames,
     pack: [bagMesh, flapMesh],
+    figure,
+    carried,
     dispose() {
       geometries.forEach((g) => g.dispose());
       materials.forEach((m) => m.dispose());
@@ -677,5 +701,75 @@ export function poseThrow(rig: Rig, t: number) {
     sh.x = mix(-0.75, sh.x, u);
     el.x = mix(-0.2, el.x, u);
     rig.spine.rotation.y += mix(-0.3, 0, u);
+  }
+}
+
+/* --- As one of the people ----------------------------------------------------- */
+
+/** The spine's pivot over the hips, in the rig */
+const SPINE = 0.085;
+/** how far back the turned body's back is, at the chest */
+const TURNED_BACK = -0.107;
+
+/** Where each of the rig's joints sits on a MakeHuman figure at rest (the
+    feet at 0), so a joint's matrix can carry the figure's skin from there */
+export type FigureRest = {
+  spine: THREE.Vector3;
+  hip: [THREE.Vector3, THREE.Vector3];
+  knee: [THREE.Vector3, THREE.Vector3];
+  ankle: [THREE.Vector3, THREE.Vector3];
+  shoulder: [THREE.Vector3, THREE.Vector3];
+  elbow: [THREE.Vector3, THREE.Vector3];
+  neck: THREE.Vector3;
+};
+
+/**
+ * Move the rig's joints to where a figure's are, hide the turned shapes,
+ * and sit what's carried against the figure's back. Returns the joints'
+ * places at rest, for poseFigure.
+ */
+export function fitRig(rig: Rig, sk: Skeleton): FigureRest {
+  const spineY = HIP_Y + SPINE;
+  const pair = (f: (s: number) => THREE.Vector3) => [f(1), f(-1)] as [THREE.Vector3, THREE.Vector3];
+  const rest: FigureRest = {
+    spine: new THREE.Vector3(0, spineY, 0),
+    hip: pair((s) => new THREE.Vector3(s * sk.hip[0], sk.hip[1], sk.hip[2])),
+    knee: pair((s) => new THREE.Vector3(s * sk.hip[0], sk.hip[1] - sk.thigh, sk.hip[2])),
+    ankle: pair((s) => new THREE.Vector3(s * sk.hip[0], sk.hip[1] - sk.thigh - sk.shin, sk.hip[2])),
+    shoulder: pair((s) => new THREE.Vector3(s * sk.shoulder[0], sk.shoulder[1], sk.shoulder[2])),
+    elbow: pair((s) => new THREE.Vector3(s * sk.shoulder[0], sk.shoulder[1] - sk.upper, sk.shoulder[2])),
+    neck: new THREE.Vector3(...sk.neck),
+  };
+  const ankleY = sk.hip[1] - sk.thigh - sk.shin;
+  for (let i = 0; i < 2; i++) {
+    rig.hip[i].position.set(rest.hip[i].x, rest.hip[i].y - HIP_Y, rest.hip[i].z);
+    rig.knee[i].position.set(0, -sk.thigh, 0);
+    rig.ankle[i].position.set(0, -sk.shin, 0);
+    rig.shoulder[i].position.set(rest.shoulder[i].x, rest.shoulder[i].y - spineY, rest.shoulder[i].z);
+    rig.elbow[i].position.set(0, -sk.upper, 0);
+  }
+  // heel and toe of each foot
+  rig.soles.forEach((m, k) => m.position.set(0, -ankleY, k % 2 ? 0.16 : -0.07));
+  rig.neck.position.set(rest.neck.x, rest.neck.y - spineY, rest.neck.z);
+  for (const o of rig.figure) o.visible = false;
+  const dz = sk.back - TURNED_BACK - 0.004;
+  for (const o of rig.carried) o.position.z += dz;
+  return rest;
+}
+
+/** Pose the figure in `row` of a crowd from the rig as it stands (once
+    rig.root's matrices are up to date) */
+export function poseFigure(rig: Rig, rest: FigureRest, human: HumanCrowd, row: number) {
+  const put = (k: number, o: THREE.Object3D, p: THREE.Vector3) => human.joint(row, k, o.matrixWorld, p.x, p.y, p.z);
+  put(Joint.Body, rig.spine, rest.spine);
+  put(Joint.Head, rig.neck, rest.neck);
+  for (let i = 0; i < 2; i++) {
+    put(Joint.ThighL + i, rig.hip[i], rest.hip[i]);
+    put(Joint.ShinL + i, rig.knee[i], rest.knee[i]);
+    put(Joint.FootL + i, rig.ankle[i], rest.ankle[i]);
+    put(Joint.UpperL + i, rig.shoulder[i], rest.shoulder[i]);
+    put(Joint.ForeL + i, rig.elbow[i], rest.elbow[i]);
+    // the hands go with the forearms
+    put(Joint.HandL + i, rig.elbow[i], rest.elbow[i]);
   }
 }
