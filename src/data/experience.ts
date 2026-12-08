@@ -1,7 +1,8 @@
 /* Experience & profile — the Read Me intro, socials, the About Me blurb and
    the full work-experience history. */
 
-import pfp from '../assets/portraits/pfp.webp';
+// (480 px: it shows at 240 at most, so that's sharp on a 2× screen)
+import pfp from '../assets/portraits/pfp-480.webp';
 import portrait3 from '../assets/portraits/portrait3.webp';
 import portrait4 from '../assets/portraits/portrait4.webp';
 import portrait5 from '../assets/portraits/portrait5.webp';

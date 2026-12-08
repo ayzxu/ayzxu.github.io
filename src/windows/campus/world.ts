@@ -1214,6 +1214,44 @@ export const LAMPS: [number, number][] = (() => {
 })();
 LAMPS.forEach(([x, z], i) => addPost(x, z, 0.14, 4.7, 'lamp', i));
 
+/* --- The chess table ------------------------------------------------------------------ */
+
+/** A stone chess table on the Cut, a short walk from the Fence: the nearest
+    level patch of lawn with room all round (no path, trunk, lamp or wall
+    within a few metres), its two seats on the line to the Fence */
+export const CHESS_TABLE: { x: number; z: number; yaw: number } | null = (() => {
+  if (!FENCE_CENTRE) return null;
+  const [cx, cz] = FENCE_CENTRE;
+  for (let r = 10; r <= 60; r += 1.5)
+    for (let k = 0; k < 36; k++) {
+      const a = (k / 36) * Math.PI * 2;
+      const x = cx + Math.cos(a) * r;
+      const z = cz + Math.sin(a) * r;
+      if (!isFree(x, z, 2.6)) continue;
+      const g = groundAt(x, z);
+      let lawn = true;
+      for (let j = 0; j < 12 && lawn; j++) {
+        const b = (j / 12) * Math.PI * 2;
+        for (const d of [1, 2, 3.2]) {
+          const px = x + Math.cos(b) * d;
+          const pz = z + Math.sin(b) * d;
+          if (floorAt(px, pz).y - groundAt(px, pz) > 0.02 || Math.abs(groundAt(px, pz) - g) > 0.3) {
+            lawn = false;
+            break;
+          }
+        }
+      }
+      if (lawn) return { x, z, yaw: Math.atan2(cx - x, cz - z) };
+    }
+  return null;
+})();
+if (CHESS_TABLE) {
+  const { x, z, yaw } = CHESS_TABLE;
+  addPost(x, z, 0.62, 0.78, 'pier');
+  // and its two seats
+  for (const s of [-1, 1]) addPost(x + Math.sin(yaw) * 0.95 * s, z + Math.cos(yaw) * 0.95 * s, 0.22, 0.46, 'pier');
+}
+
 /* --- The ground mask ----------------------------------------------------------------- */
 
 let mask: { texture: THREE.DataTexture; origin: THREE.Vector2; size: THREE.Vector2 } | null = null;

@@ -54,6 +54,7 @@ function DockButton({
   return (
     <li className="m-dock-item">
       <button
+        data-window={item.id}
         type="button"
         className="m-dock-btn"
         aria-label={running ? `${item.label}, open` : item.label}

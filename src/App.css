@@ -3465,6 +3465,14 @@
   white-space: nowrap;
 }
 
+/* A window whose code is still on its way (the first open, before the
+   background fetch has it) */
+.window-loading {
+  margin: 0;
+  padding: 12px;
+  font-size: 13px;
+}
+
 .campus-loading {
   margin: 0;
   padding: 24px;
@@ -3910,6 +3918,36 @@
   width: 24px;
   height: 24px;
   border: 1px solid #000000;
+}
+
+/* any colour: the browser's own picker, drawn as one more swatch */
+.campus-swatches input[type="color"] {
+  display: block;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid #000000;
+  background: none;
+  cursor: pointer;
+}
+
+/* Painting the Fence: the message, and the buttons along the bottom */
+.campus-paint-message {
+  display: grid;
+  gap: 4px;
+}
+
+.campus-paint-message input {
+  font: inherit;
+  padding: 4px 6px;
+  border: 1px solid #000000;
+  min-width: 0;
+}
+
+.campus-paint-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .campus-stats {

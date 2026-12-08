@@ -2,7 +2,10 @@
    look). One small store: persisted to localStorage, shared with components
    through useSettings(), and mirrored onto <html> as data attributes so CSS
    can follow it (data-theme, data-crt). Imported by main.tsx before the first
-   render, so a returning visitor never sees a flash of the other theme. */
+   render, so a returning visitor never sees a flash of the other theme.
+
+   Until a visitor picks a look themselves, each visit spawns into one at
+   random, 1984 or today, and keeps it for the visit (reloads included). */
 
 import { useSyncExternalStore } from 'react';
 
@@ -14,6 +17,8 @@ export type DoubleClickSpeed = 'slow' | 'medium' | 'fast';
 export type Settings = {
   /** 1984 System 1, or a present-day Mac */
   theme: Theme;
+  /** whether the visitor picked the theme (until then each visit rolls one) */
+  themeChosen: boolean;
   /** 'shuffle' rotates through the photos; a number pins one (see wallpapers.ts) */
   wallpaper: 'shuffle' | number;
   clock24h: boolean;
@@ -25,6 +30,7 @@ export type Settings = {
 
 export const DEFAULT_SETTINGS: Settings = {
   theme: 'classic',
+  themeChosen: false,
   wallpaper: 'shuffle',
   clock24h: false,
   crt: true,
@@ -52,7 +58,7 @@ function sanitize(raw: unknown): Settings {
   if (r.wallpaper === 'shuffle') s.wallpaper = 'shuffle';
   else if (typeof r.wallpaper === 'number' && Number.isInteger(r.wallpaper) && r.wallpaper >= 0)
     s.wallpaper = r.wallpaper;
-  for (const k of ['clock24h', 'crt'] as const) {
+  for (const k of ['themeChosen', 'clock24h', 'crt'] as const) {
     if (typeof r[k] === 'boolean') s[k] = r[k];
   }
   if (SCREENSAVER_CHOICES.includes(r.screensaverMinutes as ScreensaverMinutes))
@@ -62,13 +68,36 @@ function sanitize(raw: unknown): Settings {
   return s;
 }
 
+const ROLL_KEY = 'andyos-theme-roll';
+
+/** This visit's look, if the visitor hasn't picked one: rolled once a
+    visit (kept in sessionStorage, so a reload doesn't flip it) */
+function rollTheme(): Theme {
+  try {
+    const kept = sessionStorage.getItem(ROLL_KEY);
+    if (kept === 'classic' || kept === 'modern') return kept;
+  } catch {
+    /* no session storage: roll every load */
+  }
+  const theme: Theme = Math.random() < 0.5 ? 'classic' : 'modern';
+  try {
+    sessionStorage.setItem(ROLL_KEY, theme);
+  } catch {
+    /* as above */
+  }
+  return theme;
+}
+
 function read(): Settings {
+  let s: Settings;
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    return sanitize(raw ? JSON.parse(raw) : null);
+    s = sanitize(raw ? JSON.parse(raw) : null);
   } catch {
-    return { ...DEFAULT_SETTINGS };
+    s = { ...DEFAULT_SETTINGS };
   }
+  if (!s.themeChosen) s.theme = rollTheme();
+  return s;
 }
 
 let current: Settings = read();

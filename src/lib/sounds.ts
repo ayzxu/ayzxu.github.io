@@ -5,7 +5,7 @@
 import bassoUrl from '../assets/audio/basso.wav';
 import clickUrl from '../assets/audio/click.mp3';
 import startupDesktopUrl from '../assets/audio/startup-desktop.mp3';
-import startupIphoneUrl from '../assets/audio/startup-iphone.wav';
+import startupIphoneUrl from '../assets/audio/startup-iphone.mp3';
 
 // Chess clips — filenames denominate the game event they accompany
 import chessCaptureUrl from '../assets/audio/chess/capture.mp3';

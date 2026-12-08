@@ -56,29 +56,73 @@ import ShadowOrb from './ShadowOrb';
 import { playBasso, playWindowClick } from '../lib/sounds';
 
 import ReadMeWindow from '../windows/ReadMeWindow';
-import ProjectsWindow from '../windows/ProjectsWindow';
-import ProjectWindow from '../windows/ProjectWindow';
-import WritingsWindow from '../windows/WritingsWindow';
-import WritingReaderWindow from '../windows/WritingReaderWindow';
-import TerminalWindow from '../windows/TerminalWindow';
-import FunWindow from '../windows/FunWindow';
-import AboutWindow from '../windows/AboutWindow';
-import ResumeWindow from '../windows/ResumeWindow';
-import ChessWindow from '../windows/ChessWindow';
-import PaintWindow from '../windows/PaintWindow';
-import AndyWriteWindow from '../windows/AndyWriteWindow';
-import MusicWindow from '../windows/MusicWindow';
-import PuzzleWindow from '../windows/PuzzleWindow';
-import CalculatorWindow from '../windows/CalculatorWindow';
-import AppsWindow from '../windows/AppsWindow';
-import AsteroidsWindow from '../windows/AsteroidsWindow';
-import TrashWindow from '../windows/TrashWindow';
 import { WALLPAPERS } from '../lib/wallpapers';
 import { getSettings, settingsTitle, useSettings } from '../lib/settings';
-import SettingsWindow from '../windows/SettingsWindow';
 
 /* The campus world brings Three.js with it, so it loads only when opened */
-const CampusWindow = lazy(() => import('../windows/campus/CampusWindow'));
+/* Every window but the Read Me (open from the start) loads when it's first
+   opened, so a first visit downloads only the desktop. Once the page has
+   settled they're all fetched in the background, so opening one is instant
+   by the time anyone clicks; the campus, much the biggest, waits until the
+   pointer (or the keyboard) reaches its icon. */
+const LOADERS = {
+  ProjectsWindow: () => import('../windows/ProjectsWindow'),
+  ProjectWindow: () => import('../windows/ProjectWindow'),
+  WritingsWindow: () => import('../windows/WritingsWindow'),
+  WritingReaderWindow: () => import('../windows/WritingReaderWindow'),
+  TerminalWindow: () => import('../windows/TerminalWindow'),
+  FunWindow: () => import('../windows/FunWindow'),
+  AboutWindow: () => import('../windows/AboutWindow'),
+  ResumeWindow: () => import('../windows/ResumeWindow'),
+  ChessWindow: () => import('../windows/ChessWindow'),
+  PaintWindow: () => import('../windows/PaintWindow'),
+  AndyWriteWindow: () => import('../windows/AndyWriteWindow'),
+  MusicWindow: () => import('../windows/MusicWindow'),
+  PuzzleWindow: () => import('../windows/PuzzleWindow'),
+  CalculatorWindow: () => import('../windows/CalculatorWindow'),
+  AppsWindow: () => import('../windows/AppsWindow'),
+  AsteroidsWindow: () => import('../windows/AsteroidsWindow'),
+  TrashWindow: () => import('../windows/TrashWindow'),
+  SettingsWindow: () => import('../windows/SettingsWindow'),
+};
+const ProjectsWindow = lazy(LOADERS.ProjectsWindow);
+const ProjectWindow = lazy(LOADERS.ProjectWindow);
+const WritingsWindow = lazy(LOADERS.WritingsWindow);
+const WritingReaderWindow = lazy(LOADERS.WritingReaderWindow);
+const TerminalWindow = lazy(LOADERS.TerminalWindow);
+const FunWindow = lazy(LOADERS.FunWindow);
+const AboutWindow = lazy(LOADERS.AboutWindow);
+const ResumeWindow = lazy(LOADERS.ResumeWindow);
+const ChessWindow = lazy(LOADERS.ChessWindow);
+const PaintWindow = lazy(LOADERS.PaintWindow);
+const AndyWriteWindow = lazy(LOADERS.AndyWriteWindow);
+const MusicWindow = lazy(LOADERS.MusicWindow);
+const PuzzleWindow = lazy(LOADERS.PuzzleWindow);
+const CalculatorWindow = lazy(LOADERS.CalculatorWindow);
+const AppsWindow = lazy(LOADERS.AppsWindow);
+const AsteroidsWindow = lazy(LOADERS.AsteroidsWindow);
+const TrashWindow = lazy(LOADERS.TrashWindow);
+const SettingsWindow = lazy(LOADERS.SettingsWindow);
+const loadCampus = () => import('../windows/campus/CampusWindow');
+const CampusWindow = lazy(loadCampus);
+
+/** Fetch every window's code (not the campus) while the browser is idle */
+function warmWindows() {
+  for (const load of Object.values(LOADERS)) void load();
+}
+
+/** After the first paint and a breath: `fn` when the browser is idle */
+function whenSettled(fn: () => void, delay = 2500): () => void {
+  let idle = 0;
+  const timer = window.setTimeout(() => {
+    if ('requestIdleCallback' in window) idle = window.requestIdleCallback(fn, { timeout: 4000 });
+    else fn();
+  }, delay);
+  return () => {
+    window.clearTimeout(timer);
+    if (idle && 'cancelIdleCallback' in window) window.cancelIdleCallback(idle);
+  };
+}
 
 /* Desktop wallpapers cycle with a slow crossfade, unless Settings pins one.
    The starting wallpaper is randomized per visit (chosen once at module load
@@ -203,6 +247,33 @@ export default function Desktop({
       ? settings.wallpaper
       : null;
   const [shuffleIndex, setShuffleIndex] = useState(INITIAL_BG_INDEX);
+  /* the photos either side of this one (next to crossfade to) load only once
+     the page has settled, and the windows' code with them */
+  const [settled, setSettled] = useState(false);
+  useEffect(
+    () =>
+      whenSettled(() => {
+        setSettled(true);
+        warmWindows();
+      }),
+    [],
+  );
+  /* the campus's code (and three.js) starts coming the moment the pointer or
+     keyboard reaches its icon or Dock item, a beat before the click */
+  useEffect(() => {
+    const reach = (e: Event) => {
+      if (!(e.target instanceof Element) || !e.target.closest('[data-window="campus"]')) return;
+      void loadCampus();
+      document.removeEventListener('pointerover', reach);
+      document.removeEventListener('focusin', reach);
+    };
+    document.addEventListener('pointerover', reach);
+    document.addEventListener('focusin', reach);
+    return () => {
+      document.removeEventListener('pointerover', reach);
+      document.removeEventListener('focusin', reach);
+    };
+  }, []);
   useEffect(() => {
     if (pinnedBg !== null) return;
     const t = setInterval(
@@ -456,7 +527,7 @@ export default function Desktop({
            all ten up front */
         const n = DESKTOP_BACKGROUNDS.length;
         const near =
-          i === bgIndex || i === (bgIndex + 1) % n || i === (bgIndex - 1 + n) % n;
+          i === bgIndex || (settled && (i === (bgIndex + 1) % n || i === (bgIndex - 1 + n) % n));
         return (
           <div
             key={bg.src}
@@ -568,11 +639,13 @@ export default function Desktop({
             fullscreen={compactIcons && win.id !== 'dropguard'}
             onHome={goHome}
           >
-            {win.id === 'settings' ? (
-              <SettingsWindow onReplayTour={() => setTourNonce((n) => n + 1)} />
-            ) : (
-              renderWindow(win.id, onOpenImage, openWindow, closeWindow, visited, section)
-            )}
+            <Suspense fallback={<p className="window-loading">Loading…</p>}>
+              {win.id === 'settings' ? (
+                <SettingsWindow onReplayTour={() => setTourNonce((n) => n + 1)} />
+              ) : (
+                renderWindow(win.id, onOpenImage, openWindow, closeWindow, visited, section)
+              )}
+            </Suspense>
           </MacWindow>
         );
       })}
@@ -725,7 +798,7 @@ function renderWindow(
     case 'campus':
       return (
         <Suspense fallback={<p className="campus-loading">Opening the campus…</p>}>
-          <CampusWindow />
+          <CampusWindow onOpenWindow={onOpenWindow} />
         </Suspense>
       );
     case 'aboutmac':

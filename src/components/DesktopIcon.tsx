@@ -57,6 +57,7 @@ export default function DesktopIcon({
       role="button"
       tabIndex={0}
       aria-label={label}
+      data-window={id}
     >
       <div className="icon-art">{icon}</div>
       <div className="icon-label">{label}</div>
