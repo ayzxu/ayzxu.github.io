@@ -55,12 +55,15 @@ export type QualitySpec = {
   /** shadow map size, and how many metres either side of the walker it covers */
   shadow: number;
   shadowSpan: number;
+  /** people walking about (groups standing on the lawns come on top), and cars */
+  crowd: number;
+  traffic: number;
 };
 
 export const QUALITY: Record<Quality, QualitySpec> = {
-  balanced: { dpr: [1, 1], ao: 0, msaa: 2, grass: 30000, shadow: 2048, shadowSpan: 90 },
-  high: { dpr: [1, 1.5], ao: 0.5, msaa: 4, grass: 80000, shadow: 2048, shadowSpan: 110 },
-  ultra: { dpr: [1, 2], ao: 1, msaa: 4, grass: 160000, shadow: 4096, shadowSpan: 150 },
+  balanced: { dpr: [1, 1], ao: 0, msaa: 2, grass: 30000, shadow: 2048, shadowSpan: 90, crowd: 140, traffic: 30 },
+  high: { dpr: [1, 1.5], ao: 0.5, msaa: 4, grass: 80000, shadow: 2048, shadowSpan: 110, crowd: 220, traffic: 44 },
+  ultra: { dpr: [1, 2], ao: 1, msaa: 4, grass: 160000, shadow: 4096, shadowSpan: 150, crowd: 320, traffic: 64 },
 };
 
 export const QUALITY_LABEL: Record<Quality, string> = { balanced: 'Balanced', high: 'High', ultra: 'Ultra' };

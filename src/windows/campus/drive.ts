@@ -11,7 +11,8 @@
    again from across campus and it comes to you. */
 
 import type { PlayerState } from './runner';
-import { floorAt, isFree, standAt } from './world';
+import { SMASH_SPEED, clearOfBuildings, floorAt, isFree, outOfPosts, postAt, smash, standAt, type Post } from './world';
+import { bumpCar, carAt } from './traffic';
 import type { Spec } from './vehicle';
 
 export type RideState = {
@@ -132,7 +133,7 @@ export function dismount(s: PlayerState) {
   let x = r.x;
   let z = r.z;
   for (const side of [0.95, -0.95, 1.6, -1.6]) {
-    if (isFree(r.x + left.x * side, r.z + left.z * side, 0.38, r.y)) {
+    if (isFree(r.x + left.x * side, r.z + left.z * side, 0.38, r.y, 0.26)) {
       x = r.x + left.x * side;
       z = r.z + left.z * side;
       break;
@@ -261,16 +262,39 @@ export function stepRide(r: RideState, spec: Spec, input: RideInput | null, dt: 
   const slide = r.drift * (0.4 + 0.14 * r.steer * r.drift);
   r.slide += (slide - r.slide) * Math.min(1, dt * (r.drift ? 6 : 7));
 
-  /* move, a short step at a time, glancing off what's in the way */
+  /* move, a short step at a time, glancing off what's in the way. Its
+     shape (a few circles nose to tail, turned with the body) meets trees,
+     lamps and cars where they're drawn; fast enough, a tree, a lamp or the
+     Fence goes down instead. */
   const dir = along(r.heading);
+  const body = along(r.heading + r.slide);
   const dist = r.speed * dt;
-  const steps = Math.max(1, Math.ceil(Math.abs(dist) / 0.45));
-  const free = (x: number, z: number) =>
-    isFree(x, z, spec.radius, r.y) && !(r.onDeck && r.y - floorAt(x, z, r.y).y > 1.2);
+  const steps = Math.max(1, Math.ceil(Math.abs(dist) / 0.3));
+  const hit = (x: number, z: number): Post | 'wall' | null => {
+    if (!clearOfBuildings(x, z, spec.radius, r.y) || (r.onDeck && r.y - floorAt(x, z, r.y).y > 1.2)) return 'wall';
+    for (const [a, rad] of spec.footprint) {
+      const p = postAt(x + body.x * a, z + body.z * a, rad, r.y);
+      if (p) return p;
+      const car = carAt(x + body.x * a, z + body.z * a, rad, r.y);
+      if (car) {
+        bumpCar(car, dir.x * r.speed, dir.z * r.speed);
+        return 'wall';
+      }
+    }
+    return null;
+  };
+  const free = (x: number, z: number) => !hit(x, z);
   for (let i = 0; i < steps; i++) {
     const dx = (dir.x * dist) / steps;
     const dz = (dir.z * dist) / steps;
-    if (free(r.x + dx, r.z + dz)) {
+    let what = hit(r.x + dx, r.z + dz);
+    // ploughing through: each thing knocked down takes some speed with it
+    while (what && what !== 'wall' && Math.abs(r.speed) >= SMASH_SPEED && smash(what, dir.x * r.speed, dir.z * r.speed)) {
+      r.speed *= what.kind === 'tree' ? 0.74 : what.kind === 'lamp' ? 0.9 : 0.86;
+      r.bump = Math.max(r.bump, what.kind === 'tree' ? 0.75 : 0.45);
+      what = hit(r.x + dx, r.z + dz);
+    }
+    if (!what) {
       r.x += dx;
       r.z += dz;
       continue;
@@ -295,40 +319,59 @@ export function stepRide(r: RideState, spec: Spec, input: RideInput | null, dt: 
       break;
     }
   }
+  // turning on the spot can swing the nose into a trunk: ease back out
+  for (const [a, rad] of spec.footprint) {
+    const out = outOfPosts(r.x + body.x * a, r.z + body.z * a, rad, r.y);
+    if (out && clearOfBuildings(r.x + out[0], r.z + out[1], spec.radius, r.y)) {
+      r.x += out[0];
+      r.z += out[1];
+    }
+  }
   r.bump = Math.max(0, r.bump - dt * 3);
   r.rolled += r.speed * dt;
 
-  /* up and down: follow the floor, fly off crests and kerbs */
-  const floor = standAt(r.x, r.z, r.y);
+  /* attitude, then height: pitched to the slope under the wheels (a kart
+     rolls with it too), then resting on whichever wheel the ground is
+     highest under at that pitch, so on a dip or a bank none of them sinks
+     into the ground; following the floor, flying off crests and kerbs */
+  const half = spec.wheelbase / 2;
+  const fy = standAt(r.x + dir.x * half, r.z + dir.z * half, r.y + 0.6).y;
+  const by = standAt(r.x - dir.x * half, r.z - dir.z * half, r.y + 0.6).y;
+  const centre = standAt(r.x, r.z, r.y);
+  if (!r.airborne) r.pitch += (Math.atan2(fy - by, 2 * half) - r.pitch) * Math.min(1, dt * 14);
+  else r.pitch += (clamp(r.vy * 0.025, -0.25, 0.2) - r.pitch) * Math.min(1, dt * 3);
+  const lift = Math.sin(r.pitch) * half;
+  let rest = Math.max(centre.y, fy - lift, by + lift);
+  let roll = 0;
+  if (spec.track > 0) {
+    const side = { x: -dir.z, z: dir.x };
+    const ly = standAt(r.x - side.x * spec.track, r.z - side.z * spec.track, r.y + 0.6).y;
+    const ry = standAt(r.x + side.x * spec.track, r.z + side.z * spec.track, r.y + 0.6).y;
+    if (!r.airborne) roll = -Math.atan2(ly - ry, 2 * spec.track);
+    // banked left, the left wheels are lower
+    const bank = Math.sin(r.lean) * spec.track;
+    rest = Math.max(rest, ly + bank, ry - bank);
+  }
   if (r.airborne) {
     r.vy -= GRAVITY * dt;
     r.y += r.vy * dt;
-    if (r.y <= floor.y) {
-      r.y = floor.y;
+    if (r.y <= rest) {
+      r.y = rest;
       r.vy = 0;
       r.airborne = false;
-      r.onDeck = floor.deck;
+      r.onDeck = centre.deck;
       r.groundVy = 0;
     }
-  } else if (r.y - floor.y > 0.45) {
+  } else if (r.y - rest > 0.45) {
     r.airborne = true;
     r.vy = clamp(r.groundVy, 0, 7);
   } else {
-    const ny = r.y + (floor.y - r.y) * Math.min(1, dt * 22);
+    // never below the wheels; eased down onto them
+    const ny = Math.max(rest, r.y + (rest - r.y) * Math.min(1, dt * 22));
     r.groundVy += ((ny - r.y) / dt - r.groundVy) * Math.min(1, dt * 12);
     r.y = ny;
-    r.onDeck = floor.deck;
+    r.onDeck = centre.deck;
   }
-
-  /* attitude: pitched to the slope under the wheels, banked into the turn */
-  const half = spec.wheelbase / 2;
-  if (!r.airborne) {
-    const fy = standAt(r.x + dir.x * half, r.z + dir.z * half, r.y + 0.6).y;
-    const by = standAt(r.x - dir.x * half, r.z - dir.z * half, r.y + 0.6).y;
-    r.pitch += (Math.atan2(fy - by, 2 * half) - r.pitch) * Math.min(1, dt * 12);
-  } else {
-    r.pitch += (clamp(r.vy * 0.025, -0.25, 0.2) - r.pitch) * Math.min(1, dt * 3);
-  }
-  const lean = clamp((r.yawRate * r.speed) / 9.8, -1, 1) * 0.8 * spec.lean;
+  const lean = clamp((r.yawRate * r.speed) / 9.8, -1, 1) * 0.8 * spec.lean + roll;
   r.lean += (clamp(lean, -0.6, 0.6) - r.lean) * Math.min(1, dt * 6);
 }

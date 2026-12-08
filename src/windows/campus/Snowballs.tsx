@@ -1,11 +1,15 @@
 /* Snowballs — thrown from the right hand at whatever the middle of the view
    is on, in an arc; they burst in a puff where they land and leave a white
-   splat on the ground or the wall they hit, which melts after a while. */
+   splat on the ground, the wall or the tree trunk they hit, which melts
+   after a while. They burst in a tree's leaves, and on people (who may throw
+   one back) and cars. */
 
 import { useEffect, useMemo } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { solidAt, standAt } from './world';
+import { solidAt, standAt, treeHit } from './world';
+import { hitPerson, personAt, throwsBack, type Person } from './crowd';
+import { carAt } from './traffic';
 import { Particles } from './particles';
 import type { PlayerState } from './runner';
 
@@ -55,7 +59,7 @@ export function Snowballs({ player }: { player: React.RefObject<PlayerState> }) 
       splatMat,
       splats,
       puffs: new Particles(240, 0.12, 9),
-      ball: Array.from({ length: BALLS }, () => ({ p: new THREE.Vector3(), v: new THREE.Vector3(), age: -1 })),
+      ball: Array.from({ length: BALLS }, () => ({ p: new THREE.Vector3(), v: new THREE.Vector3(), age: -1, by: null as Person | null })),
       splat: Array.from({ length: SPLATS }, () => ({ p: new THREE.Vector3(), n: new THREE.Vector3(), size: 1, spin: 0, age: -1 })),
       nextBall: 0,
       nextSplat: 0,
@@ -103,8 +107,21 @@ export function Snowballs({ player }: { player: React.RefObject<PlayerState> }) 
         b.v.y += Math.max(0, s.vy) * 0.4;
         b.p.copy(tmp.hand);
         b.age = 0;
+        b.by = null;
       }
     }
+
+    /* and any thrown back at you */
+    while (throwsBack.length) {
+      const t = throwsBack.pop()!;
+      const b = parts.ball[parts.nextBall];
+      parts.nextBall = (parts.nextBall + 1) % BALLS;
+      b.p.set(t.x, t.y, t.z);
+      b.v.set(t.vx, t.vy, t.vz);
+      b.age = 0;
+      b.by = t.by;
+    }
+    const me = s.mode === 'ride' ? s.ride : s;
 
     /* the balls in flight */
     const o = tmp.o;
@@ -112,8 +129,10 @@ export function Snowballs({ player }: { player: React.RefObject<PlayerState> }) 
       const b = parts.ball[i];
       if (b.age < 0) continue;
       b.age += dt;
-      let hit: 'ground' | 'wall' | null = null;
+      // a wall or a trunk takes a splat; leaves, people and cars just a puff
+      let hit: 'ground' | 'wall' | 'puff' | null = null;
       let floorY = 0;
+      let trunk: { x: number; z: number; nx: number; nz: number } | null = null;
       for (let k = 0; k < 3 && !hit; k++) {
         const h = dt / 3;
         b.v.y -= GRAVITY * h;
@@ -121,6 +140,32 @@ export function Snowballs({ player }: { player: React.RefObject<PlayerState> }) 
         floorY = standAt(b.p.x, b.p.z, b.p.y + 0.4).y;
         if (b.p.y - 0.08 <= floorY) hit = 'ground';
         else if (solidAt(b.p.x, b.p.y, b.p.z)) hit = 'wall';
+        else {
+          const tree = treeHit(b.p.x, b.p.y, b.p.z);
+          if (tree) {
+            hit = tree.trunk ? 'wall' : 'puff';
+            if (tree.trunk) trunk = tree;
+            continue;
+          }
+          const who = personAt(b.p.x, b.p.y, b.p.z, 0.08, b.by ?? undefined);
+          if (who) {
+            hitPerson(who, b.v.x, b.v.z);
+            hit = 'puff';
+          } else if (carAt(b.p.x, b.p.z, 0.08, b.p.y)) hit = 'puff';
+          else if (b.by && s.mode !== 'fly' && Math.hypot(b.p.x - me.x, b.p.z - me.z) < 0.42 && b.p.y > me.y && b.p.y < me.y + 1.9) hit = 'puff';
+        }
+      }
+      if (hit === 'puff') {
+        for (let k = 0; k < 14; k++) {
+          const a = Math.random() * Math.PI * 2;
+          const spread = 1 + Math.random() * 2;
+          const vx = Math.cos(a) * spread - b.v.x * 0.08;
+          const vz = Math.sin(a) * spread - b.v.z * 0.08;
+          parts.puffs.emit(b.p.x, b.p.y, b.p.z, vx, Math.random() * 2, vz, WHITE, 0.9, 0.3 + Math.random() * 0.3);
+        }
+        b.age = -1;
+        parts.balls.setMatrixAt(i, o.matrix.makeScale(0, 0, 0));
+        continue;
       }
       if (hit || b.age > 6) {
         if (hit) {
@@ -129,12 +174,16 @@ export function Snowballs({ player }: { player: React.RefObject<PlayerState> }) 
           if (hit === 'ground') {
             sp.n.set(0, 1, 0);
             sp.p.set(b.p.x, floorY + 0.02, b.p.z);
+          } else if (trunk) {
+            // round the trunk, facing out from it
+            sp.n.set(trunk.nx, 0, trunk.nz);
+            sp.p.set(trunk.x, b.p.y, trunk.z).addScaledVector(sp.n, 0.03);
           } else {
             // the wall faces back the way the ball came
             sp.n.set(-b.v.x, 0, -b.v.z).normalize();
             sp.p.copy(b.p).addScaledVector(b.v.clone().normalize(), -0.14);
           }
-          sp.size = 0.75 + Math.random() * 0.6;
+          sp.size = trunk ? 0.38 + Math.random() * 0.14 : 0.75 + Math.random() * 0.6;
           sp.spin = Math.random() * Math.PI * 2;
           sp.age = 0;
           for (let k = 0; k < 16; k++) {

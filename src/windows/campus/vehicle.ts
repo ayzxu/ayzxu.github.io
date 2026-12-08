@@ -76,8 +76,13 @@ export type Spec = {
   steerAngle: number;
   wheelR: number;
   wheelbase: number;
-  /** body radius, for bumping into things */
+  /** body radius, for keeping off walls */
   radius: number;
+  /** its shape for bumping into trees, lamps and cars: circles [metres
+      ahead of the middle, radius], nose to tail */
+  footprint: [number, number][];
+  /** half the distance between the left and right wheels (0 on two wheels) */
+  track: number;
   /** the rider's hips, in the ride's own space */
   seat: [number, number, number];
   /** the rider's eyes: height and forward offset */
@@ -101,15 +106,45 @@ export function specFor(g: Garage): Spec {
   };
   if (g.body === 'sport') {
     const hip = R + 0.66;
-    return { ...shared, lean: 1, steerAngle: 0.32, wheelbase: 1.36, radius: 0.55, seat: [0, hip, -0.22], eye: [hip + 0.6, 0.12] };
+    return {
+      ...shared,
+      lean: 1,
+      steerAngle: 0.32,
+      wheelbase: 1.36,
+      radius: 0.55,
+      footprint: [[0.72, 0.3], [0, 0.34], [-0.72, 0.3]],
+      track: 0,
+      seat: [0, hip, -0.22],
+      eye: [hip + 0.6, 0.12],
+    };
   }
   if (g.body === 'scooter') {
     const hip = R + 0.66;
-    return { ...shared, lean: 0.8, steerAngle: 0.4, wheelbase: 1.18, radius: 0.5, seat: [0, hip, -0.2], eye: [hip + 0.72, -0.12] };
+    return {
+      ...shared,
+      lean: 0.8,
+      steerAngle: 0.4,
+      wheelbase: 1.18,
+      radius: 0.5,
+      footprint: [[0.6, 0.28], [0, 0.32], [-0.6, 0.28]],
+      track: 0,
+      seat: [0, hip, -0.2],
+      eye: [hip + 0.72, -0.12],
+    };
   }
   const deck = R * 0.6 + 0.12;
   const hip = deck + 0.16;
-  return { ...shared, lean: -0.06, steerAngle: 0.42, wheelbase: 1.24, radius: 0.72, seat: [0, hip, -0.22], eye: [hip + 0.7, -0.28] };
+  return {
+    ...shared,
+    lean: -0.06,
+    steerAngle: 0.42,
+    wheelbase: 1.24,
+    radius: 0.72,
+    footprint: [[0.5, 0.64], [-0.42, 0.64]],
+    track: 0.58,
+    seat: [0, hip, -0.22],
+    eye: [hip + 0.7, -0.28],
+  };
 }
 
 /* --- Saving the choice ---------------------------------------------------------- */
