@@ -53,7 +53,8 @@ import { Sound } from './Sound';
 import { sfx } from './sfx';
 import { sim } from './sim';
 import { PHOTO_FOV, photo } from './photo';
-import { animateRunner, buildRunner, fitRig, poseFigure, poseRider, poseThrow, type FigureRest, type PlayerState, type RunnerAnim } from './runner';
+import { animateRunner, buildRunner, fitRig, poseFigure, poseRider, poseSeated, poseThrow, SEAT_HIPS, type FigureRest, type PlayerState, type RunnerAnim } from './runner';
+import { chessLive, lastMover } from '../../lib/chessLive';
 import { HumanCrowd, loadHumans } from './humans';
 import { airSteer, HOP_WINDOW, strafeGain } from './hop';
 import { SkidMarks } from './skids';
@@ -1317,6 +1318,9 @@ function Runner({
   const prints = useMemo(() => new SkidMarks({ colour: SNOW_MARK, lit: true, count: 600 }), []);
   useEffect(() => () => prints.dispose(), [prints]);
   const printClock = useRef(0);
+  // a move of yours at the chess table: the reach out to the board
+  const chessSeen = useRef(chessLive.version);
+  const chessReach = useRef(1);
   // the same MakeHuman body as the people, once it's here
   const [figure, setFigure] = useState<{ human: HumanCrowd; model: number; rest: FigureRest } | null>(null);
   useEffect(() => {
@@ -1346,7 +1350,7 @@ function Runner({
     printClock.current += dt;
     prints.tick(printClock.current);
     // (lying inside a buggy, nobody sees them; lining up a kick, the camera's behind them)
-    rig.root.visible = (view === 'behind' || s.mode === 'fly' || s.showroom || photo.on || fieldGoal.phase !== 'off') && !(s.mode === 'ride' && body === 'buggy');
+    rig.root.visible = (view === 'behind' || s.mode === 'fly' || s.showroom || photo.on || fieldGoal.phase !== 'off' || !!s.seat) && !(s.mode === 'ride' && body === 'buggy');
     // in photo mode, the runner holds the pose they were caught in
     if (photo.on) return;
 
@@ -1361,6 +1365,18 @@ function Runner({
       f.scale.set(0.75 + 0.35 * t, t * flicker * (i % 2 ? 1.1 : 1), 0.75 + 0.35 * t);
     }
 
+    if (s.mode === 'walk' && s.seat) {
+      // at the chess table: sat facing it, reaching out to move
+      if (chessSeen.current !== chessLive.version) {
+        chessSeen.current = chessLive.version;
+        if (lastMover() === 'user') chessReach.current = 0;
+      }
+      chessReach.current += dt / 0.8;
+      rig.root.position.set(s.seat.x, groundAt(s.seat.x, s.seat.z) + SEAT_HIPS, s.seat.z);
+      rig.root.rotation.set(0, s.seat.facing + Math.PI, 0);
+      poseSeated(rig, anim.current, dt, chessReach.current, 0);
+      return;
+    }
     if (s.mode === 'ride' && seat.current) {
       // sat on the ride, turned and banked with it
       seat.current.getWorldPosition(rig.root.position);
@@ -1418,6 +1434,7 @@ function Runner({
 /* --- Photo mode's free camera ----------------------------------------------------- */
 
 const photoAim = new THREE.Euler(0, 0, 0, 'YXZ');
+const seatCam = new THREE.Vector3();
 
 /** Fly the loose camera: WASD along the view, Space or E up, Q or C down,
     Shift for faster; never into the ground */
@@ -1622,6 +1639,32 @@ function Walker({ player, graphics, spec, reducedMotion, onPlace, onNearFence, o
     if (fieldGoal.phase !== 'off' && s.mode !== 'walk') leaveKick();
     if (s.mode === 'walk' && fieldGoal.phase !== 'off') {
       lineUpKick(s, camera, kickLook.current, dt);
+      kick = 0;
+    } else if (s.mode === 'walk' && s.seat) {
+      // sat at the chess table: still, the camera off past your shoulder so
+      // both players and the board are in view, the board to the left of
+      // the game's panel
+      const t = s.seat;
+      Object.assign(s, { x: t.x, z: t.z, vx: 0, vz: 0, vy: 0, speed: 0, airborne: false, facing: t.facing, yaw: t.facing, turnRate: 0 });
+      s.y = floorAt(t.x, t.z).y;
+      s.lookDX = s.lookDY = 0;
+      s.jump = false;
+      if (CHESS_TABLE) {
+        const { x: cx, z: cz } = CHESS_TABLE;
+        const gy = groundAt(cx, cz);
+        const ax = t.x - cx;
+        const az = t.z - cz;
+        const al = Math.hypot(ax, az) || 1;
+        const [ux, uz] = [ax / al, az / al];
+        seatCam.set(cx + ux * 2.3 - uz * 1.1, gy + 2.05, cz + uz * 2.3 + ux * 1.1);
+        camera.position.lerp(seatCam, Math.min(1, dt * 3));
+        // aim well right of the table, so it and both players sit in the
+        // open left of the view, clear of the game's panel
+        const fx = cx - camera.position.x;
+        const fz = cz - camera.position.z;
+        const fl = Math.hypot(fx, fz) || 1;
+        camera.lookAt(cx - (fz / fl) * 1.25, gy + 0.62, cz + (fx / fl) * 1.25);
+      }
       kick = 0;
     } else if (s.mode === 'walk') {
       s.yaw -= s.lookDX * LOOK;

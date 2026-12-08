@@ -3465,6 +3465,336 @@
   white-space: nowrap;
 }
 
+/* Playing chess at the campus's table: the game in a panel over the right
+   of the view, the table and both players to its left */
+.campus-chess {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  bottom: 40px;
+  width: min(560px, calc(100% - 16px));
+  overflow: auto;
+  align-content: start;
+  pointer-events: auto;
+}
+
+.campus-chess-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+/* Sitting down to play: the challenge (ChessIntro.tsx). A flash, a board
+   spiralling in, the face-off on a diagonal, VS, the text box; then it
+   opens out onto the table. Timed against --intro (3.6 s). */
+.chess-intro {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  overflow: hidden;
+  container-type: size;
+  font-family: "Press Start 2P", monospace;
+  cursor: pointer;
+  animation: chess-intro-out 0.4s ease-in 3.2s forwards;
+}
+
+@keyframes chess-intro-out {
+  to {
+    opacity: 0;
+    transform: scale(1.18);
+    filter: blur(2px);
+  }
+}
+
+.chess-intro-flash {
+  position: absolute;
+  inset: 0;
+  background: #ffffff;
+  opacity: 0;
+  animation: chess-intro-flash 0.36s linear;
+}
+
+@keyframes chess-intro-flash {
+  0%,
+  30%,
+  75%,
+  100% {
+    opacity: 0;
+  }
+  15%,
+  55% {
+    opacity: 1;
+  }
+}
+
+/* the board, laid square by square from the edges in */
+.chess-intro-board {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  grid-template-rows: repeat(8, 1fr);
+}
+
+.chess-intro-board span {
+  transform: scale(0) rotate(-90deg);
+  animation: chess-intro-square 0.22s cubic-bezier(0.3, 1.5, 0.6, 1) forwards;
+}
+
+.chess-intro-board .light {
+  background: #eee3c8;
+}
+
+.chess-intro-board .dark {
+  background: #44633a;
+}
+
+@keyframes chess-intro-square {
+  to {
+    transform: scale(1.04) rotate(0deg);
+  }
+}
+
+/* the face-off: you from the left, them from the right, cut on the diagonal */
+.chess-intro-duel {
+  position: absolute;
+  inset: 0;
+  animation: chess-intro-shake 0.28s linear 1.34s;
+}
+
+@keyframes chess-intro-shake {
+  20% {
+    transform: translate(-1.2cqw, 0.8cqh);
+  }
+  40% {
+    transform: translate(1cqw, -1cqh);
+  }
+  60% {
+    transform: translate(-0.6cqw, 0.4cqh);
+  }
+  80% {
+    transform: translate(0.4cqw, -0.2cqh);
+  }
+}
+
+.chess-intro-side {
+  position: absolute;
+  inset: 0;
+  animation: 0.32s cubic-bezier(0.2, 0.9, 0.3, 1.1) 1.12s both;
+}
+
+.chess-intro-you {
+  clip-path: polygon(0 0, 100% 0, 0 100%);
+  background: linear-gradient(135deg, #1d3f8f, #0d1f4d 70%);
+  animation-name: chess-intro-from-left;
+}
+
+.chess-intro-them {
+  clip-path: polygon(100% 0, 100% 100%, 0 100%);
+  background: linear-gradient(135deg, #7a0d1d 30%, #c41230);
+  animation-name: chess-intro-from-right;
+}
+
+@keyframes chess-intro-from-left {
+  from {
+    transform: translateX(-105%);
+  }
+}
+
+@keyframes chess-intro-from-right {
+  from {
+    transform: translateX(105%);
+  }
+}
+
+.chess-intro-piece {
+  position: absolute;
+  font-size: 34cqh;
+  line-height: 1;
+  color: #ffffff;
+  text-shadow:
+    0 0 0 #000000,
+    0.6cqh 0.6cqh 0 #000000;
+  animation: chess-intro-bob 0.9s ease-in-out 1.5s infinite alternate;
+}
+
+.chess-intro-you .chess-intro-piece {
+  left: 9cqw;
+  top: 6cqh;
+}
+
+.chess-intro-them .chess-intro-piece {
+  right: 9cqw;
+  bottom: 24cqh;
+  color: #111111;
+  text-shadow: 0.6cqh 0.6cqh 0 #ffffff;
+}
+
+@keyframes chess-intro-bob {
+  to {
+    transform: translateY(-1.6cqh) rotate(-3deg);
+  }
+}
+
+.chess-intro-plate {
+  position: absolute;
+  display: grid;
+  gap: 6px;
+  padding: 8px 12px;
+  background: #ffffff;
+  color: #000000;
+  border: 3px solid #000000;
+  box-shadow: 4px 4px 0 #000000;
+  font-size: clamp(9px, 1.6cqw, 15px);
+}
+
+.chess-intro-plate small {
+  font-size: 0.6em;
+}
+
+.chess-intro-you .chess-intro-plate {
+  left: 34cqw;
+  top: 14cqh;
+}
+
+.chess-intro-them .chess-intro-plate {
+  right: 34cqw;
+  bottom: 36cqh;
+  text-align: right;
+}
+
+/* speed lines across both, once VS lands */
+.chess-intro-lines {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background: repeating-linear-gradient(180deg, transparent 0 2.2cqh, rgba(255, 255, 255, 0.35) 2.2cqh 2.5cqh, transparent 2.5cqh 5.4cqh);
+  mix-blend-mode: screen;
+  animation:
+    chess-intro-lines-in 0.1s linear 1.32s forwards,
+    chess-intro-lines-run 0.35s linear 1.32s infinite;
+}
+
+@keyframes chess-intro-lines-in {
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes chess-intro-lines-run {
+  from {
+    background-position: 0 0;
+    transform: translateX(-6cqw) skewX(-20deg);
+  }
+  to {
+    background-position: 0 5.4cqh;
+    transform: translateX(6cqw) skewX(-20deg);
+  }
+}
+
+.chess-intro-vs {
+  position: absolute;
+  left: 50%;
+  top: 42%;
+  translate: -50% -50%;
+  font-size: clamp(28px, 11cqh, 96px);
+  color: #f2b705;
+  -webkit-text-stroke: 3px #000000;
+  text-shadow: 6px 6px 0 #000000;
+  opacity: 0;
+  animation: chess-intro-vs 0.36s cubic-bezier(0.2, 1.6, 0.4, 1) 1.28s forwards;
+}
+
+@keyframes chess-intro-vs {
+  from {
+    opacity: 1;
+    transform: scale(4) rotate(-14deg);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) rotate(-6deg);
+  }
+}
+
+/* the text box, typed out */
+.chess-intro-text {
+  position: absolute;
+  left: 4%;
+  right: 4%;
+  bottom: 4%;
+  margin: 0;
+  padding: 14px 18px;
+  background: #ffffff;
+  color: #000000;
+  border: 5px double #000000;
+  box-shadow: 0 0 0 3px #ffffff;
+  font-size: clamp(8px, 1.5cqw, 13px);
+  line-height: 1.6;
+  opacity: 0;
+  animation: chess-intro-lines-in 0.12s linear 2.05s forwards;
+}
+
+.chess-intro-text span {
+  display: inline-block;
+  max-width: 100%;
+  width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  vertical-align: bottom;
+  animation: chess-intro-type 0.9s steps(var(--chars)) 2.12s forwards;
+}
+
+@keyframes chess-intro-type {
+  to {
+    width: calc(var(--chars) * 1ch);
+  }
+}
+
+.chess-intro-text i {
+  font-style: normal;
+  margin-left: 6px;
+  opacity: 0;
+  animation: chess-intro-blink 0.5s steps(1) 3.05s infinite;
+}
+
+@keyframes chess-intro-blink {
+  50% {
+    opacity: 1;
+  }
+}
+
+/* the 1984 desktop sees it in black and white, like everything else */
+:root[data-theme="classic"] .chess-intro {
+  filter: grayscale(1) contrast(1.25);
+}
+
+:root[data-theme="classic"] .chess-intro {
+  animation-name: chess-intro-out-classic;
+}
+
+@keyframes chess-intro-out-classic {
+  to {
+    opacity: 0;
+    transform: scale(1.18);
+  }
+}
+
+/* Full screen, paused: Resume and the way out, above the settings */
+.campus-pause {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #000000;
+}
+
+.campus-pause .campus-panel-title {
+  flex: 1 1 100%;
+  margin: 0;
+}
+
 /* A window whose code is still on its way (the first open, before the
    background fetch has it) */
 .window-loading {

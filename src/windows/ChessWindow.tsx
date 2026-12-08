@@ -257,7 +257,7 @@ export default function ChessWindow() {
   const [userColor, setUserColor] = useState<UserColor>('white');
   const [fen, setFen] = useState(START_FEN);
   // the campus's chess table shows this game
-  useEffect(() => publishChess(fen), [fen]);
+  useEffect(() => publishChess(fen, userColor), [fen, userColor]);
   const [history, setHistory] = useState<string[]>([]);
   const [status, setStatus] = useState<Status>({ kind: 'playing' });
   const [selected, setSelected] = useState<Square | null>(null);
