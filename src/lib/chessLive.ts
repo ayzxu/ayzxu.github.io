@@ -9,10 +9,20 @@ export const chessLive = {
   fen: START_POSITION,
   /** bumped whenever it changes */
   version: 0,
+  /** the side the visitor plays (Andy plays the other) */
+  userColor: 'white' as 'white' | 'black',
 };
 
-export function publishChess(fen: string) {
-  if (fen === chessLive.fen) return;
+export function publishChess(fen: string, userColor: 'white' | 'black' = chessLive.userColor) {
+  if (fen === chessLive.fen && userColor === chessLive.userColor) return;
   chessLive.fen = fen;
+  chessLive.userColor = userColor;
   chessLive.version++;
+}
+
+/** Who made the move that just changed the position (null for a new game) */
+export function lastMover(): 'user' | 'andy' | null {
+  if (chessLive.fen === START_POSITION) return null;
+  const toMove = chessLive.fen.split(' ')[1] === 'w' ? 'white' : 'black';
+  return toMove === chessLive.userColor ? 'andy' : 'user';
 }

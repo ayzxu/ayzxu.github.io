@@ -16,7 +16,7 @@
    filtering), the view (field of view, bobbing, brightness, vignette,
    sharpness) and the controls (mouse sensitivity, inverted look). */
 
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Canvas } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useSettings } from '../../lib/settings';
@@ -24,7 +24,9 @@ import { launchQuery } from '../../lib/launchQuery';
 import CampusScene, { type HudEls } from './CampusScene';
 import { initialPlayer, parkBeside, type Mode, type PlayerState } from './runner';
 import { dismount, mount, syncRider } from './drive';
-import { CHESS_TABLE, LANDMARKS, floorAt, isFree, viewpointFor } from './world';
+import { CHESS_SEAT, CHESS_TABLE, LANDMARKS, floorAt, isFree, viewpointFor } from './world';
+import ChessIntro from './ChessIntro';
+import { chessLive } from '../../lib/chessLive';
 import { LOOK_LABEL, PHOTO_FOV, forgetSharedView, photo, readSharedView, shareLink, type Look, type SharedView } from './photo';
 import {
   MESSAGE_MAX,
@@ -213,6 +215,15 @@ const pct = (v: number) => `${Math.round(v * 100)}%`;
 type Panel = 'settings' | 'garage' | 'paint' | null;
 /** the Go to… entry for the chess table */
 const CHESS = '__chess';
+/** Andy Chess, played at the table in a panel over the view (its own chunk) */
+const ChessApp = lazy(() => import('../ChessWindow'));
+// (the chess app is loaded while the challenge plays)
+const loadChessApp = () => import('../ChessWindow');
+
+/** The browser's Keyboard Lock (Chrome, Edge): in full screen, Esc comes to
+    the page instead of leaving full screen (held down, it still leaves) */
+type KeyboardLock = { lock?: (keys: string[]) => Promise<void>; unlock?: () => void };
+const keyboardLock = () => (navigator as Navigator & { keyboard?: KeyboardLock }).keyboard;
 
 /** The race's clock, the split against the best run at the last gate, and
     the section you're in with what to do there. Written straight to the page
@@ -323,7 +334,7 @@ function KickHud({ touch, onChange }: { touch: boolean; onChange: () => void }) 
   );
 }
 
-export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: 'chess') => void } = {}) {
+export default function CampusWindow() {
   const { theme } = useSettings();
   const graphics = useCampusGraphics();
   const reducedMotion = useMedia('(prefers-reduced-motion: reduce)');
@@ -373,6 +384,11 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: 'ch
   const [flash, setFlash] = useState(0);
   const [note, setNote] = useState<string | null>(null);
   const [full, setFull] = useState(false);
+  const fullRef = useRef(false);
+  /** the cursor was freed by us (a panel, the chess table), not by Esc */
+  const selfUnlock = useRef(false);
+  /** what the pointer-lock listener needs to know, kept current */
+  const pauseable = useRef(true);
   const hud = useRef<HudEls>({ speed: null, drift: null, fuel: null, fps: null, hop: null, hopSpeed: null, hopChain: null });
   const [race, setRace] = useState<Phase>('off');
   const root = useRef<HTMLDivElement>(null);
@@ -382,10 +398,33 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: 'ch
   const onNearField = useCallback((near: boolean) => setNearField(near), []);
   const onNearChess = useCallback((near: boolean) => setNearChess(near), []);
   // at the chess table: the Chess app opens on the desktop, the mouse freed for it
+  // sat at the chess table, playing whoever's there
+  const [seated, setSeated] = useState(false);
+  // and the challenge before the game (not under reduced motion)
+  const [intro, setIntro] = useState(false);
   const playChess = () => {
-    if (!onOpenWindow) return;
-    if (document.pointerLockElement) document.exitPointerLock();
-    onOpenWindow('chess');
+    const s = player.current;
+    if (!CHESS_TABLE || s.mode !== 'walk') return;
+    const { x, z, yaw } = CHESS_TABLE;
+    s.seat = { x: x + Math.sin(yaw) * CHESS_SEAT, z: z + Math.cos(yaw) * CHESS_SEAT, facing: yaw };
+    setPanel(null);
+    unlock();
+    setSeated(true);
+    setIntro(!reducedMotion);
+    void loadChessApp();
+  };
+  const standUp = () => {
+    const s = player.current;
+    if (s.seat && CHESS_TABLE) {
+      // a step back from the seat, still facing the table
+      const { x, z, yaw } = CHESS_TABLE;
+      const back = CHESS_SEAT + 0.8;
+      Object.assign(s, { x: x + Math.sin(yaw) * back, z: z + Math.cos(yaw) * back, facing: yaw, yaw, pitch: -0.2 });
+    }
+    s.seat = null;
+    setSeated(false);
+    setIntro(false);
+    focusView();
   };
   const onKickChange = useCallback(() => {
     setKicking(kick.phase);
@@ -424,7 +463,14 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: 'ch
   const canFull = typeof document !== 'undefined' && !!document.fullscreenEnabled;
   useEffect(() => {
     const el = root.current;
-    const onChange = () => setFull(!!el && document.fullscreenElement === el);
+    const onChange = () => {
+      const on = !!el && document.fullscreenElement === el;
+      setFull(on);
+      fullRef.current = on;
+      // in full screen Esc pauses (where the browser lets the page have it)
+      if (on) void keyboardLock()?.lock?.(['Escape']).catch(() => {});
+      else keyboardLock()?.unlock?.();
+    };
     document.addEventListener('fullscreenchange', onChange);
     return () => {
       document.removeEventListener('fullscreenchange', onChange);
@@ -446,7 +492,13 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: 'ch
   /* --- Pointer lock: click in, and the mouse turns the view --------------- */
   useEffect(() => {
     const el = root.current;
-    const onChange = () => setLocked(!!el && document.pointerLockElement === el);
+    const onChange = () => {
+      const on = !!el && document.pointerLockElement === el;
+      setLocked(on);
+      // in full screen, the browser taking the cursor back (Esc) pauses
+      if (!on && fullRef.current && !selfUnlock.current && pauseable.current) setPanel('settings');
+      selfUnlock.current = false;
+    };
     const onMove = (e: MouseEvent) => {
       if (!el || document.pointerLockElement !== el) return;
       const g = getCampusGraphics();
@@ -478,8 +530,41 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: 'ch
     }
   };
   const unlock = () => {
-    if (document.pointerLockElement === root.current) document.exitPointerLock();
+    if (document.pointerLockElement !== root.current) return;
+    selfUnlock.current = true;
+    document.exitPointerLock();
   };
+  // Esc in full screen: the cursor free, and the settings, with a way out
+  const pause = () => {
+    unlock();
+    setPanel('settings');
+  };
+  const resume = () => {
+    setPanel(null);
+    lock();
+    focusView();
+  };
+  useEffect(() => {
+    pauseable.current = !panel && !shooting && !seated;
+  });
+  // sat at the table, focus may be anywhere (the board, the desktop): any
+  // key skips the challenge, and Esc stands you up, wherever it's pressed
+  const standRef = useRef(standUp);
+  standRef.current = standUp;
+  useEffect(() => {
+    if (!seated) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (intro) {
+        e.preventDefault();
+        setIntro(false);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        standRef.current();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [seated, intro]);
 
   const openPanel = (p: Exclude<Panel, null>) => {
     const next = panel === p ? null : p;
@@ -563,10 +648,19 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: 'ch
   };
 
   const goTo = (name: string) => {
-    const l = name === CHESS && CHESS_TABLE ? { n: name, x: CHESS_TABLE.x, z: CHESS_TABLE.z } : LANDMARKS.find((m) => m.n === name);
+    const l = name === CHESS && CHESS_TABLE ? { n: 'The chess table', x: CHESS_TABLE.x, z: CHESS_TABLE.z } : LANDMARKS.find((m) => m.n === name);
     if (!l) return;
     if (kick.phase !== 'off') endFieldGoal();
-    const v = viewpointFor(l.x, l.z, l.n);
+    // the chess table: a step behind your seat, facing it, in reach of a game
+    const v =
+      name === CHESS && CHESS_TABLE
+        ? {
+            x: CHESS_TABLE.x + Math.sin(CHESS_TABLE.yaw) * (CHESS_SEAT + 1),
+            z: CHESS_TABLE.z + Math.cos(CHESS_TABLE.yaw) * (CHESS_SEAT + 1),
+            yaw: CHESS_TABLE.yaw,
+            pitch: -0.28,
+          }
+        : viewpointFor(l.x, l.z, l.n);
     const behind = graphics.view === 'behind';
     const floor = floorAt(v.x, v.z);
     const s = player.current;
@@ -586,7 +680,7 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: 'ch
       pitch: behind ? THREE.MathUtils.clamp(v.pitch - 0.1, -1.1, 0.5) : v.pitch,
       camY: floor.y + 1.75,
       mode: (riding ? 'ride' : 'walk') as Mode,
-      goal: { n: name, x: v.x, z: v.z },
+      goal: { n: l.n, x: v.x, z: v.z },
     });
     if (riding) {
       Object.assign(s.ride, { x: v.x, z: v.z, y: floor.y, onDeck: floor.deck, heading: v.yaw, speed: 0, vy: 0, airborne: false });
@@ -666,9 +760,21 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: 'ch
   /* --- Keyboard: only while the view itself has focus, so Space, the arrows
      and the letters still work the HUD's buttons, menus and sliders -------- */
   const onKeyDown = (e: React.KeyboardEvent) => {
+    // at the chess table, Esc stands you up; nothing else plays meanwhile
+    // (sat at the chess table, the window-wide listener has the keys)
+    if (seated) return;
     if (e.key === 'Escape' && panel) {
-      setPanel(null);
-      focusView();
+      e.preventDefault();
+      if (full && panel === 'settings') resume();
+      else {
+        setPanel(null);
+        focusView();
+      }
+      return;
+    }
+    if (e.key === 'Escape' && full && !shooting) {
+      e.preventDefault();
+      pause();
       return;
     }
     // (with the pointer locked, the browser keeps Esc to give the cursor back)
@@ -848,8 +954,8 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: 'ch
     mode === 'fly'
       ? `${locked ? 'Move the mouse' : 'Click, then move the mouse'} to turn and climb · scroll to zoom`
       : mode === 'ride'
-        ? `${locked ? '' : 'Click to look around · '}W go · S brake · A D steer · hold Shift to drift, let go to boost · E get off${locked ? ' · Esc frees the cursor' : ''}`
-        : `${locked ? '' : 'Click to look around · '}WASD run · Shift sprint · Space ${jetOn ? 'jump, hold to fly' : 'jump (hold it and swap A/D in the air to bhop)'} · F throw · E ride · J jetpack · V view · P photo · M ${muted ? 'unmute' : 'mute'}${locked ? ' · Esc frees the cursor' : ''}`;
+        ? `${locked ? '' : 'Click to look around · '}W go · S brake · A D steer · hold Shift to drift, let go to boost · E get off${locked ? (full ? ' · Esc pauses' : ' · Esc frees the cursor') : ''}`
+        : `${locked ? '' : 'Click to look around · '}WASD run · Shift sprint · Space ${jetOn ? 'jump, hold to fly' : 'jump (hold it and swap A/D in the air to bhop)'} · F throw · E ride · J jetpack · V view · P photo · M ${muted ? 'unmute' : 'mute'}${locked ? (full ? ' · Esc pauses' : ' · Esc frees the cursor') : ''}`;
 
   return (
     <div
@@ -912,7 +1018,31 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: 'ch
           />
         )}
 
-        {!shooting && (
+        {seated && intro && (
+          <ChessIntro
+            you="You"
+            them="The Regular"
+            themNote="Plays like Andy · ~1900"
+            userWhite={chessLive.userColor === 'white'}
+            volume={muted ? 0 : graphics.volume}
+            onDone={() => setIntro(false)}
+          />
+        )}
+        {seated && !intro && (
+          <div className="campus-panel campus-chess" role="dialog" aria-label="Chess at the table">
+            <div className="campus-chess-head">
+              <p className="campus-panel-title">At the chess table</p>
+              <button type="button" className="mac-button" onClick={standUp}>
+                Stand up
+              </button>
+            </div>
+            <Suspense fallback={<p className="window-loading">Setting out the pieces…</p>}>
+              <ChessApp />
+            </Suspense>
+          </div>
+        )}
+
+        {!shooting && !seated && (
           <div className="campus-side">
             <div className="campus-actions">
               {nearFence && mode !== 'fly' && (
@@ -953,7 +1083,7 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: 'ch
                   {jetOn ? 'Jetpack on' : 'Jetpack'}
                 </button>
               )}
-              {mode === 'walk' && nearChess && onOpenWindow && (
+              {mode === 'walk' && nearChess && (
                 <button type="button" className="mac-button" onClick={playChess}>
                   Play chess
                 </button>
@@ -1135,6 +1265,17 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: 'ch
 
             {panel === 'settings' && (
               <div className="campus-panel campus-settings" id="campus-settings" role="dialog" aria-label="Settings">
+                {full && (
+                  <div className="campus-pause">
+                    <p className="campus-panel-title">Paused</p>
+                    <button type="button" className="mac-button default" onClick={resume}>
+                      Resume
+                    </button>
+                    <button type="button" className="mac-button" onClick={toggleFull}>
+                      Exit full screen
+                    </button>
+                  </div>
+                )}
                 <p className="campus-panel-title">Graphics</p>
                 <Segmented<Quality>
                   label="Quality"

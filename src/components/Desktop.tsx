@@ -798,7 +798,7 @@ function renderWindow(
     case 'campus':
       return (
         <Suspense fallback={<p className="campus-loading">Opening the campus…</p>}>
-          <CampusWindow onOpenWindow={onOpenWindow} />
+          <CampusWindow />
         </Suspense>
       );
     case 'aboutmac':

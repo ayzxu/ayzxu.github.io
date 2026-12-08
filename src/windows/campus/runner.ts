@@ -43,6 +43,8 @@ export type PlayerState = {
   jump: boolean;
   /** bunny hopping: the chain, and the timing of landings and presses */
   hop: HopState;
+  /** sat at the chess table: where, and facing it (null on your feet) */
+  seat: { x: number; z: number; facing: number } | null;
   /** the way the runner faces: 0 is north (−z), positive turns west */
   facing: number;
   /** how fast the facing is turning, rad/s (the body leans into it) */
@@ -99,6 +101,7 @@ export function initialPlayer(): PlayerState {
     onDeck: false,
     jump: false,
     hop: initialHop(),
+    seat: null,
     facing: toward,
     turnRate: 0,
     yaw: toward,
@@ -686,6 +689,49 @@ export function poseRider(rig: Rig, a: RunnerAnim, body: Body, steer: number, le
   }
   rig.spine.rotation.set(P.spine + buzz * 2, steer * 0.08, -lean * 0.35);
   rig.neck.rotation.set(P.neck, steer * 0.28, lean * 0.45);
+}
+
+/** Sat at a table, leaning over the board, forearms on the edge */
+const SEATED: RiderPose = { spine: 0.26, hip: -1.5, splay: 0.14, knee: 1.5, ankle: -0.05, shoulder: -0.62, armSplay: 0.2, elbow: -1.0, neck: 0.36 };
+/** Height of the hips over the ground on a chess table's seat */
+export const SEAT_HIPS = 0.55;
+
+/**
+ * Pose someone sat at a chess table (rig.root at the hips, facing it):
+ * breathing, the head drifting over the board; `reach` 0…1 is a move being
+ * made (the right hand out to the board and back; 1 or more is none), and
+ * `think` 0…1 the chin coming down onto the left hand.
+ */
+export function poseSeated(rig: Rig, a: RunnerAnim, dt: number, reach: number, think: number) {
+  a.time += dt;
+  a.air = 0;
+  a.bank = 0;
+  const P = SEATED;
+  const breathe = Math.sin(a.time * 1.7) * 0.004;
+  rig.body.position.set(0, breathe, 0);
+  rig.pelvis.rotation.set(0, 0, 0);
+  for (let i = 0; i < 2; i++) {
+    const side = i === 0 ? 1 : -1;
+    rig.hip[i].rotation.set(P.hip, 0, side * P.splay);
+    rig.knee[i].rotation.x = P.knee;
+    rig.ankle[i].rotation.x = P.ankle;
+    rig.shoulder[i].rotation.set(P.shoulder, 0, side * P.armSplay);
+    rig.elbow[i].rotation.x = P.elbow;
+  }
+  if (reach < 1) {
+    // out over the board, and back
+    const u = Math.sin(Math.max(0, reach) * Math.PI);
+    rig.shoulder[1].rotation.x = mix(P.shoulder, -1.3, u);
+    rig.shoulder[1].rotation.z = mix(-P.armSplay, 0.06, u);
+    rig.elbow[1].rotation.x = mix(P.elbow, -0.12, u);
+  }
+  if (think > 0) {
+    rig.shoulder[0].rotation.x = mix(P.shoulder, -0.9, think);
+    rig.shoulder[0].rotation.z = mix(P.armSplay, 0.02, think);
+    rig.elbow[0].rotation.x = mix(P.elbow, -2.25, think);
+  }
+  rig.spine.rotation.set(P.spine + breathe * 2 + reach * 0, 0, 0);
+  rig.neck.rotation.set(P.neck + Math.sin(a.time * 0.4) * 0.05 - think * 0.08, Math.sin(a.time * 0.27) * 0.14, think * 0.08);
 }
 
 /** The throwing arm, over the top of whatever else the body is doing: a
