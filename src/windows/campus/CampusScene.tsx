@@ -1,7 +1,8 @@
 /* CampusScene — everything inside the campus canvas: the sky and the light
    for the time of day, the ground and its paths and bridges, the buildings,
    trees, lamps and grass, the landmarks, the runner (on foot, on the
-   jetpack, or riding), the ride, snowballs, and the camera that follows
+   jetpack, or riding), the ride, snowballs, the people and the traffic,
+   the shards of whatever you've knocked down, and the camera that follows
    (or the flyover). Modern finishes it in full colour, Classic in one bit
    (Effects.tsx). */
 
@@ -15,22 +16,34 @@ import {
   BUILDINGS,
   FENCE,
   FENCE_CENTRE,
+  FENCE_PIECES,
   LAMPS,
   LANDMARKS,
+  SMASH_SPEED,
   TREES,
   bridgeGeometry,
   buildingGeometry,
+  clearOfBuildings,
+  damage,
   floorAt,
   groundAt,
   isFree,
   lotGeometry,
+  outOfPosts,
   pathGeometry,
   placeNear,
+  postAt,
+  smash,
   solidAt,
   standAt,
   terrainGeometry,
   type BuildingStyle,
 } from './world';
+import { carAt } from './traffic';
+import { outOfPeople } from './crowd';
+import { Traffic } from './Traffic';
+import { Crowd } from './Crowd';
+import { Shatter } from './Shatter';
 import { animateRunner, buildRunner, poseRider, poseThrow, type PlayerState, type RunnerAnim } from './runner';
 import { along, stepRide, syncRider, type RideInput } from './drive';
 import { specFor, type Garage, type Spec } from './vehicle';
@@ -38,8 +51,7 @@ import { Ride } from './Ride';
 import { Snowballs } from './Snowballs';
 import {
   CROWN_SHAPES,
-  LEAF_MODERN,
-  LEAF_TURNING_FROM,
+  leafColour,
   ROOF_COLOURS,
   createGrass,
   crownGeometry,
@@ -73,6 +85,8 @@ const JET_THRUST = 31;
 const JET_CLIMB = 9;
 const JET_FUEL = 6;
 const JET_CEILING = 180;
+/* The runner's body, for bumping into trunks, lamp posts, people and cars */
+const BODY = 0.25;
 /* Radians of turn per pixel of mouse (the window scales it by sensitivity) */
 const LOOK = 0.0042;
 
@@ -155,6 +169,9 @@ export default function CampusScene({
       <Ride player={player} garage={garage} seat={seat} modern={modern} />
       <Runner player={player} view={graphics.view} seat={seat} body={garage.body} />
       <Snowballs player={player} />
+      <Crowd player={player} walkers={quality.crowd} still={reducedMotion} />
+      <Traffic player={player} light={light} count={quality.traffic} modern={modern} />
+      <Shatter player={player} modern={modern} fenceColour={fenceColour} />
       {modern && quality.grass > 0 && <Grass count={quality.grass} still={reducedMotion} />}
       <HudFeed player={player} hud={hud} />
       <Anisotropy level={graphics.aniso} modern={modern} garage={garage} />
@@ -569,7 +586,8 @@ function Buildings({ modern, light }: { modern: boolean; light: React.RefObject<
 
 /* --- Trees ------------------------------------------------------------------------- */
 
-const CLASSIC_LEAF = ['#6a6a6a', '#5a5a5a', '#747474', '#626262'];
+/** Seconds a tree takes to grow back (or a lamp or the Fence to go back up) */
+const GROW = 1.6;
 
 function Trees({ modern, still }: { modern: boolean; still: boolean }) {
   const crownRefs = useRef<(THREE.InstancedMesh | null)[]>([]);
@@ -593,49 +611,80 @@ function Trees({ modern, still }: { modern: boolean; still: boolean }) {
     [crowns, trunkGeo, crownMat, trunkMat],
   );
 
-  // which crown shape each tree gets
+  // which crown shape each tree gets, and its place in that shape's mesh
   const byShape = useMemo(() => {
     const out: number[][] = CROWN_SHAPES.map(() => []);
-    TREES.forEach(([x, z], i) => out[(Math.abs(Math.floor(x * 7 + z * 3)) + i) % CROWN_SHAPES.length].push(i));
-    return out;
+    const slot: [number, number][] = [];
+    TREES.forEach(([x, z], i) => {
+      const k = (Math.abs(Math.floor(x * 7 + z * 3)) + i) % CROWN_SHAPES.length;
+      slot[i] = [k, out[k].length];
+      out[k].push(i);
+    });
+    return { out, slot };
   }, []);
 
+  const tmp = useMemo(
+    () => ({ m: new THREE.Matrix4(), q: new THREE.Quaternion(), p: new THREE.Vector3(), sc: new THREE.Vector3(), up: new THREE.Vector3(0, 1, 0) }),
+    [],
+  );
+  /** Place tree i, grown `k` of the way (0 a stump, 1 whole) */
+  const place = (i: number, k: number) => {
+    const { m, q, p, sc, up } = tmp;
+    const [x, z, s] = TREES[i];
+    const g = groundAt(x, z);
+    q.setFromAxisAngle(up, (i * 2.399) % (Math.PI * 2));
+    const tall = 0.09 + 0.91 * k;
+    m.compose(p.set(x, g, z), q, sc.set(s * (0.6 + 0.4 * k), s * tall, s * (0.6 + 0.4 * k)));
+    trunks.current!.setMatrixAt(i, m);
+    const [shape, j] = byShape.slot[i];
+    q.setFromAxisAngle(up, (i * 1.7) % (Math.PI * 2));
+    const c = 3.1 * s * k;
+    m.compose(p.set(x, g + 5.4 * s * tall, z), q, sc.set(c, c, c));
+    crownRefs.current[shape]!.setMatrixAt(j, m);
+  };
+
   useLayoutEffect(() => {
-    const m = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
-    const p = new THREE.Vector3();
-    const sc = new THREE.Vector3();
-    const up = new THREE.Vector3(0, 1, 0);
     const colour = new THREE.Color();
-    const leaf = modern ? LEAF_MODERN : CLASSIC_LEAF;
-    TREES.forEach(([x, z, s], i) => {
-      q.setFromAxisAngle(up, (i * 2.399) % (Math.PI * 2));
-      m.compose(p.set(x, groundAt(x, z), z), q, sc.set(s, s, s));
-      trunks.current!.setMatrixAt(i, m);
-    });
-    byShape.forEach((list, k) => {
+    TREES.forEach((_, i) => place(i, damage.down.tree.has(i) ? 0 : 1));
+    byShape.out.forEach((list, k) => {
       const mesh = crownRefs.current[k]!;
-      list.forEach((i, j) => {
-        const [x, z, s] = TREES[i];
-        q.setFromAxisAngle(up, (i * 1.7) % (Math.PI * 2));
-        m.compose(p.set(x, groundAt(x, z) + 5.4 * s, z), q, sc.set(3.1 * s, 3.1 * s, 3.1 * s));
-        mesh.setMatrixAt(j, m);
-        // most trees green; about one in seven turning for autumn
-        const h = ((i * 2654435761) >>> 0) % 1000;
-        const pick =
-          modern && h < 140 ? LEAF_TURNING_FROM + (h % (leaf.length - LEAF_TURNING_FROM)) : h % (modern ? LEAF_TURNING_FROM : leaf.length);
-        mesh.setColorAt(j, colour.set(leaf[pick]));
-      });
+      list.forEach((i, j) => mesh.setColorAt(j, colour.set(leafColour(i, modern))));
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
       mesh.computeBoundingSphere();
     });
     trunks.current!.instanceMatrix.needsUpdate = true;
     trunks.current!.computeBoundingSphere();
+    // place reads only refs and stable memos
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [modern, byShape]);
 
+  // knocked down: a stump; grown back: up from the stump
+  const seen = useRef(damage.version);
+  const growing = useRef(new Set<number>());
   useFrame(({ clock }) => {
     if (!still) wind.value = clock.elapsedTime;
+    let dirty = false;
+    if (seen.current !== damage.version) {
+      seen.current = damage.version;
+      for (const i of damage.down.tree.keys()) place(i, 0);
+      for (const i of damage.back.tree.keys()) growing.current.add(i);
+      dirty = true;
+    }
+    for (const i of growing.current) {
+      const since = damage.back.tree.get(i);
+      const k = since === undefined ? 1 : Math.min(1, (damage.now - since) / GROW);
+      place(i, damage.down.tree.has(i) ? 0 : 1 - (1 - k) ** 3);
+      if (k >= 1) {
+        growing.current.delete(i);
+        damage.back.tree.delete(i);
+      }
+      dirty = true;
+    }
+    if (dirty) {
+      trunks.current!.instanceMatrix.needsUpdate = true;
+      for (const mesh of crownRefs.current) if (mesh) mesh.instanceMatrix.needsUpdate = true;
+    }
   });
 
   return (
@@ -647,7 +696,7 @@ function Trees({ modern, still }: { modern: boolean; still: boolean }) {
           ref={(el) => {
             crownRefs.current[k] = el;
           }}
-          args={[g, crownMat, byShape[k].length]}
+          args={[g, crownMat, byShape.out[k].length]}
           castShadow
           receiveShadow
         />
@@ -735,23 +784,52 @@ function Lamps({ modern, light, player }: { modern: boolean; light: React.RefObj
     [parts],
   );
 
-  useLayoutEffect(() => {
+  /** Stand lamp i up, `k` of the way (0 knocked down, 1 upright) */
+  const stand = useMemo(() => {
     const m = new THREE.Matrix4();
-    LAMPS.forEach(([x, z], i) => {
+    return (i: number, k: number) => {
+      const [x, z] = LAMPS[i];
       const g = groundAt(x, z);
-      m.makeTranslation(x, g, z);
+      m.makeScale(k, k, k).setPosition(x, g, z);
       posts.current!.setMatrixAt(i, m);
       glass.current!.setMatrixAt(i, m);
-      m.makeTranslation(x, g + 0.32, z);
+      m.makeScale(k, k, k).setPosition(x, g + 0.32, z);
       pools.current!.setMatrixAt(i, m);
-    });
+    };
+  }, []);
+  useLayoutEffect(() => {
+    LAMPS.forEach((_, i) => stand(i, damage.down.lamp.has(i) ? 0 : 1));
     for (const r of [posts, glass, pools]) {
       r.current!.instanceMatrix.needsUpdate = true;
       r.current!.computeBoundingSphere();
     }
-  }, []);
+  }, [stand]);
+
+  const seen = useRef(damage.version);
+  const rising = useRef(new Set<number>());
 
   useFrame((_, delta) => {
+    // knocked down, and put back up
+    let dirty = false;
+    if (seen.current !== damage.version) {
+      seen.current = damage.version;
+      for (const i of damage.down.lamp.keys()) stand(i, 0);
+      for (const i of damage.back.lamp.keys()) rising.current.add(i);
+      dirty = true;
+      since.current = 1; // and re-pick the lit lamps
+    }
+    for (const i of rising.current) {
+      const at = damage.back.lamp.get(i);
+      const k = at === undefined ? 1 : Math.min(1, (damage.now - at) / GROW);
+      stand(i, damage.down.lamp.has(i) ? 0 : 1 - (1 - k) ** 3);
+      if (k >= 1) {
+        rising.current.delete(i);
+        damage.back.lamp.delete(i);
+      }
+      dirty = true;
+    }
+    if (dirty) for (const r of [posts, glass, pools]) r.current!.instanceMatrix.needsUpdate = true;
+
     const night = modern ? (light.current?.night ?? 0) : 0;
     parts.glassMat.emissiveIntensity = night * 9;
     parts.poolMat.opacity = night * 0.6;
@@ -762,7 +840,7 @@ function Lamps({ modern, light, player }: { modern: boolean; light: React.RefObj
     const s = player.current;
     if (since.current > 0.5 && s) {
       since.current = 0;
-      const near = LAMPS.map(([x, z], i) => [(x - s.x) ** 2 + (z - s.z) ** 2, i]).sort((a, b) => a[0] - b[0]);
+      const near = LAMPS.map(([x, z], i) => [(x - s.x) ** 2 + (z - s.z) ** 2 + (damage.down.lamp.has(i) ? 1e9 : 0), i]).sort((a, b) => a[0] - b[0]);
       bulbs.current.forEach((b, k) => {
         const lamp = LAMPS[near[k]?.[1] ?? -1];
         if (b && lamp) b.position.set(lamp[0], groundAt(lamp[0], lamp[1]) + 4.1, lamp[1]);
@@ -813,24 +891,57 @@ function Landmarks({ fenceColour }: { fenceColour: string }) {
   );
 }
 
-/** The Fence on the Cut, under its many coats of paint */
+/** The Fence on the Cut, under its many coats of paint, in sections that
+    can each be knocked flat and put back */
 function Fence({ colour }: { colour: string }) {
-  const segs = useMemo(() => {
-    const out: { pos: [number, number, number]; len: number; rot: number }[] = [];
-    for (let i = 1; i < FENCE!.length; i++) {
-      const [ax, az] = FENCE![i - 1];
-      const [bx, bz] = FENCE![i];
-      const mx = (ax + bx) / 2;
-      const mz = (az + bz) / 2;
-      out.push({ pos: [mx, groundAt(mx, mz) + 0.8, mz], len: Math.hypot(bx - ax, bz - az), rot: -Math.atan2(bz - az, bx - ax) });
+  const segs = useMemo(
+    () =>
+      FENCE_PIECES.map(([ax, az, bx, bz]) => {
+        const mx = (ax + bx) / 2;
+        const mz = (az + bz) / 2;
+        return { pos: [mx, groundAt(mx, mz) + 0.8, mz] as [number, number, number], len: Math.hypot(bx - ax, bz - az), rot: -Math.atan2(bz - az, bx - ax) };
+      }),
+    [],
+  );
+  const refs = useRef<(THREE.Mesh | null)[]>([]);
+  const seen = useRef(-1);
+  const rising = useRef(new Set<number>());
+  useFrame(() => {
+    if (seen.current !== damage.version) {
+      seen.current = damage.version;
+      refs.current.forEach((m, i) => {
+        if (m) m.visible = !damage.down.fence.has(i);
+      });
+      for (const i of damage.back.fence.keys()) rising.current.add(i);
     }
-    return out;
-  }, []);
+    for (const i of rising.current) {
+      const m = refs.current[i];
+      const at = damage.back.fence.get(i);
+      const k = at === undefined ? 1 : Math.min(1, (damage.now - at) / GROW);
+      if (m) {
+        m.scale.set(1, Math.max(0.001, 1 - (1 - k) ** 3), 1);
+        m.position.y = segs[i].pos[1] - 0.8 * (1 - m.scale.y);
+      }
+      if (k >= 1) {
+        rising.current.delete(i);
+        damage.back.fence.delete(i);
+      }
+    }
+  });
   return (
     <>
       {segs.map((s, i) => (
-        <mesh key={i} position={s.pos} rotation={[0, s.rot, 0]} castShadow receiveShadow>
-          <boxGeometry args={[s.len + 0.3, 1.6, 0.5]} />
+        <mesh
+          key={i}
+          ref={(el) => {
+            refs.current[i] = el;
+          }}
+          position={s.pos}
+          rotation={[0, s.rot, 0]}
+          castShadow
+          receiveShadow
+        >
+          <boxGeometry args={[s.len + 0.02, 1.6, 0.5]} />
           <meshStandardMaterial color={colour} emissive={colour} emissiveIntensity={0.3} roughness={0.35} />
         </mesh>
       ))}
@@ -1050,13 +1161,31 @@ function Walker({ player, graphics, spec, reducedMotion, onPlace, onNearFence }:
       s.vz += (tz - s.vz) * Math.min(1, dt * grip);
 
       // slide along walls, one axis at a time; on a bridge, the parapets
-      // keep you on the deck
-      const canStand = (x: number, z: number) =>
-        isFree(x, z, 0.38, s.y) && !(s.onDeck && s.y - floorAt(x, z, s.y).y > 1.2);
+      // keep you on the deck. Trunks and lamp posts stop you where they're
+      // drawn (you're slimmer than the room you need from a wall), unless
+      // you hit one flat out: then it goes down.
+      const sprinting = Math.hypot(s.vx, s.vz) >= SMASH_SPEED;
+      const canStand = (x: number, z: number) => {
+        if (!isFree(x, z, 0.38, s.y, -1) || (s.onDeck && s.y - floorAt(x, z, s.y).y > 1.2) || carAt(x, z, BODY, s.y)) return false;
+        const post = postAt(x, z, BODY, s.y);
+        if (post && sprinting && smash(post, s.vx, s.vz)) {
+          s.vx *= 0.55;
+          s.vz *= 0.55;
+          return !postAt(x, z, BODY, s.y);
+        }
+        return !post;
+      };
       if (canStand(s.x + s.vx * dt, s.z)) s.x += s.vx * dt;
       else s.vx = 0;
       if (canStand(s.x, s.z + s.vz * dt)) s.z += s.vz * dt;
       else s.vz = 0;
+      // and out of anyone (or any trunk you've landed against)
+      for (const out of [outOfPosts(s.x, s.z, BODY, s.y), outOfPeople(s.x, s.z, BODY, s.y)]) {
+        if (out && clearOfBuildings(s.x + out[0], s.z + out[1], 0.38, s.y)) {
+          s.x += out[0];
+          s.z += out[1];
+        }
+      }
       s.speed = Math.hypot(s.vx, s.vz);
 
       // turn the body toward where it's going (or where the eyes look, or

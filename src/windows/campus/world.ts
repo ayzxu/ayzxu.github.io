@@ -70,6 +70,18 @@ function grid<T>(cell: number) {
     at(x: number, z: number): T[] {
       return cells.get(`${Math.floor(x / cell)},${Math.floor(z / cell)}`) ?? [];
     },
+    /** Everything filed in any cell within `reach` of a point (an item can
+        turn up twice; fine for `some`) */
+    around(x: number, z: number, reach: number): T[] {
+      const out: T[] = [];
+      for (let gx = Math.floor((x - reach) / cell); gx <= Math.floor((x + reach) / cell); gx++) {
+        for (let gz = Math.floor((z - reach) / cell); gz <= Math.floor((z + reach) / cell); gz++) {
+          const list = cells.get(`${gx},${gz}`);
+          if (list) for (const item of list) out.push(item);
+        }
+      }
+      return out;
+    },
   };
 }
 
@@ -90,7 +102,11 @@ const BOUNDS = {
   maxZ: T.z0 + (T.rows - 1) * T.cell,
 };
 
-/** Ground height (m) at a point, bilinear over the terrain grid */
+/** Ground height (m) at a point: on the same two triangles per cell that
+    terrainGeometry draws (split along the (c+1, r)–(c, r+1) diagonal), so
+    feet, wheels and the grass sit exactly on the ground you see. Bilinear
+    would be smoother but disagrees with the mesh by up to a metre and a half
+    on the steep slopes. */
 export function groundAt(x: number, z: number): number {
   const gx = Math.min(T.cols - 1.001, Math.max(0, (x - T.x0) / T.cell));
   const gz = Math.min(T.rows - 1.001, Math.max(0, (z - T.z0) / T.cell));
@@ -99,10 +115,12 @@ export function groundAt(x: number, z: number): number {
   const fx = gx - c;
   const fz = gz - r;
   const i = r * T.cols + c;
-  return (
-    (heights[i] * (1 - fx) + heights[i + 1] * fx) * (1 - fz) +
-    (heights[i + T.cols] * (1 - fx) + heights[i + T.cols + 1] * fx) * fz
-  );
+  const a = heights[i];
+  const b = heights[i + 1];
+  const d = heights[i + T.cols];
+  if (fx + fz <= 1) return a + (b - a) * fx + (d - a) * fz;
+  const e = heights[i + T.cols + 1];
+  return e + (d - e) * (1 - fx) + (b - e) * (1 - fz);
 }
 
 export function terrainGeometry(): THREE.BufferGeometry {
@@ -411,6 +429,17 @@ export function bridgeGeometry(): THREE.BufferGeometry {
   return g;
 }
 
+/** Every road and walk as a line to follow (for the people and the traffic):
+    whether it's a road, its half-width, whether it's a bridge, its points,
+    and its points' raw decimetre keys (equal where two lines meet) */
+export const ROUTE_LINES = data.paths.map((p) => ({
+  road: p.k === 'road',
+  half: p.w / 2,
+  bridge: !!p.b,
+  pts: points(p.p),
+  keys: Array.from({ length: p.p.length / 2 }, (_, i) => `${p.p[i * 2]},${p.p[i * 2 + 1]}`),
+}));
+
 /* --- Car parks and plazas: crisp shapes on the ground ---------------------------- */
 
 const LOTS = data.areas.filter((a) => a.k === 'parking' || a.k === 'plaza').map((a) => ({ k: a.k, ring: points(a.p) }));
@@ -509,36 +538,170 @@ export const FENCE_CENTRE: [number, number] | null = FENCE
 
 /* --- What you bump into ------------------------------------------------------------ */
 
-/** Round things in the way: trunks, lamp posts, statues, piers, the Fence */
-type Post = { x: number; z: number; r: number };
+/** Round things in the way: trunks, lamp posts, statues, piers, the Fence.
+    Each is as wide as what's drawn and stands from the ground to its top, so
+    you can jetpack over a tree or a lamp and only the trunk stops you.
+    Trees, lamps and the Fence can be smashed (see `smash`). */
+export type Breakable = 'tree' | 'lamp' | 'fence';
+export type Post = { x: number; z: number; r: number; top: number; kind: Breakable | 'pier' | 'statue'; id: number; broken: boolean };
 const postGrid = grid<Post>(8);
-const addPost = (x: number, z: number, r: number) => postGrid.add({ x, z, r }, x - r, z - r, x + r, z + r);
-
-for (const [x, z, s] of TREES) addPost(x, z, 0.3 * s);
-for (const p of PIERS) addPost(p.x, p.z, Math.max(0.5, p.w / 2));
-for (const l of LANDMARKS) {
-  if (l.n === 'Scotty') addPost(l.x, l.z, 1.0);
-  if (l.n === 'Walking to the Sky') addPost(l.x, l.z + 0.6, 3.2);
+const breakable: Record<Breakable, Post[][]> = { tree: [], lamp: [], fence: [] };
+function addPost(x: number, z: number, r: number, height: number, kind: Post['kind'], id = 0) {
+  const p: Post = { x, z, r, top: groundAt(x, z) + height, kind, id, broken: false };
+  postGrid.add(p, x - r, z - r, x + r, z + r);
+  if (kind === 'tree' || kind === 'lamp' || kind === 'fence') (breakable[kind][id] ??= []).push(p);
 }
+
+/** The trunk (materials.ts trunkGeometry) tapers from 0.27 to 0.15 over its
+    3.6 m, eight-sided, scaled by the tree's size: this is its radius about a
+    metre up, where you'd walk into it. The crown starts at about 3.4. */
+export const trunkRadius = (s: number) => 0.27 * s - 0.04;
+TREES.forEach(([x, z, s], i) => addPost(x, z, trunkRadius(s), 3.4 * s, 'tree', i));
+for (const p of PIERS) addPost(p.x, p.z, Math.max(0.5, p.w / 2), p.y - 1 - groundAt(p.x, p.z), 'pier');
+for (const l of LANDMARKS) {
+  if (l.n === 'Scotty') addPost(l.x, l.z, 0.9, 2, 'statue');
+  if (l.n === 'Walking to the Sky') addPost(l.x, l.z + 0.6, 3.2, Infinity, 'statue');
+}
+
+/** The Fence in sections of up to 4 m, each of which can be knocked down on
+    its own: [ax, az, bx, bz] */
+export const FENCE_PIECES: [number, number, number, number][] = [];
 if (FENCE) {
   for (let i = 1; i < FENCE.length; i++) {
     const [ax, az] = FENCE[i - 1];
     const [bx, bz] = FENCE[i];
-    const n = Math.ceil(Math.hypot(bx - ax, bz - az) / 0.4);
-    for (let k = 0; k <= n; k++) addPost(ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n, 0.35);
+    const n = Math.ceil(Math.hypot(bx - ax, bz - az) / 4);
+    for (let k = 0; k < n; k++)
+      FENCE_PIECES.push([ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n, ax + ((bx - ax) * (k + 1)) / n, az + ((bz - az) * (k + 1)) / n]);
   }
+  FENCE_PIECES.forEach(([ax, az, bx, bz], id) => {
+    const n = Math.ceil(Math.hypot(bx - ax, bz - az) / 0.3);
+    for (let k = 0; k <= n; k++) addPost(ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n, 0.27, 1.6, 'fence', id);
+  });
 }
 
-/** Whether a body of radius r can stand here with its feet at height y: a
-    building is in the way, a skybridge overhead isn't */
-export function isFree(x: number, z: number, r = 0.45, y = groundAt(x, z)): boolean {
+/** Whether a body can stand here with its feet at height y: no building in
+    the way (a skybridge overhead is fine) within radius r, and no post within
+    `slim` (a body is slimmer than the room it needs from a wall, so it can
+    brush past a trunk). A negative `slim` leaves the posts out. */
+export function isFree(x: number, z: number, r = 0.45, y = groundAt(x, z), slim = r): boolean {
+  return clearOfBuildings(x, z, r, y) && (slim < 0 || !postAt(x, z, slim, y));
+}
+
+export function clearOfBuildings(x: number, z: number, r: number, y: number): boolean {
   if (x < BOUNDS.minX + 5 || x > BOUNDS.maxX - 5 || z < BOUNDS.minZ + 5 || z > BOUNDS.maxZ - 5) return false;
   for (let a = -1; a < 8; a++) {
     const px = a < 0 ? x : x + Math.cos((a / 8) * Math.PI * 2) * r;
     const pz = a < 0 ? z : z + Math.sin((a / 8) * Math.PI * 2) * r;
     if (buildingGrid.at(px, pz).some((b) => b.bottom < y + 2 && b.top > y + 0.5 && contains(b, px, pz))) return false;
   }
-  return !postGrid.at(x, z).some((p) => Math.hypot(p.x - x, p.z - z) < p.r + r);
+  return true;
+}
+
+/** The post a body of radius r with its feet at y overlaps, if any */
+export function postAt(x: number, z: number, r: number, y: number): Post | null {
+  for (const p of postGrid.around(x, z, r)) {
+    if (!p.broken && p.top > y + 0.15 && Math.hypot(p.x - x, p.z - z) < p.r + r) return p;
+  }
+  return null;
+}
+
+/** How far to move a body of radius r (feet at y) to step it clear of the
+    posts it overlaps, or null if it overlaps none */
+export function outOfPosts(x: number, z: number, r: number, y: number): [number, number] | null {
+  let dx = 0;
+  let dz = 0;
+  let hit = false;
+  for (const p of new Set(postGrid.around(x, z, r))) {
+    if (p.broken || p.top <= y + 0.15) continue;
+    const ox = x - p.x;
+    const oz = z - p.z;
+    const d = Math.hypot(ox, oz);
+    const need = p.r + r - d;
+    if (need <= 0) continue;
+    hit = true;
+    if (d < 1e-4) dx += need + 0.01;
+    else {
+      dx += (ox / d) * (need + 0.01);
+      dz += (oz / d) * (need + 0.01);
+    }
+  }
+  return hit ? [dx, dz] : null;
+}
+
+/* --- Knocking things down ------------------------------------------------------- */
+
+/** How fast you have to be going to knock down a tree, a lamp or the Fence */
+export const SMASH_SPEED = 9.5;
+/** Seconds until what you knocked down grows (or is put) back */
+const REGROW = 45;
+
+export type Smash = { kind: Breakable; id: number; x: number; z: number; vx: number; vz: number };
+
+/** What's down and since when, what's just come back and since when (scene
+    seconds), and the smashes the shards haven't flown from yet. `version`
+    goes up whenever any of it changes. */
+export const damage = {
+  version: 0,
+  now: 0,
+  down: { tree: new Map<number, number>(), lamp: new Map<number, number>(), fence: new Map<number, number>() },
+  back: { tree: new Map<number, number>(), lamp: new Map<number, number>(), fence: new Map<number, number>() },
+  events: [] as Smash[],
+};
+
+/** Knock a post's tree, lamp or piece of Fence down, hit at (vx, vz) m/s.
+    False if it can't be knocked down (or already is). */
+export function smash(p: Post, vx: number, vz: number): boolean {
+  if (p.broken || (p.kind !== 'tree' && p.kind !== 'lamp' && p.kind !== 'fence')) return false;
+  for (const q of breakable[p.kind][p.id]) q.broken = true;
+  damage.down[p.kind].set(p.id, damage.now);
+  damage.back[p.kind].delete(p.id);
+  damage.events.push({ kind: p.kind, id: p.id, x: p.x, z: p.z, vx, vz });
+  damage.version++;
+  return true;
+}
+
+/** The clock for the damage; puts back what's been down a while, unless
+    you're standing where it would go */
+export function tickDamage(now: number, px: number, pz: number) {
+  damage.now = now;
+  for (const kind of ['tree', 'lamp', 'fence'] as const) {
+    for (const [id, since] of damage.down[kind]) {
+      if (now - since < REGROW) continue;
+      const posts = breakable[kind][id];
+      if (posts.some((p) => Math.hypot(p.x - px, p.z - pz) < p.r + 3)) continue;
+      for (const q of posts) q.broken = false;
+      damage.down[kind].delete(id);
+      damage.back[kind].set(id, now);
+      damage.version++;
+    }
+  }
+}
+
+const treeGrid = grid<number>(8);
+TREES.forEach(([x, z], i) => treeGrid.add(i, x, z, x, z));
+
+/** Where a snowball at a point hits a tree: its trunk (with the way the bark
+    faces) or its leafy crown, or null */
+export function treeHit(x: number, y: number, z: number): { trunk: boolean; x: number; z: number; nx: number; nz: number } | null {
+  for (const i of treeGrid.around(x, z, 5)) {
+    if (damage.down.tree.has(i)) continue;
+    const [tx, tz, s] = TREES[i];
+    const dx = x - tx;
+    const dz = z - tz;
+    const h = y - groundAt(tx, tz);
+    if (h < 0 || h > 8.6 * s) continue;
+    const d = Math.hypot(dx, dz) || 1;
+    const nx = dx / d;
+    const nz = dz / d;
+    // where on the bark it is (the trunk tapers as it rises)
+    const r = 0.27 * s - (0.12 * Math.min(h, 3.6 * s)) / 3.6;
+    if (h < 3.6 * s && d < r + 0.06) return { trunk: true, x: tx + nx * r, z: tz + nz * r, nx, nz };
+    // the crown: about 2.5 m (× size) out from its middle, flatter underneath
+    const cy = (h - 5.4 * s) / (h < 5.4 * s ? 0.72 : 0.92);
+    if (Math.hypot(dx, cy, dz) < 2.5 * s) return { trunk: false, x, z, nx, nz };
+  }
+  return null;
 }
 
 /* --- Street lamps along the footpaths ---------------------------------------------- */
@@ -579,7 +742,7 @@ export const LAMPS: [number, number][] = (() => {
   }
   return out;
 })();
-for (const [x, z] of LAMPS) addPost(x, z, 0.2);
+LAMPS.forEach(([x, z], i) => addPost(x, z, 0.14, 4.7, 'lamp', i));
 
 /* --- The ground mask ----------------------------------------------------------------- */
 

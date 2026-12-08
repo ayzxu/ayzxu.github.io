@@ -251,6 +251,14 @@ export function trunkGeometry(): THREE.BufferGeometry {
 /** Leaf colours: mostly summer-into-autumn greens, a few trees turning */
 export const LEAF_MODERN = ['#5f8f3a', '#4f7f31', '#6e9a45', '#587f36', '#7a9d3f', '#c58a2a', '#b35a24', '#d2a43a'];
 export const LEAF_TURNING_FROM = 5; // indices from here are the turning trees
+export const LEAF_CLASSIC = ['#6a6a6a', '#5a5a5a', '#747474', '#626262'];
+
+/** The leaf colour of tree i: most trees green, about one in seven turning */
+export function leafColour(i: number, modern: boolean): string {
+  const leaf = modern ? LEAF_MODERN : LEAF_CLASSIC;
+  const h = ((i * 2654435761) >>> 0) % 1000;
+  return leaf[modern && h < 140 ? LEAF_TURNING_FROM + (h % (leaf.length - LEAF_TURNING_FROM)) : h % (modern ? LEAF_TURNING_FROM : leaf.length)];
+}
 
 /** Sway a material's vertices with the wind, more the higher they are.
     `time` is shared and updated by the caller. */
@@ -435,7 +443,8 @@ export function createGrass(count: number, colours: { base: THREE.Color; tip: TH
           float b = texelFetch(uHeights, i + ivec2(1, 0), 0).r;
           float d = texelFetch(uHeights, i + ivec2(0, 1), 0).r;
           float e = texelFetch(uHeights, i + ivec2(1, 1), 0).r;
-          return mix(mix(a, b, f.x), mix(d, e, f.x), f.y);
+          // the same triangles as the terrain mesh, not bilinear
+          return f.x + f.y <= 1.0 ? a + (b - a) * f.x + (d - a) * f.y : e + (d - e) * (1.0 - f.x) + (b - e) * (1.0 - f.y);
         }`,
       )
       .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);')

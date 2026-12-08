@@ -15,6 +15,7 @@ import {
   SettingsIcon,
   TrashIcon,
   ChessIcon,
+  CampusIcon,
 } from './PixelIcons';
 import Dock from './Dock';
 import { ModernIcon } from './ModernIcons';
@@ -125,6 +126,7 @@ const DESKTOP_ICONS: {
   { id: 'about', label: 'About Me', icon: <FolderIcon className="w-full h-full" /> },
   { id: 'resume', label: 'Résumé', icon: <DocumentIcon className="w-full h-full" /> },
   { id: 'chess', label: 'Andy Chess', icon: <ChessIcon className="w-full h-full" /> },
+  { id: 'campus', label: 'Campus', icon: <CampusIcon className="w-full h-full" /> },
   { id: 'writings', label: 'Writings', icon: <FolderIcon className="w-full h-full" /> },
   { id: 'settings', label: 'Control Panel', icon: <SettingsIcon className="w-full h-full" /> },
   { id: 'apps', label: 'Apps', icon: <FolderIcon className="w-full h-full" /> },
