@@ -60,6 +60,7 @@ import { airSteer, HOP_WINDOW, strafeGain } from './hop';
 import { SkidMarks } from './skids';
 import { paintCanvas, type FencePaint } from './fencePaint';
 import { ChessTable } from './ChessTable';
+import { Carnival } from './Carnival';
 import { onSnow, SNOW_MARK } from './snowy';
 import { along, stepRide, syncRider, type RideInput } from './drive';
 import { specFor, type Garage, type Spec } from './vehicle';
@@ -216,6 +217,7 @@ export default function CampusScene({
       <Lamps modern={modern} light={light} player={player} />
       <Landmarks fencePaint={fencePaint} />
       <ChessTable />
+      <Carnival light={light} />
       <Ride player={player} garage={garage} seat={seat} modern={modern} />
       <Runner player={player} view={graphics.view} seat={seat} body={garage.body} />
       <Ballgames player={player} />

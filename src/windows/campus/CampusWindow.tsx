@@ -26,6 +26,7 @@ import { initialPlayer, parkBeside, type Mode, type PlayerState } from './runner
 import { dismount, mount, syncRider } from './drive';
 import { CHESS_SEAT, CHESS_TABLE, LANDMARKS, floorAt, isFree, viewpointFor } from './world';
 import ChessIntro from './ChessIntro';
+import { LANE } from './carnival';
 import { chessLive } from '../../lib/chessLive';
 import { LOOK_LABEL, PHOTO_FOV, forgetSharedView, photo, readSharedView, shareLink, type Look, type SharedView } from './photo';
 import {
@@ -213,8 +214,9 @@ const VIEW_LABEL: Record<View, string> = { behind: 'Behind', eyes: 'First person
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 
 type Panel = 'settings' | 'garage' | 'paint' | null;
-/** the Go to… entry for the chess table */
+/** the Go to… entries for the chess table and the carnival */
 const CHESS = '__chess';
+const CARNIVAL = '__carnival';
 /** Andy Chess, played at the table in a panel over the view (its own chunk) */
 const ChessApp = lazy(() => import('../ChessWindow'));
 // (the chess app is loaded while the challenge plays)
@@ -648,7 +650,12 @@ export default function CampusWindow() {
   };
 
   const goTo = (name: string) => {
-    const l = name === CHESS && CHESS_TABLE ? { n: 'The chess table', x: CHESS_TABLE.x, z: CHESS_TABLE.z } : LANDMARKS.find((m) => m.n === name);
+    const l =
+      name === CHESS && CHESS_TABLE
+        ? { n: 'The chess table', x: CHESS_TABLE.x, z: CHESS_TABLE.z }
+        : name === CARNIVAL
+          ? { n: 'Spring Carnival', x: LANE.x1 + 8, z: LANE.z }
+          : LANDMARKS.find((m) => m.n === name);
     if (!l) return;
     if (kick.phase !== 'off') endFieldGoal();
     // the chess table: a step behind your seat, facing it, in reach of a game
@@ -660,7 +667,10 @@ export default function CampusWindow() {
             yaw: CHESS_TABLE.yaw,
             pitch: -0.28,
           }
-        : viewpointFor(l.x, l.z, l.n);
+        : name === CARNIVAL
+          ? // the east end of the midway, looking down it to the wheel
+            { x: LANE.x1 + 8, z: LANE.z, yaw: Math.PI / 2, pitch: 0.12 }
+          : viewpointFor(l.x, l.z, l.n);
     const behind = graphics.view === 'behind';
     const floor = floorAt(v.x, v.z);
     const s = player.current;
@@ -1071,6 +1081,7 @@ export default function CampusWindow() {
                     </option>
                   ))}
                   {CHESS_TABLE && <option value={CHESS}>The chess table</option>}
+                  <option value={CARNIVAL}>Spring Carnival</option>
                 </select>
               </label>
               {mode !== 'fly' && (

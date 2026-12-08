@@ -1,0 +1,404 @@
+/* Carnival — Spring Carnival on the Mall between Baker and Doherty: the
+   Ferris wheel turning slowly at the west end (its cars hanging level,
+   its bulbs chasing round the rim at night), and the two rows of Booth,
+   each house built to a theme with a lit sign over the door and windows
+   that glow after dark, strings of bulbs swagged across the lane between
+   them. Layout in carnival.ts; solid in world.ts. */
+
+import { useEffect, useMemo } from 'react';
+import { useFrame } from '@react-three/fiber';
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { BOOTHS, THEMES, WHEEL, type Booth, type Theme } from './carnival';
+import { groundAt } from './world';
+import type { Lighting } from './graphics';
+
+/* --- Little geometry helpers ----------------------------------------------------- */
+
+/** Paint every vertex of a geometry one colour (for merging by material) */
+function tint(g: THREE.BufferGeometry, colour: string): THREE.BufferGeometry {
+  const geo = g.index ? g.toNonIndexed() : g;
+  const c = new THREE.Color(colour);
+  const n = geo.attributes.position.count;
+  const col = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) col.set([c.r, c.g, c.b], i * 3);
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  if (!geo.attributes.uv) geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2));
+  return geo;
+}
+
+const box = (w: number, h: number, d: number, x: number, y: number, z: number) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
+
+/** A roof's triangular prism: `w` along x, `d` deep, `h` tall, its eaves at y */
+function prism(w: number, d: number, h: number, y: number): THREE.BufferGeometry {
+  const a = [-w / 2, w / 2];
+  const v: number[] = [];
+  const tri = (p: number[][]) => p.forEach((q) => v.push(...q));
+  for (const x of a) {
+    const s = x < 0 ? -1 : 1;
+    // the gable ends
+    const pts = [
+      [x, y, -d / 2],
+      [x, y, d / 2],
+      [x, y + h, 0],
+    ];
+    tri(s > 0 ? pts : [pts[0], pts[2], pts[1]]);
+  }
+  // the two slopes
+  tri([
+    [-w / 2, y, d / 2],
+    [w / 2, y, d / 2],
+    [w / 2, y + h, 0],
+  ]);
+  tri([
+    [-w / 2, y, d / 2],
+    [w / 2, y + h, 0],
+    [-w / 2, y + h, 0],
+  ]);
+  tri([
+    [w / 2, y, -d / 2],
+    [-w / 2, y, -d / 2],
+    [-w / 2, y + h, 0],
+  ]);
+  tri([
+    [w / 2, y, -d / 2],
+    [-w / 2, y + h, 0],
+    [w / 2, y + h, 0],
+  ]);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
+/** A rod from a to b */
+function rod(a: THREE.Vector3, b: THREE.Vector3, r: number, sides = 6): THREE.BufferGeometry {
+  const len = a.distanceTo(b);
+  const g = new THREE.CylinderGeometry(r, r, len, sides, 1);
+  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()));
+  const m = a.clone().add(b).multiplyScalar(0.5);
+  return g.translate(m.x, m.y, m.z);
+}
+
+/* --- A booth ------------------------------------------------------------------------- */
+
+const GROUND = 4;
+const UPPER = 2.6;
+
+/** One booth's parts in its own frame (front toward +z, the ground at 0):
+    painted parts, glowing windows, and its sign (to be mapped) */
+function boothParts(b: Booth): { paint: THREE.BufferGeometry[]; glow: THREE.BufferGeometry[]; sign: THREE.BufferGeometry } {
+  const t: Theme = b.theme;
+  const { w, d } = b;
+  const paint: THREE.BufferGeometry[] = [];
+  const glow: THREE.BufferGeometry[] = [];
+  const add = (g: THREE.BufferGeometry, c: string) => paint.push(tint(g, c));
+  // a skirt down into the slope, the ground floor, a trim band, the upper storey
+  add(box(w, GROUND + 1, d, 0, GROUND / 2 - 0.5, 0), t.wall);
+  add(box(w + 0.16, 0.25, d + 0.16, 0, GROUND, 0), t.trim);
+  const uw = w - 1.2;
+  const ud = d - 1.2;
+  add(box(uw, UPPER, ud, 0, GROUND + UPPER / 2, -0.2), t.wall);
+  const top = GROUND + UPPER;
+  // the door, its frame, and the windows
+  add(box(1.4, 2.4, 0.12, 0, 1.2, d / 2 + 0.04), t.trim);
+  add(box(1.1, 2.2, 0.14, 0, 1.1, d / 2 + 0.05), '#24160e');
+  for (const s of [-1, 1]) {
+    glow.push(tint(box(0.9, 0.9, 0.1, s * 2.1, 1.7, d / 2 + 0.04), '#ffffff'));
+    add(box(1.1, 0.12, 0.16, s * 2.1, 1.2, d / 2 + 0.05), t.trim);
+    glow.push(tint(box(0.8, 0.8, 0.1, s * 1.3, GROUND + 1.4, ud / 2 - 0.2 + 0.04), '#ffffff'));
+  }
+  // the roof
+  switch (t.shape) {
+    case 'gable':
+      add(prism(uw + 0.6, ud + 0.8, 2.2, top), t.roof);
+      break;
+    case 'pyramid': {
+      const g = new THREE.ConeGeometry(Math.max(uw, ud) * 0.78, 2.6, 4, 1).rotateY(Math.PI / 4);
+      add(g.translate(0, top + 1.3, -0.2), t.roof);
+      break;
+    }
+    case 'cone':
+      add(new THREE.ConeGeometry(Math.max(uw, ud) * 0.72, 3.4, 20).translate(0, top + 1.7, -0.2), t.roof);
+      add(new THREE.SphereGeometry(0.2, 10, 8).translate(0, top + 3.5, -0.2), t.trim);
+      break;
+    case 'dome':
+      add(new THREE.SphereGeometry(Math.min(uw, ud) * 0.55, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, top, -0.2), t.roof);
+      break;
+    case 'crenel':
+      add(box(uw + 0.3, 0.3, ud + 0.3, 0, top + 0.15, -0.2), t.trim);
+      for (let i = 0; i < 5; i++) {
+        const x = -uw / 2 + (uw * (i + 0.5)) / 5;
+        add(box(0.55, 0.6, 0.35, x, top + 0.6, ud / 2 - 0.2), t.roof);
+        add(box(0.55, 0.6, 0.35, x, top + 0.6, -ud / 2 - 0.2), t.roof);
+      }
+      break;
+    case 'tiers':
+      for (let k = 0; k < 2; k++) {
+        const r = Math.max(uw, ud) * (0.86 - k * 0.22);
+        add(new THREE.ConeGeometry(r, 1.1, 4, 1).rotateY(Math.PI / 4).translate(0, top + 0.55 + k * 1.5, -0.2), t.roof);
+        if (k === 0) add(box(uw * 0.55, 1, ud * 0.55, 0, top + 1.4, -0.2), t.wall);
+      }
+      break;
+    case 'falsefront':
+      // a tall stepped front above a low roof
+      add(box(uw, 0.2, ud, 0, top + 0.1, -0.2), t.roof);
+      add(box(w, 2.4, 0.25, 0, top + 1.0, d / 2 - 0.6), t.wall);
+      add(box(w * 0.55, 0.7, 0.27, 0, top + 2.55, d / 2 - 0.6), t.wall);
+      add(box(w + 0.2, 0.18, 0.4, 0, top + 2.2, d / 2 - 0.55), t.trim);
+      break;
+    case 'cap': {
+      const cap = new THREE.SphereGeometry(Math.max(uw, ud) * 0.72, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2);
+      cap.scale(1, 0.75, 1);
+      add(cap.translate(0, top - 0.2, -0.2), t.roof);
+      break;
+    }
+  }
+  // and what makes it this booth
+  switch (t.extra) {
+    case 'turrets':
+      for (const s of [-1, 1]) {
+        add(new THREE.CylinderGeometry(0.6, 0.65, top + 1.6, 14).translate(s * (w / 2 - 0.2), (top + 1.6) / 2, d / 2 - 0.3), t.wall);
+        add(new THREE.ConeGeometry(0.85, 1.8, 14).translate(s * (w / 2 - 0.2), top + 1.6 + 0.9, d / 2 - 0.3), t.roof);
+      }
+      break;
+    case 'tower':
+      add(box(1.6, 4, 1.6, w / 2 - 1.1, top + 1.6, -d / 2 + 1.2), t.wall);
+      add(new THREE.ConeGeometry(1.35, 2.2, 4).rotateY(Math.PI / 4).translate(w / 2 - 1.1, top + 4.7, -d / 2 + 1.2), t.roof);
+      glow.push(tint(new THREE.CircleGeometry(0.5, 20).translate(w / 2 - 1.1, top + 2.6, -d / 2 + 2.01), '#ffffff'));
+      break;
+    case 'mast':
+      add(new THREE.CylinderGeometry(0.09, 0.12, 6, 8).translate(-w / 4, top + 3, -0.4), '#3a2a1a');
+      add(new THREE.PlaneGeometry(2.4, 2.6).translate(-w / 4 + 1.25, top + 3.6, -0.4), '#f4ecd8');
+      break;
+    case 'chimney':
+      add(box(0.6, 2, 0.6, w / 2 - 1.4, top + 1.6, -0.6), t.trim);
+      break;
+    case 'stripes':
+      for (let i = 0; i < 8; i += 2) add(box(w / 8 + 0.01, GROUND - 0.2, 0.04, -w / 2 + (w * (i + 0.5)) / 8, GROUND / 2, d / 2 + 0.02), t.trim);
+      break;
+    case 'lanterns':
+      for (let i = 0; i < 4; i++) glow.push(tint(new THREE.SphereGeometry(0.22, 10, 8).scale(1, 1.3, 1).translate(-w / 2 + 0.9 + i * ((w - 1.8) / 3), GROUND - 0.5, d / 2 + 0.45), '#ffffff'));
+      break;
+  }
+  const sign = new THREE.PlaneGeometry(4.2, 1.15).translate(0, 3.1, d / 2 + 0.1);
+  return { paint, glow, sign };
+}
+
+/** The signs, one canvas: four across, four down */
+function signAtlas(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 512;
+  const g = canvas.getContext('2d')!;
+  THEMES.forEach((t, i) => {
+    const x = (i % 4) * 256;
+    const y = Math.floor(i / 4) * 128;
+    g.fillStyle = t.sign[0];
+    g.fillRect(x, y, 256, 128);
+    g.strokeStyle = t.sign[1];
+    g.lineWidth = 6;
+    g.strokeRect(x + 7, y + 7, 242, 114);
+    g.fillStyle = t.sign[1];
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    let size = 40;
+    g.font = `bold ${size}px Georgia, "Times New Roman", serif`;
+    while (g.measureText(t.name).width > 220 && size > 18) g.font = `bold ${--size}px Georgia, "Times New Roman", serif`;
+    g.fillText(t.name, x + 128, y + 66);
+  });
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+/* --- The component ---------------------------------------------------------------- */
+
+const BULB = 0.09;
+
+export function Carnival({ light }: { light: React.RefObject<Lighting> }) {
+  const built = useMemo(() => {
+    const paint: THREE.BufferGeometry[] = [];
+    const glow: THREE.BufferGeometry[] = [];
+    const signs: THREE.BufferGeometry[] = [];
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const up = new THREE.Vector3(0, 1, 0);
+    // each booth, built at home and set down on the slope where it stands
+    for (const b of BOOTHS) {
+      const parts = boothParts(b);
+      const corners = [-1, 1].flatMap((sx) => [-1, 1].map((sz) => groundAt(b.x + (sx * b.w) / 2, b.z + (sz * b.d) / 2)));
+      const y = Math.min(...corners);
+      m.compose(new THREE.Vector3(b.x, y, b.z), q.setFromAxisAngle(up, b.face > 0 ? 0 : Math.PI), new THREE.Vector3(1, 1, 1));
+      for (const g of parts.paint) paint.push(g.applyMatrix4(m));
+      for (const g of parts.glow) glow.push(g.applyMatrix4(m));
+      // the sign's corner of the atlas
+      const i = THEMES.indexOf(b.theme);
+      const uv = parts.sign.attributes.uv;
+      for (let k = 0; k < uv.count; k++) uv.setXY(k, ((i % 4) + uv.getX(k)) / 4, 1 - (Math.floor(i / 4) + 1 - uv.getY(k)) / 4);
+      signs.push(parts.sign.applyMatrix4(m));
+    }
+
+    // strings of bulbs across the lane, booth to booth, sagging a metre
+    const bulbs: [THREE.Vector3, THREE.Color][] = [];
+    const palette = ['#ffd27a', '#ff6b6b', '#7fd0ff', '#9cff7a', '#ffb3f0'].map((c) => new THREE.Color(c));
+    const north = BOOTHS.filter((b) => b.face > 0);
+    const south = BOOTHS.filter((b) => b.face < 0);
+    north.forEach((nb, i) => {
+      const sb = south[i];
+      const a = new THREE.Vector3(nb.x, groundAt(nb.x, nb.z) + GROUND + 0.4, nb.z + nb.d / 2);
+      const b = new THREE.Vector3(sb.x, groundAt(sb.x, sb.z) + GROUND + 0.4, sb.z - sb.d / 2);
+      const n = Math.round(a.distanceTo(b) / 0.7);
+      for (let k = 1; k < n; k++) {
+        const t = k / n;
+        const p = a.clone().lerp(b, t);
+        p.y -= Math.sin(Math.PI * t) * 1.1;
+        bulbs.push([p, palette[(k + i) % palette.length]]);
+      }
+    });
+
+    /* the Ferris wheel: a frame that turns, cars that hang level, legs */
+    const W = WHEEL;
+    const gy = groundAt(W.x, W.z);
+    const frame: THREE.BufferGeometry[] = [];
+    const wheelBulbs: [THREE.Vector3, number][] = [];
+    const hw = W.width / 2;
+    for (const sx of [-hw, hw]) {
+      frame.push(tint(new THREE.TorusGeometry(W.radius, 0.12, 6, 64).rotateY(Math.PI / 2).translate(sx, 0, 0), '#f1f1ef'));
+      frame.push(tint(new THREE.TorusGeometry(W.radius * 0.62, 0.07, 6, 48).rotateY(Math.PI / 2).translate(sx, 0, 0), '#f1f1ef'));
+      for (let k = 0; k < W.cars; k++) {
+        const a = (k / W.cars) * Math.PI * 2;
+        const rim = new THREE.Vector3(sx, Math.sin(a) * W.radius, Math.cos(a) * W.radius);
+        frame.push(tint(rod(new THREE.Vector3(sx, 0, 0), rim, 0.06), '#e8e8e4'));
+        for (let j = 1; j <= 5; j++) wheelBulbs.push([new THREE.Vector3(sx, Math.sin(a) * W.radius * (j / 5), Math.cos(a) * W.radius * (j / 5)), k]);
+      }
+    }
+    for (let k = 0; k < W.cars; k++) {
+      const a = (k / W.cars) * Math.PI * 2;
+      const p = new THREE.Vector3(0, Math.sin(a) * W.radius, Math.cos(a) * W.radius);
+      frame.push(tint(rod(p.clone().setX(-hw), p.clone().setX(hw), 0.07), '#d9d9d4'));
+    }
+    frame.push(tint(new THREE.CylinderGeometry(0.7, 0.7, W.width + 0.6, 20).rotateZ(Math.PI / 2), '#c41230'));
+    const frameGeo = mergeGeometries(frame);
+    for (const g of frame) g.dispose();
+
+    const legs: THREE.BufferGeometry[] = [];
+    for (const sx of [-1, 1]) {
+      const top = new THREE.Vector3(W.x + sx * (hw + 0.5), gy + W.axle, W.z);
+      for (const sz of [-1, 1]) legs.push(tint(rod(new THREE.Vector3(W.x + sx * W.width, groundAt(W.x + sx * W.width, W.z + sz * W.legs), W.z + sz * W.legs), top, 0.22, 8), '#e9e9e5'));
+      // a brace across each A
+      legs.push(tint(rod(new THREE.Vector3(W.x + sx * (W.width - 0.2), gy + 4, W.z - W.legs * 0.66), new THREE.Vector3(W.x + sx * (W.width - 0.2), gy + 4, W.z + W.legs * 0.66), 0.12, 6), '#e9e9e5'));
+    }
+    // the axle, through both A-frames
+    legs.push(tint(rod(new THREE.Vector3(W.x - W.width - 0.4, gy + W.axle, W.z), new THREE.Vector3(W.x + W.width + 0.4, gy + W.axle, W.z), 0.18, 10), '#8a8a86'));
+    // the boarding deck
+    legs.push(tint(box(4.2, 0.5, 3.6, W.x, gy + 0.25, W.z), '#7a6a5a'));
+    paint.push(...legs);
+
+    const car = mergeGeometries([
+      tint(new THREE.CylinderGeometry(0.85, 0.75, 1.1, 10).translate(0, -1.35, 0), '#ffffff'),
+      tint(new THREE.ConeGeometry(0.95, 0.5, 10).translate(0, -0.55, 0), '#ffffff'),
+      tint(new THREE.CylinderGeometry(0.04, 0.04, 0.7, 5).translate(0, -0.2, 0), '#ffffff'),
+    ]);
+
+    const paintGeo = mergeGeometries(paint);
+    const glowGeo = mergeGeometries(glow);
+    const signGeo = mergeGeometries(signs.map((g) => (g.index ? g.toNonIndexed() : g)));
+    for (const g of [...paint, ...glow, ...signs]) g.dispose();
+
+    const mats = {
+      paint: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78 }),
+      frame: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.5 }),
+      glow: new THREE.MeshStandardMaterial({ color: '#ffe2a8', emissive: '#ffb04a', emissiveIntensity: 0.2, roughness: 0.4 }),
+      sign: new THREE.MeshStandardMaterial({ map: signAtlas(), roughness: 0.6, emissive: '#ffffff', emissiveIntensity: 0.15 }),
+      car: new THREE.MeshStandardMaterial({ roughness: 0.5, metalness: 0.2 }),
+      bulb: new THREE.MeshBasicMaterial({ color: '#ffffff' }),
+    };
+    mats.sign.emissiveMap = mats.sign.map;
+
+    const sphere = new THREE.SphereGeometry(BULB, 8, 6);
+    const lane = new THREE.InstancedMesh(sphere, mats.bulb, bulbs.length);
+    bulbs.forEach(([p, c], i) => {
+      lane.setMatrixAt(i, new THREE.Matrix4().makeTranslation(p.x, p.y, p.z));
+      lane.setColorAt(i, c);
+    });
+    const rimBulbs = new THREE.InstancedMesh(sphere, mats.bulb, wheelBulbs.length);
+    wheelBulbs.forEach(([p], i) => rimBulbs.setMatrixAt(i, new THREE.Matrix4().makeTranslation(p.x, p.y, p.z)));
+    const cars = new THREE.InstancedMesh(car, mats.car, W.cars);
+    const carColours = ['#c41230', '#f2b705', '#1f4fa3', '#2a8c4a', '#ef6c1a', '#7b3fa0'].map((c) => new THREE.Color(c));
+    for (let k = 0; k < W.cars; k++) cars.setColorAt(k, carColours[k % carColours.length]);
+
+    const turning = new THREE.Group();
+    turning.position.set(W.x, gy + W.axle, W.z);
+    const frameMesh = new THREE.Mesh(frameGeo, mats.frame);
+    frameMesh.castShadow = true;
+    turning.add(frameMesh, rimBulbs);
+    for (const o of [cars, lane]) {
+      o.castShadow = o === cars;
+      o.frustumCulled = false;
+    }
+    rimBulbs.frustumCulled = false;
+
+    return {
+      paintGeo,
+      glowGeo,
+      signGeo,
+      mats,
+      turning,
+      cars,
+      lane,
+      rimBulbs,
+      wheelBulbs,
+      axle: new THREE.Vector3(W.x, gy + W.axle, W.z),
+      dispose() {
+        for (const g of [paintGeo, glowGeo, signGeo, frameGeo, car, sphere]) g?.dispose();
+        mats.sign.map?.dispose();
+        for (const m of Object.values(mats)) m.dispose();
+        for (const i of [lane, rimBulbs, cars]) i.dispose();
+      },
+    };
+  }, []);
+  useEffect(() => () => built.dispose(), [built]);
+
+  const tmp = useMemo(() => ({ m: new THREE.Matrix4(), c: new THREE.Color(), hue: new THREE.Color() }), []);
+  useFrame((state, delta) => {
+    const t = state.clock.elapsedTime;
+    const night = light.current?.night ?? 0;
+    // the wheel turns, a lap a minute; its cars hang level as it does
+    const angle = t * ((Math.PI * 2) / 60);
+    built.turning.rotation.x = angle;
+    const { axle } = built;
+    for (let k = 0; k < WHEEL.cars; k++) {
+      // (turning about x by `angle` carries a point at a to a − angle)
+      const a = (k / WHEEL.cars) * Math.PI * 2 - angle;
+      tmp.m.makeTranslation(axle.x, axle.y + Math.sin(a) * WHEEL.radius, axle.z + Math.cos(a) * WHEEL.radius);
+      built.cars.setMatrixAt(k, tmp.m);
+    }
+    built.cars.instanceMatrix.needsUpdate = true;
+    // lit after dark: windows, signs, the strings, and the wheel's bulbs
+    // chasing round it in colours
+    built.mats.glow.emissiveIntensity = 0.2 + night * 1.3;
+    built.mats.sign.emissiveIntensity = 0.12 + night * 0.9;
+    built.mats.bulb.color.setScalar(0.55 + night * 1.15);
+    if (delta > 0) {
+      built.wheelBulbs.forEach(([, spoke], i) => {
+        const wave = 0.5 + 0.5 * Math.sin(spoke * 0.8 - t * 4 + (i % 5) * 0.6);
+        tmp.hue.setHSL(((spoke / WHEEL.cars + t * 0.05) % 1 + 1) % 1, 0.85, 0.6);
+        built.rimBulbs.setColorAt(i, tmp.c.copy(tmp.hue).multiplyScalar(0.35 + 0.65 * wave));
+      });
+      if (built.rimBulbs.instanceColor) built.rimBulbs.instanceColor.needsUpdate = true;
+    }
+  });
+
+  return (
+    <>
+      <mesh geometry={built.paintGeo ?? undefined} material={built.mats.paint} castShadow receiveShadow />
+      <mesh geometry={built.glowGeo ?? undefined} material={built.mats.glow} />
+      <mesh geometry={built.signGeo ?? undefined} material={built.mats.sign} receiveShadow />
+      <primitive object={built.turning} />
+      <primitive object={built.cars} />
+      <primitive object={built.lane} />
+    </>
+  );
+}
