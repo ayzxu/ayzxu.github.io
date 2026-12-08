@@ -303,8 +303,13 @@ export function Traffic({ player, light, count, modern }: Props) {
         return (dx * tmp.fwd.x + dz * tmp.fwd.z < 0 || Math.hypot(dx, dz) > 420) && !(racing && onCourse(x, z));
       };
       if (s.mode !== 'fly') {
-        let budget = racing ? 4 : 2;
-        for (const c of cars) if (budget > 0 && (c.far > RECYCLE || (racing && onCourse(c.x, c.z))) && recycleCar(c, px, pz, unseen)) budget--;
+        // a few far-off cars a frame; any on a closed road all at once, so
+        // none is left parked in the buggy's way
+        let budget = 2;
+        for (const c of cars) {
+          const closed = racing && onCourse(c.x, c.z);
+          if ((closed || (budget > 0 && c.far > RECYCLE)) && recycleCar(c, px, pz, unseen) && !closed) budget--;
+        }
       }
     }
 
