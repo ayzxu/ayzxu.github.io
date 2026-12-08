@@ -38,7 +38,9 @@ export type SfxKind =
   | 'kick'
   | 'rim'
   | 'racket'
-  | 'swish';
+  | 'swish'
+  /** a field goal off an upright or the crossbar */
+  | 'doink';
 
 export type SfxEvent = { kind: SfxKind; x: number; y: number; z: number; power: number };
 

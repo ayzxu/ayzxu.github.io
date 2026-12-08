@@ -726,6 +726,12 @@ class Soundscape {
         [880, 1319].forEach((f, i) => sy.tone(o, t + 0.12 + i * 0.09, { type: 'triangle', f, gain: 0.06, decay: 0.3 }));
         length = 0.8;
         break;
+      case 'doink':
+        sy.clang(o, t, 620, 0.3, 1.1);
+        sy.clang(o, t, 931, 0.12, 0.7);
+        sy.thud(o, t, 0.12, 180, 0.05);
+        length = 1.3;
+        break;
       case 'horn': {
         const notes = k >= 2 ? [233, 294] : [415, 523];
         // a polite tap: one or two short beeps, never the long lean
