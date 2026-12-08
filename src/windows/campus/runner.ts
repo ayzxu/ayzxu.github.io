@@ -22,6 +22,7 @@ import { groundAt, isFree } from './world';
 import { initialRide, type RideState } from './drive';
 import type { Body } from './vehicle';
 import { Joint, type HumanCrowd, type Skeleton } from './humans';
+import { initialHop, type HopState } from './hop';
 
 export type Mode = 'walk' | 'fly' | 'ride';
 
@@ -40,6 +41,8 @@ export type PlayerState = {
   onDeck: boolean;
   /** a jump asked for, taken on the next frame if on the ground */
   jump: boolean;
+  /** bunny hopping: the chain, and the timing of landings and presses */
+  hop: HopState;
   /** the way the runner faces: 0 is north (−z), positive turns west */
   facing: number;
   /** how fast the facing is turning, rad/s (the body leans into it) */
@@ -95,6 +98,7 @@ export function initialPlayer(): PlayerState {
     airborne: false,
     onDeck: false,
     jump: false,
+    hop: initialHop(),
     facing: toward,
     turnRate: 0,
     yaw: toward,

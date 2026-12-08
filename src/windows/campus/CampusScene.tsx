@@ -54,6 +54,7 @@ import { sim } from './sim';
 import { PHOTO_FOV, photo } from './photo';
 import { animateRunner, buildRunner, fitRig, poseFigure, poseRider, poseThrow, type FigureRest, type PlayerState, type RunnerAnim } from './runner';
 import { HumanCrowd, loadHumans } from './humans';
+import { airSteer, HOP_WINDOW, strafeGain } from './hop';
 import { along, stepRide, syncRider, type RideInput } from './drive';
 import { specFor, type Garage, type Spec } from './vehicle';
 import { Ride } from './Ride';
@@ -139,6 +140,10 @@ export type HudEls = {
   drift: HTMLElement | null;
   fuel: HTMLElement | null;
   fps: HTMLElement | null;
+  /** on foot: the bunny-hop meter, its speed and its chain */
+  hop: HTMLElement | null;
+  hopSpeed: HTMLElement | null;
+  hopChain: HTMLElement | null;
 };
 
 type SceneProps = {
@@ -224,7 +229,7 @@ export default function CampusScene({
 const DRIFT_LABEL = ['Drift', 'Mini-turbo', 'Super mini-turbo', 'Ultra mini-turbo'];
 
 function HudFeed({ player, hud }: { player: React.RefObject<PlayerState>; hud: React.RefObject<HudEls> }) {
-  const last = useRef({ speed: '', drift: '', fuel: '', frames: 0, time: 0 });
+  const last = useRef({ speed: '', drift: '', fuel: '', hop: '', hopSpeed: '', hopShown: false, frames: 0, time: 0 });
   useFrame((_, delta) => {
     const s = player.current;
     const h = hud.current;
@@ -241,6 +246,23 @@ function HudFeed({ player, hud }: { player: React.RefObject<PlayerState>; hud: R
         l.drift = state;
         h.drift.dataset.state = state;
         h.drift.textContent = r.boost > 0 ? 'Boost!' : r.drift ? DRIFT_LABEL[r.tier] : '';
+      }
+    }
+    if (h.hop) {
+      // shown while a chain's going, or while it's still carrying you
+      const shown = s.mode === 'walk' && !s.jet.equipped && (s.hop.chain > 0 || s.speed > 13.5);
+      if (shown !== l.hopShown) h.hop.hidden = !(l.hopShown = shown);
+      if (shown) {
+        const speed = String(Math.round(s.speed * 3.6));
+        if (h.hopSpeed && speed !== l.hopSpeed) h.hopSpeed.textContent = l.hopSpeed = speed;
+        // lit up while strafing is speeding you up
+        const chain = s.hop.chain > 0 ? `Bhop ×${s.hop.chain}` : '';
+        const state = s.hop.chain > 0 ? (s.hop.gaining ? 'boost' : 'tier1') : '';
+        if (h.hopChain && chain + state !== l.hop) {
+          l.hop = chain + state;
+          h.hopChain.textContent = chain;
+          h.hopChain.dataset.state = state;
+        }
       }
     }
     if (h.fuel) {
@@ -1562,9 +1584,31 @@ function Walker({ player, graphics, spec, reducedMotion, onPlace, onNearFence, o
       const top = (sprint ? SPRINT : RUN) * (flying ? 1.25 : 1);
       const tx = (-Math.sin(s.yaw) * fwd + Math.cos(s.yaw) * side) * top;
       const tz = (-Math.cos(s.yaw) * fwd - Math.sin(s.yaw) * side) * top;
-      const grip = s.airborne ? (flying ? 3.6 : 2.2) : mag > 0 ? 7 : 11;
-      s.vx += (tx - s.vx) * Math.min(1, dt * grip);
-      s.vz += (tz - s.vz) * Math.min(1, dt * grip);
+      // bunny hopping (not with the jetpack on: Space fires it)
+      const hop = s.hop;
+      const hopping = !jet.equipped;
+      if (s.airborne && !flying && hopping && Math.hypot(s.vx, s.vz) > top) {
+        // faster than legs go: the keys and the mouse steer it, and keep it
+        if (mag > 0) [s.vx, s.vz] = airSteer(s.vx, s.vz, tx / (top * mag), tz / (top * mag), Math.min(1, mag), dt);
+      } else if (!s.airborne && hopping && hop.landed <= HOP_WINDOW) {
+        // just landed: the ground hasn't got hold of you yet
+      } else {
+        const grip = s.airborne ? (flying ? 3.6 : 2.2) : mag > 0 ? 7 : 11;
+        s.vx += (tx - s.vx) * Math.min(1, dt * grip);
+        s.vz += (tz - s.vz) * Math.min(1, dt * grip);
+      }
+      // strafing in the air speeds you up: swapping sides each hop the most
+      hop.gaining = false;
+      if (s.airborne && !flying && hopping) {
+        const v = Math.hypot(s.vx, s.vz);
+        const gain = v > 2 ? strafeGain(v, side, hop.side, dt) : 0;
+        if (gain > 0) {
+          s.vx *= (v + gain) / v;
+          s.vz *= (v + gain) / v;
+          hop.airSide = Math.sign(side);
+          hop.gaining = true;
+        }
+      }
 
       // slide along walls, one axis at a time; on a bridge, the parapets
       // keep you on the deck. Trunks and lamp posts stop you where they're
@@ -1584,10 +1628,15 @@ function Walker({ player, graphics, spec, reducedMotion, onPlace, onNearFence, o
         }
         return !post;
       };
-      if (canStand(s.x + s.vx * dt, s.z)) s.x += s.vx * dt;
-      else s.vx = 0;
-      if (canStand(s.x, s.z + s.vz * dt)) s.z += s.vz * dt;
-      else s.vz = 0;
+      // in steps of under half a metre, so nothing's passed through at speed
+      const steps = Math.max(1, Math.ceil((Math.hypot(s.vx, s.vz) * dt) / 0.4));
+      const h = dt / steps;
+      for (let i = 0; i < steps; i++) {
+        if (canStand(s.x + s.vx * h, s.z)) s.x += s.vx * h;
+        else s.vx = 0;
+        if (canStand(s.x, s.z + s.vz * h)) s.z += s.vz * h;
+        else s.vz = 0;
+      }
       // barging into someone running knocks them aside (flat out, over),
       // and slows you
       const pace = Math.hypot(s.vx, s.vz);
@@ -1614,11 +1663,20 @@ function Walker({ player, graphics, spec, reducedMotion, onPlace, onNearFence, o
 
       // feet on the floor (or a roof); jumping, flying and falling
       const floor = standAt(s.x, s.z, s.y);
-      if (s.jump && !s.airborne) {
+      // off again: straight after landing (or with Space held) it's a hop,
+      // and the chain goes on
+      const spaceHeld = held(s, 'Space');
+      const takeOff = (chained: boolean) => {
         s.vy = JUMP;
         s.airborne = true;
+        if (hopping && chained && Math.hypot(s.vx, s.vz) > 2) hop.chain++;
+        else hop.chain = 0;
+        hop.landed = hop.pressed = Infinity;
         sfx('jump', s.x, s.y, s.z);
-      }
+      };
+      if (s.jump && !s.airborne) takeOff(hop.landed <= HOP_WINDOW);
+      // pressed in the air: held for the landing, if it comes soon enough
+      else if (s.jump) hop.pressed = 0;
       s.jump = false;
       const thrust = jet.equipped && held(s, 'Space') && jet.fuel > 0 && s.y < groundAt(s.x, s.z) + JET_CEILING;
       if (thrust) {
@@ -1643,6 +1701,10 @@ function Walker({ player, graphics, spec, reducedMotion, onPlace, onNearFence, o
           s.vy = 0;
           s.airborne = false;
           s.onDeck = floor.deck;
+          hop.landed = 0;
+          hop.side = hop.airSide;
+          hop.airSide = 0;
+          if (hopping && (hop.pressed <= HOP_WINDOW || spaceHeld)) takeOff(true);
         }
       } else if (s.y - floor.y > 0.5) {
         s.airborne = true;
@@ -1650,6 +1712,12 @@ function Walker({ player, graphics, spec, reducedMotion, onPlace, onNearFence, o
       } else {
         s.y += (floor.y - s.y) * Math.min(1, dt * 20);
         s.onDeck = floor.deck;
+      }
+      // the window to hop again runs on the ground; the held press in the air
+      if (s.airborne) hop.pressed += dt;
+      else {
+        hop.landed += dt;
+        if (hop.landed > HOP_WINDOW) hop.chain = 0;
       }
 
       // view bobbing: the camera keeps the runner's step (two steps a stride)
@@ -1667,10 +1735,11 @@ function Walker({ player, graphics, spec, reducedMotion, onPlace, onNearFence, o
         camera.rotation.set(s.pitch + dip * 0.012, s.yaw, sway * 0.012, 'YXZ');
       } else {
         // aim over the runner's head and back off along the view
-        chase(camera, s, s.y + 1.75 - dip * 0.03, s.zoom + s.speed * 0.1, dt, s.airborne ? 4 : 10);
+        chase(camera, s, s.y + 1.75 - dip * 0.03, s.zoom + Math.min(s.speed, 24) * 0.1, dt, s.airborne ? 4 : 10);
         if (b.amount > 0.001) camera.rotateZ(sway * 0.005);
       }
-      kick = THREE.MathUtils.smoothstep(s.speed, RUN, SPRINT) * 9 + jet.thrust * 4;
+      // and wider still the faster a bunny-hop chain goes
+      kick = THREE.MathUtils.smoothstep(s.speed, RUN, SPRINT) * 9 + jet.thrust * 4 + THREE.MathUtils.clamp((s.speed - SPRINT) * 0.45, 0, 20);
     } else if (riding) {
       syncRider(s);
       const r = s.ride;
