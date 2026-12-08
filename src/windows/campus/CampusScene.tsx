@@ -55,6 +55,8 @@ import { PHOTO_FOV, photo } from './photo';
 import { animateRunner, buildRunner, fitRig, poseFigure, poseRider, poseThrow, type FigureRest, type PlayerState, type RunnerAnim } from './runner';
 import { HumanCrowd, loadHumans } from './humans';
 import { airSteer, HOP_WINDOW, strafeGain } from './hop';
+import { SkidMarks } from './skids';
+import { onSnow, SNOW_MARK } from './snowy';
 import { along, stepRide, syncRider, type RideInput } from './drive';
 import { specFor, type Garage, type Spec } from './vehicle';
 import { Ride } from './Ride';
@@ -1267,6 +1269,10 @@ function Runner({
   const rig = useMemo(() => buildRunner(), []);
   useEffect(() => () => rig.dispose(), [rig]);
   const anim = useRef<RunnerAnim>({ phase: 0, time: 0, air: 0, bank: 0 });
+  // footprints in the snow, and the clock they fade by
+  const prints = useMemo(() => new SkidMarks({ colour: SNOW_MARK, lit: true, count: 600 }), []);
+  useEffect(() => () => prints.dispose(), [prints]);
+  const printClock = useRef(0);
   // the same MakeHuman body as the people, once it's here
   const [figure, setFigure] = useState<{ human: HumanCrowd; model: number; rest: FigureRest } | null>(null);
   useEffect(() => {
@@ -1293,6 +1299,8 @@ function Runner({
     const s = player.current;
     if (!s) return;
     const dt = Math.min(delta, 0.05);
+    printClock.current += dt;
+    prints.tick(printClock.current);
     // (lying inside a buggy, nobody sees them; lining up a kick, the camera's behind them)
     rig.root.visible = (view === 'behind' || s.mode === 'fly' || s.showroom || photo.on || fieldGoal.phase !== 'off') && !(s.mode === 'ride' && body === 'buggy');
     // in photo mode, the runner holds the pose they were caught in
@@ -1327,7 +1335,17 @@ function Runner({
     const after = anim.current.phase;
     if (s.mode === 'walk' && !s.airborne && s.speed > 0.3 && after !== before) {
       const crossed = (at: number) => (after > before ? before < at && after >= at : before < at || after >= at);
-      if (crossed(Math.PI / 2) || crossed(Math.PI * 1.5)) sfx('step', s.x, s.y, s.z, s.speed);
+      const left = crossed(Math.PI / 2);
+      if (left || crossed(Math.PI * 1.5)) {
+        sfx('step', s.x, s.y, s.z, s.speed);
+        // in snow, a footprint: each foot a hand's width off the line you run
+        const side = left ? 0.1 : -0.1;
+        const fx = -Math.sin(s.facing);
+        const fz = -Math.cos(s.facing);
+        const x = s.x - fz * side;
+        const z = s.z + fx * side;
+        if (onSnow(x, z, s.y)) prints.stamp(x, groundAt(x, z) + 0.01, z, fx, fz, 0.29, 0.11, 0.6);
+      }
     }
   });
 
@@ -1347,6 +1365,7 @@ function Runner({
   return (
     <>
       <primitive object={rig.root} />
+      <primitive object={prints.mesh} />
       {figure && <primitive object={figure.human.meshes[figure.model][0]} />}
     </>
   );
