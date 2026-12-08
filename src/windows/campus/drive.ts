@@ -12,8 +12,8 @@
 
 import { sfx } from './sfx';
 import type { PlayerState } from './runner';
-import { SMASH_SPEED, clearOfBuildings, floorAt, isFree, outOfPosts, postAt, smash, standAt, type Post } from './world';
-import { bumpCar, carAt, type Car } from './traffic';
+import { SMASH_SPEED, clearOfBuildings, floorAt, groundAt, isFree, outOfPosts, postAt, smash, standAt, type Post } from './world';
+import { bumpCar, carAt, outOfCars, type Car } from './traffic';
 import { bumpPeople } from './crowd';
 import type { Spec } from './vehicle';
 
@@ -51,6 +51,8 @@ export type RideState = {
   held: boolean;
   /** vertical speed while on the ground, so a crest launches you */
   groundVy: number;
+  /** in the air off a crest (not a hop): it floats a little longer */
+  launched: boolean;
   /** a knock: 1 on hitting something, fading */
   bump: number;
 };
@@ -64,6 +66,13 @@ const BOOST_SPEED = 7.5;
 const REVERSE = 6;
 const GRAVITY = 22;
 const HOP = 3.3;
+/* Off a crest: lighter gravity, the springs' rebound (m/s up per m/s of
+   speed), and the least speed that leaves the ground */
+const AIR_GRAVITY = 14;
+const REBOUND = 0.02;
+const LAUNCH_SPEED = 11;
+/* seconds ahead the ground must stay clear below the flight for it to count */
+const CREST_CHECKS = [0.15, 0.3, 0.45];
 
 export function initialRide(x: number, z: number, heading: number): RideState {
   return {
@@ -89,6 +98,7 @@ export function initialRide(x: number, z: number, heading: number): RideState {
     braking: false,
     held: false,
     groundVy: 0,
+    launched: false,
     bump: 0,
   };
 }
@@ -174,6 +184,26 @@ export function syncRider(s: PlayerState) {
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
+/** Whether the ground ahead drops away below the path the ride would fly
+    if it left the ground now, all the way out to 0.45 s: only then is it a
+    real jump (a gentle brow, or one still rising, keeps the wheels down).
+    Read off the lie of the land, not the kerbs and paving on it (those just
+    jolt). Returns the speed it leaves the ground at, up, or null. */
+function crestLaunch(r: RideState, dir: { x: number; z: number }): number | null {
+  const v = Math.abs(r.speed);
+  const sx = r.speed < 0 ? -dir.x : dir.x;
+  const sz = r.speed < 0 ? -dir.z : dir.z;
+  const here = groundAt(r.x, r.z);
+  // the climb over the last 6 m, so a bump in the turf isn't a ramp
+  const climb = ((here - groundAt(r.x - sx * 6, r.z - sz * 6)) / 6) * v;
+  const vy = climb + v * REBOUND;
+  for (const t of CREST_CHECKS) {
+    const ahead = groundAt(r.x + sx * v * t, r.z + sz * v * t) - here;
+    if (ahead > vy * t - 0.5 * AIR_GRAVITY * t * t - 0.15) return null;
+  }
+  return clamp(vy, 0, 9);
+}
+
 /** How hard a drift turns (× the ride's drift turn) for steering `into`
     it: −1 out (a gentle curve), 0 neutral, 1 in (tighter than any normal
     turn) */
@@ -198,6 +228,7 @@ export function stepRide(r: RideState, spec: Spec, input: RideInput | null, dt: 
   if (pressed && !r.airborne && r.speed > 2) {
     r.vy = HOP;
     r.airborne = true;
+    r.launched = false;
     sfx('hop', r.x, r.y, r.z);
   }
   if (!r.drift && inp.drift && !r.airborne && r.speed > 7 && Math.abs(r.steer) > 0.22) {
@@ -238,9 +269,11 @@ export function stepRide(r: RideState, spec: Spec, input: RideInput | null, dt: 
     r.speed -= Math.sign(r.speed) * Math.min(Math.abs(r.speed), 7 * dt);
     r.braking = Math.abs(r.speed) > 0.1;
   } else if (grounded) {
+    // a buggy's throttle is a pusher, who can only run so fast
+    const drive = spec.roll ? spec.roll.push : top;
     if (inp.throttle > 0) {
       if (r.speed < -0.3) r.speed = Math.min(0, r.speed + 16 * dt);
-      else if (r.speed < top) r.speed = Math.min(top, r.speed + spec.accel * inp.throttle * dt * Math.max(0.18, 1 - r.speed / top));
+      else if (r.speed < drive) r.speed = Math.min(drive, r.speed + spec.accel * inp.throttle * dt * Math.max(0.18, 1 - r.speed / drive));
     }
     if (inp.brake > 0) {
       if (r.speed > 0.3) {
@@ -248,7 +281,12 @@ export function stepRide(r: RideState, spec: Spec, input: RideInput | null, dt: 
         r.braking = true;
       } else r.speed = Math.max(-REVERSE, r.speed - 7 * inp.brake * dt);
     }
-    if (inp.throttle === 0 && inp.brake === 0 && !boosting) {
+    if (spec.roll) {
+      // a buggy rolls with the hill (pitched nose up is uphill), on bearings
+      // that barely slow it, with a nose cut for the air
+      r.speed -= 9.8 * Math.sin(r.pitch) * dt;
+      r.speed -= Math.sign(r.speed) * Math.min(Math.abs(r.speed), (0.05 + 0.0007 * r.speed * r.speed) * dt);
+    } else if (inp.throttle === 0 && inp.brake === 0 && !boosting) {
       // rolling resistance and air
       r.speed -= Math.sign(r.speed) * Math.min(Math.abs(r.speed), (1.5 + 0.011 * r.speed * r.speed) * dt);
     }
@@ -270,12 +308,29 @@ export function stepRide(r: RideState, spec: Spec, input: RideInput | null, dt: 
   }
   if (r.airborne) yaw *= 0.55;
   r.yawRate += (yaw - r.yawRate) * Math.min(1, dt * 10);
+  const wasHeading = r.heading;
+  const wasSlide = r.slide;
   r.heading += r.yawRate * dt;
 
   // in a drift the body swings round, nose into the corner
   const into = r.steer * r.drift;
   const slide = r.drift * (0.36 + (into > 0 ? 0.19 : 0.2) * into);
   r.slide += (slide - r.slide) * Math.min(1, dt * (r.drift ? 6 : 7));
+
+  /* the whole body (nose to tail, not just the middle) keeps off walls; a
+     wall in the way of the nose stops it swinging round. If it's already
+     wedged (just mounted, or landed against one), only the middle counts,
+     so it can always back out. */
+  const bodyClear = (x: number, z: number, h: number) => {
+    const b = along(h);
+    return spec.footprint.every(([a, rad]) => clearOfBuildings(x + b.x * a, z + b.z * a, rad + 0.05, r.y));
+  };
+  const wedged = !bodyClear(r.x, r.z, wasHeading + wasSlide);
+  if (!wedged && !bodyClear(r.x, r.z, r.heading + r.slide)) {
+    r.heading = wasHeading;
+    r.slide = wasSlide;
+    r.yawRate = 0;
+  }
 
   /* move, a short step at a time, glancing off what's in the way. Its
      shape (a few circles nose to tail, turned with the body) meets trees,
@@ -287,13 +342,21 @@ export function stepRide(r: RideState, spec: Spec, input: RideInput | null, dt: 
   const steps = Math.max(1, Math.ceil(Math.abs(dist) / 0.3));
   /** a car run into this frame, shoved once the move's done */
   let struck: Car | null = null;
+  /* a car already overlapping (it turned into the ride, or was knocked
+     onto it) doesn't hold it: the ride can drive out, and is shoved clear */
+  const stuckIn = new Set<Car>();
+  for (const [a, rad] of spec.footprint) {
+    const car = carAt(r.x + body.x * a, r.z + body.z * a, rad, r.y);
+    if (car) stuckIn.add(car);
+  }
   const hit = (x: number, z: number): Post | 'wall' | null => {
     if (!clearOfBuildings(x, z, spec.radius, r.y) || (r.onDeck && r.y - floorAt(x, z, r.y).y > 1.2)) return 'wall';
+    if (!wedged && !bodyClear(x, z, r.heading + r.slide)) return 'wall';
     for (const [a, rad] of spec.footprint) {
       const p = postAt(x + body.x * a, z + body.z * a, rad, r.y);
       if (p) return p;
       const car = carAt(x + body.x * a, z + body.z * a, rad, r.y);
-      if (car) {
+      if (car && !stuckIn.has(car)) {
         struck ??= car;
         return 'wall';
       }
@@ -353,12 +416,16 @@ export function stepRide(r: RideState, spec: Spec, input: RideInput | null, dt: 
     bumpCar(struck, dir.x * hitSpeed, dir.z * hitSpeed);
     if (Math.abs(hitSpeed) > 1.5) sfx('carHit', r.x, r.y + 0.6, r.z, Math.abs(hitSpeed) / 12);
   }
-  // turning on the spot can swing the nose into a trunk: ease back out
+  // turning on the spot can swing the nose into a trunk or a car: ease back out
+  const clear = (x: number, z: number) => clearOfBuildings(x, z, spec.radius, r.y);
   for (const [a, rad] of spec.footprint) {
-    const out = outOfPosts(r.x + body.x * a, r.z + body.z * a, rad, r.y);
-    if (out && clearOfBuildings(r.x + out[0], r.z + out[1], spec.radius, r.y)) {
-      r.x += out[0];
-      r.z += out[1];
+    const ax = body.x * a;
+    const az = body.z * a;
+    for (const out of [outOfPosts(r.x + ax, r.z + az, rad, r.y), outOfCars(r.x + ax, r.z + az, rad, r.y, (x, z) => clear(x - ax, z - az))]) {
+      if (out && clear(r.x + out[0], r.z + out[1])) {
+        r.x += out[0];
+        r.z += out[1];
+      }
     }
   }
   r.bump = Math.max(0, r.bump - dt * 3);
@@ -386,20 +453,28 @@ export function stepRide(r: RideState, spec: Spec, input: RideInput | null, dt: 
     const bank = Math.sin(r.lean) * spec.track;
     rest = Math.max(rest, ly + bank, ry - bank);
   }
+  let launch: number | null;
   if (r.airborne) {
-    r.vy -= GRAVITY * dt;
+    r.vy -= (r.launched ? AIR_GRAVITY : GRAVITY) * dt;
     r.y += r.vy * dt;
     if (r.y <= rest) {
       if (r.vy < -2.5) sfx('rideLand', r.x, rest, r.z, -r.vy / 10);
       r.y = rest;
       r.vy = 0;
       r.airborne = false;
+      r.launched = false;
       r.onDeck = centre.deck;
       r.groundVy = 0;
     }
   } else if (r.y - rest > 0.45) {
     r.airborne = true;
     r.vy = clamp(r.groundVy, 0, 7);
+  } else if (Math.abs(r.speed) > LAUNCH_SPEED && !r.onDeck && (launch = crestLaunch(r, dir)) !== null) {
+    // speeding over the brow of a hill: the ground falls away faster than
+    // the ride does, and it flies
+    r.airborne = true;
+    r.launched = true;
+    r.vy = launch;
   } else {
     // never below the wheels; eased down onto them
     const ny = Math.max(rest, r.y + (rest - r.y) * Math.min(1, dt * 22));

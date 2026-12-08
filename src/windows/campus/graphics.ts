@@ -5,13 +5,17 @@
    localStorage so a return visit looks the same), and the light for each time of day: where
    the sun or the moon is, the colour of its light and of the sky, the haze,
    the exposure, and how dark it is, which turns on the windows, the street
-   lamps and the stars. Pittsburgh in early autumn, more or less. */
+   lamps and the stars. Pittsburgh, more or less, in whichever season: low
+   white winter sun over snow, a warmer autumn, a fresh spring. */
 
 import { useSyncExternalStore } from 'react';
 import * as THREE from 'three';
 
 export type Quality = 'balanced' | 'high' | 'ultra';
 export type TimeOfDay = 'morning' | 'afternoon' | 'golden' | 'night';
+export type Season = 'spring' | 'summer' | 'autumn' | 'winter';
+/** 'today' follows the calendar: snow from December to February */
+export type SeasonSetting = 'today' | Season;
 export type View = 'behind' | 'eyes';
 
 export type Anisotropy = 1 | 2 | 4 | 8 | 16;
@@ -19,6 +23,7 @@ export type Anisotropy = 1 | 2 | 4 | 8 | 16;
 export type CampusGraphics = {
   quality: Quality;
   time: TimeOfDay;
+  season: SeasonSetting;
   view: View;
   /** vertical field of view, degrees */
   fov: number;
@@ -78,6 +83,21 @@ export const TIME_LABEL: Record<TimeOfDay, string> = {
   night: 'Night',
 };
 
+export const SEASON_LABEL: Record<SeasonSetting, string> = {
+  today: 'Today',
+  spring: 'Spring',
+  summer: 'Summer',
+  autumn: 'Autumn',
+  winter: 'Winter',
+};
+
+/** The season a setting means on a given day, in Pittsburgh */
+export function seasonFor(setting: SeasonSetting, date = new Date()): Season {
+  if (setting !== 'today') return setting;
+  const m = date.getMonth();
+  return m === 11 || m <= 1 ? 'winter' : m <= 4 ? 'spring' : m <= 7 ? 'summer' : 'autumn';
+}
+
 export const ANISO_LABEL: Record<`${Anisotropy}`, string> = { 1: 'Off', 2: '2×', 4: '4×', 8: '8×', 16: '16×' };
 
 /** The ranges the sliders cover */
@@ -97,6 +117,7 @@ function defaults(): CampusGraphics {
   return {
     quality: phone ? 'balanced' : 'high',
     time: 'morning',
+    season: 'today',
     view: 'behind',
     fov: 60,
     fovEffects: still ? 0 : 1,
@@ -125,6 +146,7 @@ function load(): CampusGraphics {
     return {
       quality: typeof saved.quality === 'string' && saved.quality in QUALITY ? (saved.quality as Quality) : base.quality,
       time: typeof saved.time === 'string' && saved.time in TIME_LABEL ? (saved.time as TimeOfDay) : base.time,
+      season: typeof saved.season === 'string' && saved.season in SEASON_LABEL ? (saved.season as SeasonSetting) : base.season,
       view: saved.view === 'eyes' || saved.view === 'behind' ? saved.view : base.view,
       fov: clampTo(saved.fov, FOV_RANGE[0], FOV_RANGE[1], base.fov),
       fovEffects: clampTo(saved.fovEffects, 0, 1, base.fovEffects),
@@ -218,6 +240,8 @@ export type Lighting = {
   bloomThreshold: number;
   /** cloud cover in the sky shader, 0…1 */
   clouds: number;
+  /** snow lying on the ground, 0…1 */
+  snow: number;
 };
 
 /** Direction toward a body at an azimuth (degrees clockwise from north) and
@@ -241,7 +265,7 @@ const TIMES: Record<TimeOfDay, () => Lighting> = {
     mie: 0.004,
     mieG: 0.8,
     hemiSky: c('#c4d6f2'),
-    hemiGround: c('#5a5646'),
+    hemiGround: c('#7d7762'),
     hemiIntensity: 0.3,
     envIntensity: 0.14,
     fog: c('#d9dfe6'),
@@ -252,6 +276,7 @@ const TIMES: Record<TimeOfDay, () => Lighting> = {
     bloom: 0.16,
     bloomThreshold: 4.5,
     clouds: 0.38,
+    snow: 0,
   }),
   afternoon: () => ({
     light: toward(172, 48),
@@ -263,7 +288,7 @@ const TIMES: Record<TimeOfDay, () => Lighting> = {
     mie: 0.004,
     mieG: 0.82,
     hemiSky: c('#cfe0ff'),
-    hemiGround: c('#605d4b'),
+    hemiGround: c('#847e68'),
     hemiIntensity: 0.3,
     envIntensity: 0.13,
     fog: c('#c6d5e6'),
@@ -274,6 +299,7 @@ const TIMES: Record<TimeOfDay, () => Lighting> = {
     bloom: 0.12,
     bloomThreshold: 5,
     clouds: 0.46,
+    snow: 0,
   }),
   golden: () => ({
     light: toward(258, 7),
@@ -285,7 +311,7 @@ const TIMES: Record<TimeOfDay, () => Lighting> = {
     mie: 0.0035,
     mieG: 0.78,
     hemiSky: c('#ffcfa3'),
-    hemiGround: c('#4b3a33'),
+    hemiGround: c('#6a5446'),
     hemiIntensity: 0.45,
     envIntensity: 0.22,
     fog: c('#e7c3a1'),
@@ -296,6 +322,7 @@ const TIMES: Record<TimeOfDay, () => Lighting> = {
     bloom: 0.18,
     bloomThreshold: 4.5,
     clouds: 0.42,
+    snow: 0,
   }),
   night: () => ({
     light: toward(150, 38),
@@ -307,7 +334,7 @@ const TIMES: Record<TimeOfDay, () => Lighting> = {
     mie: 0.002,
     mieG: 0.8,
     hemiSky: c('#3d5590'),
-    hemiGround: c('#1c1a22'),
+    hemiGround: c('#24222b'),
     hemiIntensity: 0.9,
     envIntensity: 0.5,
     fog: c('#0b1224'),
@@ -318,12 +345,63 @@ const TIMES: Record<TimeOfDay, () => Lighting> = {
     bloom: 0.85,
     bloomThreshold: 0.8,
     clouds: 0.25,
+    snow: 0,
   }),
 };
 
-export function lightingFor(time: TimeOfDay): Lighting {
-  return TIMES[time]();
+/** A direction with its elevation scaled, keeping its bearing */
+function lowered(v: THREE.Vector3, k: number): THREE.Vector3 {
+  const e = Math.asin(THREE.MathUtils.clamp(v.y, -1, 1)) * k;
+  const h = Math.hypot(v.x, v.z) || 1;
+  return v.set((v.x / h) * Math.cos(e), Math.sin(e), (v.z / h) * Math.cos(e));
 }
+
+/** What each season does to the light of a time of day, in place */
+function seasonal(l: Lighting, time: TimeOfDay, season: Season): Lighting {
+  if (season === 'winter') {
+    // the December sun stays low all day, whiter, often behind cloud
+    const low = time === 'morning' ? 0.72 : time === 'afternoon' ? 0.6 : 1;
+    lowered(l.light, low);
+    lowered(l.skySun, low);
+    const day = time !== 'night';
+    l.lightColor.lerp(c(day ? '#fff6ec' : '#b6c8ff'), 0.45);
+    l.lightIntensity *= day ? 0.95 : 1.1;
+    l.clouds = Math.max(l.clouds, day ? 0.6 : 0.45);
+    l.hemiSky.lerp(c(day ? '#d5dde8' : '#465c94'), 0.45);
+    // snow under the sky: the ground tint goes cold and white (the light it
+    // throws back up comes on top, see `bounce`)
+    l.hemiGround.lerp(c(day ? '#a9adb3' : '#3d4255'), 0.7);
+    l.hemiIntensity *= 1.15;
+    l.envIntensity *= 1.2;
+    l.fog.lerp(c(day ? '#e2e6eb' : '#141b2e'), 0.5);
+    l.fogFar *= 0.85;
+    l.snow = 1;
+  } else if (season === 'autumn') {
+    l.lightColor.lerp(c('#ffcf9a'), 0.15);
+    l.hemiGround.lerp(c('#85704c'), 0.5);
+    l.fog.lerp(c('#e4d8c8'), time === 'night' ? 0 : 0.2);
+  } else if (season === 'spring') {
+    l.hemiGround.lerp(c('#717d52'), 0.35);
+    l.hemiSky.lerp(c('#cfe2ff'), time === 'night' ? 0 : 0.2);
+  }
+  return l;
+}
+
+export function lightingFor(time: TimeOfDay, season: Season = 'summer'): Lighting {
+  return seasonal(TIMES[time](), time, season);
+}
+
+/** The light the sunlit ground throws back up, as a colour to add to the
+    hemisphere's ground colour (which the hemisphere's intensity then scales):
+    what lights a ceiling over an arcade, the underside of an eave or a
+    bridge, the shady side of a wall. Paving and grass give back about a
+    quarter of the sun, snow more than half. */
+export function bounce(l: Lighting, out: THREE.Color): THREE.Color {
+  const k = (l.lightIntensity * Math.max(0, l.light.y) * (0.24 + 0.36 * l.snow) * (1 - l.night)) / Math.max(0.05, l.hemiIntensity);
+  // the paving's own grey takes some of the sun's colour out
+  return out.copy(l.lightColor).lerp(GREY, 0.35).multiplyScalar(k);
+}
+const GREY = new THREE.Color(0.8, 0.8, 0.8);
 
 /** Ease one lighting toward another, in place: a share k (0…1) of the way */
 export function easeLighting(from: Lighting, to: Lighting, k: number) {
@@ -348,6 +426,7 @@ export function easeLighting(from: Lighting, to: Lighting, k: number) {
     'bloom',
     'bloomThreshold',
     'clouds',
+    'snow',
   ] as const) {
     from[key] += (to[key] - from[key]) * k;
   }

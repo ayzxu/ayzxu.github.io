@@ -11,6 +11,7 @@ import { buildVehicle, specFor, type Garage } from './vehicle';
 import { along } from './drive';
 import { Particles } from './particles';
 import type { PlayerState } from './runner';
+import { sim } from './sim';
 
 /** Spark colours for each mini-turbo: none yet, blue, orange, purple */
 const TIER = ['#ffe6b0', '#3fa9ff', '#ff8a1f', '#c74bff'].map((c) => new THREE.Color(c));
@@ -40,6 +41,7 @@ export function Ride({
     const r = s.ride;
     const dt = Math.min(delta, 0.05);
     seat.current = rig.seat;
+    if (sim.paused) return;
 
     rig.root.position.set(r.x, r.y, r.z);
     rig.root.rotation.set(-r.pitch, r.heading + r.slide + Math.PI, -r.lean, 'YXZ');

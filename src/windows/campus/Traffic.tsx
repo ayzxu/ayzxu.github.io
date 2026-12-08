@@ -15,9 +15,11 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { network, spotAround } from './routes';
 import { BUS, CAR_TYPES, PAINTS, cars, driveCars, newCar, placeCar, recycleCar, type Hazard } from './traffic';
+import { onCourse, trial } from './trial';
 import { hazardsFromPeople } from './crowd';
 import type { PlayerState } from './runner';
 import type { Lighting } from './graphics';
+import { sim, stepOf } from './sim';
 
 /** Cars this far away aren't drawn; this far, they're brought back nearer */
 const DRAW = 520;
@@ -272,33 +274,38 @@ export function Traffic({ player, light, count, modern }: Props) {
     [],
   );
 
-  useFrame(({ clock }, delta) => {
+  useFrame((_, delta) => {
     const s = player.current;
     if (!s || !placed.current) return;
-    const dt = Math.min(delta, 0.05);
+    const dt = stepOf(delta);
     const px = s.mode === 'ride' ? s.ride.x : s.x;
     const pz = s.mode === 'ride' ? s.ride.z : s.z;
 
-    /* drive: stopping for the player and for people in the road */
-    const blockers = tmp.blockers;
-    blockers.length = 0;
-    if (s.mode !== 'fly') blockers.push({ x: px, z: pz });
-    // and the ride, if it's been left in the road
-    if (s.mode !== 'ride') blockers.push({ x: s.ride.x, z: s.ride.z });
-    hazardsFromPeople(blockers);
-    for (const c of cars) c.far = Math.hypot(c.x - px, c.z - pz);
-    driveCars(dt, blockers);
+    /* drive: stopping for the player and for people in the road (not while
+       the world's stopped for a photo) */
+    if (dt > 0) {
+      const blockers = tmp.blockers;
+      blockers.length = 0;
+      if (s.mode !== 'fly') blockers.push({ x: px, z: pz, you: true });
+      // and the ride, if it's been left in the road
+      if (s.mode !== 'ride') blockers.push({ x: s.ride.x, z: s.ride.z });
+      hazardsFromPeople(blockers);
+      for (const c of cars) c.far = Math.hypot(c.x - px, c.z - pz);
+      driveCars(dt, blockers);
 
-    /* bring far-off cars back nearer, out of sight */
-    camera.getWorldDirection(tmp.fwd);
-    const unseen = (x: number, z: number) => {
-      const dx = x - camera.position.x;
-      const dz = z - camera.position.z;
-      return dx * tmp.fwd.x + dz * tmp.fwd.z < 0 || Math.hypot(dx, dz) > 420;
-    };
-    if (s.mode !== 'fly') {
-      let budget = 2;
-      for (const c of cars) if (budget > 0 && c.far > RECYCLE && recycleCar(c, px, pz, unseen)) budget--;
+      /* bring far-off cars back nearer, out of sight */
+      camera.getWorldDirection(tmp.fwd);
+      // in a buggy race the course's roads are closed: cars on it go elsewhere
+      const racing = trial.phase !== 'off';
+      const unseen = (x: number, z: number) => {
+        const dx = x - camera.position.x;
+        const dz = z - camera.position.z;
+        return (dx * tmp.fwd.x + dz * tmp.fwd.z < 0 || Math.hypot(dx, dz) > 420) && !(racing && onCourse(x, z));
+      };
+      if (s.mode !== 'fly') {
+        let budget = racing ? 4 : 2;
+        for (const c of cars) if (budget > 0 && (c.far > RECYCLE || (racing && onCourse(c.x, c.z))) && recycleCar(c, px, pz, unseen)) budget--;
+      }
     }
 
     /* draw the ones in view */
@@ -307,7 +314,7 @@ export function Traffic({ player, light, count, modern }: Props) {
     const M = parts.meshes;
     const night = modern ? (light.current?.night ?? 0) : 0;
     parts.mats.beam.opacity = night * 0.45;
-    const blinkOn = clock.elapsedTime % 0.75 < 0.4;
+    const blinkOn = sim.time % 0.75 < 0.4;
     const { amber, amberOff } = paints;
     const camX = camera.position.x;
     const camZ = camera.position.z;

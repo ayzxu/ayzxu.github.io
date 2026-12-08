@@ -12,7 +12,27 @@ import * as THREE from 'three';
 import raw from '../../data/campus.json';
 import { sfx } from './sfx';
 
-export type BuildingStyle = 'cmu' | 'stone' | 'house' | 'plain';
+export type BuildingStyle = 'cmu' | 'stone' | 'house' | 'plain' | 'limestone' | 'aluminium' | 'zinc' | 'glass' | 'concrete';
+export const STYLES: BuildingStyle[] = ['cmu', 'stone', 'house', 'plain', 'limestone', 'aluminium', 'zinc', 'glass', 'concrete'];
+
+/** Buildings that don't look like the rest of their kind, by name (from
+    photographs: materials.ts paints each) */
+const SKINS: Record<string, BuildingStyle> = {
+  'Cohon University Center': 'limestone',
+  'Purnell Center for the Arts': 'limestone',
+  'Posner Hall': 'limestone',
+  'Hunt Library': 'aluminium',
+  'Gates Center for Computer Science': 'zinc',
+  'Hillman Center for Future Generation Technologies': 'zinc',
+  'Scott Hall': 'glass',
+  'TCS Hall': 'glass',
+  'Tepper School of Business': 'glass',
+  'Collaborative Innovation Center': 'glass',
+  'Highmark Center': 'glass',
+  'ANSYS Hall': 'glass',
+  'Richard King Mellon Hall of Sciences': 'glass',
+  'Wean Hall': 'concrete',
+};
 type AreaKind = 'grass' | 'wood' | 'field' | 'parking' | 'water' | 'plaza';
 
 type RawWorld = {
@@ -31,6 +51,9 @@ type RawWorld = {
     t?: number;
     e?: number;
     r?: number[][];
+    /** a loggia (tools/campus/loggias.py): the way its pillars face, ×1000,
+        then the pillars, in decimetres */
+    l?: number[];
   }[];
   /** b: a bridge, with its deck's height at either end in y */
   paths: { k: 'road' | 'walk'; w: number; p: number[]; b?: 1; y?: [number, number]; n?: string }[];
@@ -204,11 +227,17 @@ export type Building = {
   base: number;
   /** where its walls start: the base, or higher for a skybridge or an upper storey */
   bottom: number;
+  /** where its walls are drawn from, when they start on the ground: below
+      the lowest ground anywhere along them, so no slope shows a gap */
+  foot: number;
   /** the highest point of its roof */
   top: number;
   /** where its walls stop, under a pitched roof (else the top) */
   eave: number;
   roofs: WingRoof[];
+  /** a loggia: a walkway under the building, open between pillars along
+      (ux, uz) */
+  loggia?: { ux: number; uz: number; pillars: [number, number][] };
   style: BuildingStyle;
   name?: string;
   spire?: number;
@@ -236,26 +265,68 @@ function wingRoof(r: number[], y: number): WingRoof {
   };
 }
 
+/** The lowest ground anywhere along a ring's walls, a metre apart */
+function lowestAlong(ring: [number, number][]): number {
+  let low = Infinity;
+  for (let i = 0; i < ring.length; i++) {
+    const [ax, az] = ring[i];
+    const [bx, bz] = ring[(i + 1) % ring.length];
+    const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az)));
+    for (let k = 0; k < n; k++) low = Math.min(low, groundAt(ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n));
+  }
+  return low;
+}
+
 export const BUILDINGS: Building[] = data.buildings.map((b) => {
   const ring = points(b.p);
+  const holes = (b.q ?? []).map(points);
   const xs = ring.map((p) => p[0]);
   const zs = ring.map((p) => p[1]);
   const roofs = b.e !== undefined && b.r ? b.r.map((r) => wingRoof(r, b.y)) : [];
   return {
     ring,
-    holes: (b.q ?? []).map(points),
+    holes,
     base: b.y,
     bottom: b.y + (b.m ?? 0),
+    foot: Math.min(b.y - SINK, ...[ring, ...holes].map(lowestAlong).map((y) => y - 0.4)),
     top: b.y + b.h,
     eave: roofs.length ? b.y + b.e! : b.y + b.h,
     roofs,
-    style: b.s,
+    loggia: b.l ? { ux: b.l[0] / 1000, uz: b.l[1] / 1000, pillars: points(b.l.slice(2)) } : undefined,
+    style: (b.n && SKINS[b.n]) || b.s,
     name: b.n,
     spire: b.t,
     box: [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)],
     centre: [xs.reduce((a, v) => a + v, 0) / xs.length, zs.reduce((a, v) => a + v, 0) / zs.length],
   };
 });
+
+/* A raised part (OpenStreetMap's min_height) is a skybridge, or an upper
+   storey over a lower one. A wide one with nothing under it is a building
+   whose ground floor the map leaves out (Hillman Library, the William Pitt
+   Union, David Lawrence Hall): it stands on the ground instead of floating. */
+{
+  const inside = (o: Building, x: number, z: number) =>
+    x >= o.box[0] && x <= o.box[2] && z >= o.box[1] && z <= o.box[3] && inRing(x, z, o.ring) && !o.holes.some((h) => inRing(x, z, h));
+  for (const b of BUILDINGS) {
+    if (b.bottom <= b.base || b.loggia) continue;
+    let area = 0;
+    let edge = 0;
+    for (let i = 0; i < b.ring.length; i++) {
+      const [ax, az] = b.ring[i];
+      const [bx, bz] = b.ring[(i + 1) % b.ring.length];
+      area += ax * bz - bx * az;
+      edge += Math.hypot(bx - ax, bz - az);
+    }
+    // area over half the perimeter: ab/(a+b) for an a × b box, so a 5 × 36 m
+    // bridge is 4.4 and a 29 × 52 m hall 18.6
+    const width = Math.abs(area) / 2 / (edge / 2);
+    if (width < 6) continue;
+    const [cx, cz] = b.centre;
+    const held = BUILDINGS.some((o) => o !== b && o.bottom < b.bottom && o.top >= b.bottom - 1 && inside(o, cx, cz));
+    if (!held && groundAt(cx, cz) < b.bottom - 0.5) b.bottom = b.base;
+  }
+}
 
 /** How high a wing's roof is over a point, or −∞ off it */
 function wingHeight(w: WingRoof, x: number, z: number): number {
@@ -334,6 +405,9 @@ function addCap(out: GeometryParts, b: Building, y: number, up: boolean) {
     }
   }
 }
+
+/** A loggia's pillars are this many metres square */
+const PILLAR = 0.8;
 
 /** How far a pitched roof reaches past its walls */
 const OVERHANG = 0.45;
@@ -416,10 +490,10 @@ function addWingBox(walls: GeometryParts, roofs: GeometryParts, w: WingRoof, fro
 
 export type BuildingMeshes = { walls: THREE.BufferGeometry; roofs: THREE.BufferGeometry; tiles: THREE.BufferGeometry };
 
-/** Walls, flat roofs (and the undersides of raised parts) and pitched
+/** Walls (and the undersides of raised parts), flat roofs and pitched
     roofs per style, merged */
 export function buildingGeometry(): Record<BuildingStyle, BuildingMeshes> {
-  const styles: BuildingStyle[] = ['cmu', 'stone', 'house', 'plain'];
+  const styles = STYLES;
   const acc = Object.fromEntries(styles.map((s) => [s, { walls: parts(), roofs: parts(), tiles: parts() }])) as Record<
     BuildingStyle,
     { walls: GeometryParts; roofs: GeometryParts; tiles: GeometryParts }
@@ -427,11 +501,43 @@ export function buildingGeometry(): Record<BuildingStyle, BuildingMeshes> {
   for (const b of BUILDINGS) {
     const a = acc[b.style];
     const raised = b.bottom > b.base;
-    const from = raised ? b.bottom : b.base - SINK;
+    const from = raised ? b.bottom : b.foot;
     addWalls(a.walls, b.ring, from, b.eave, b.base);
     for (const h of b.holes) addWalls(a.walls, h, from, b.eave, b.base);
     addCap(a.roofs, b, b.eave, true);
-    if (raised) addCap(a.roofs, b, b.bottom, false);
+    if (raised) {
+      // the ceiling over an arcade or under a bridge, finished in the
+      // facade's own stone: every corner on the brick between two windows
+      const from = a.walls.uv.length;
+      addCap(a.walls, b, b.bottom, false);
+      for (let i = from; i < a.walls.uv.length; i += 2) {
+        a.walls.uv[i] = 0;
+        a.walls.uv[i + 1] = 0.15;
+      }
+    }
+    // a loggia's pillars, square, from the ground up to its ceiling
+    if (b.loggia) {
+      const { ux, uz } = b.loggia;
+      const h = PILLAR / 2;
+      for (const [x, z] of b.loggia.pillars) {
+        let ring: [number, number][] = [
+          [-h, -h],
+          [h, -h],
+          [h, h],
+          [-h, h],
+        ].map(([a, c]) => [x + ux * a - uz * c, z + uz * a + ux * c]);
+        let area = 0;
+        for (let i = 0; i < 4; i++) area += ring[i][0] * ring[(i + 1) % 4][1] - ring[(i + 1) % 4][0] * ring[i][1];
+        if (area < 0) ring = ring.reverse();
+        const from = a.walls.uv.length;
+        addWalls(a.walls, ring, groundAt(x, z) - 1, b.bottom, b.base);
+        // every face on the brick between two windows (bays meet at u = 0)
+        for (let i = from; i < a.walls.uv.length; i += 12) {
+          for (const k of [0, 6, 8]) a.walls.uv[i + k] = -PILLAR / 2 / (BAY * 4);
+          for (const k of [2, 4, 10]) a.walls.uv[i + k] = PILLAR / 2 / (BAY * 4);
+        }
+      }
+    }
     for (const w of b.roofs) {
       if (w.kind === 0) {
         addWingBox(a.walls, a.roofs, w, b.eave, b.base);
@@ -736,6 +842,7 @@ function addPost(x: number, z: number, r: number, height: number, kind: Post['ki
 export const trunkRadius = (s: number) => 0.27 * s - 0.04;
 TREES.forEach(([x, z, s], i) => addPost(x, z, trunkRadius(s), 3.4 * s, 'tree', i));
 for (const p of PIERS) addPost(p.x, p.z, Math.max(0.5, p.w / 2), p.y - 1 - groundAt(p.x, p.z), 'pier');
+for (const b of BUILDINGS) for (const [x, z] of b.loggia?.pillars ?? []) addPost(x, z, PILLAR * 0.6, b.bottom - groundAt(x, z), 'pier');
 for (const l of LANDMARKS) {
   if (l.n === 'Scotty') addPost(l.x, l.z, 0.9, 2, 'statue');
   if (l.n === 'Walking to the Sky') addPost(l.x, l.z + 0.6, 3.2, Infinity, 'statue');

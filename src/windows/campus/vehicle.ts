@@ -3,16 +3,20 @@
    combination drives a little differently: each part carries stats, the
    stats add up, and the physics (drive.ts) reads the sum. The models are
    built from smooth primitives like the runner, facing +z with their
-   origin on the ground between the wheels. */
+   origin on the ground between the wheels. The buggy isn't in the garage:
+   it comes out for the time trial (trial.ts), a torpedo on three little
+   wheels with its driver lying inside, no engine, pushed up the hills. */
 
 import * as THREE from 'three';
 
-export type Body = 'sport' | 'scooter' | 'kart';
+export type Body = 'sport' | 'scooter' | 'kart' | 'buggy';
+/** The bodies the garage offers */
+export type GarageBody = Exclude<Body, 'buggy'>;
 export type Wheels = 'standard' | 'slick' | 'monster' | 'neon';
 export type Paint = 'cmu' | 'tartan' | 'midnight' | 'green' | 'gold' | 'bubblegum' | 'pearl' | 'carbon';
 export type Garage = { body: Body; wheels: Wheels; paint: Paint };
 
-export const BODY_LABEL: Record<Body, string> = { sport: 'Motorcycle', scooter: 'Scooter', kart: 'Kart' };
+export const BODY_LABEL: Record<GarageBody, string> = { sport: 'Motorcycle', scooter: 'Scooter', kart: 'Kart' };
 export const WHEEL_LABEL: Record<Wheels, string> = { standard: 'Standard', slick: 'Slicks', monster: 'Monster', neon: 'Neon' };
 
 type PaintSpec = { label: string; colour: string; metalness: number; roughness: number; pattern?: 'tartan' | 'carbon' };
@@ -36,6 +40,7 @@ const BODY_STATS: Record<Body, Stats> = {
   sport: { speed: 4.75, accel: 3, handling: 3, drift: 3 },
   scooter: { speed: 2.5, accel: 4.75, handling: 4.5, drift: 3.25 },
   kart: { speed: 3.5, accel: 3.5, handling: 3.5, drift: 4.5 },
+  buggy: { speed: 6, accel: 2, handling: 2.5, drift: 2 },
 };
 const WHEEL_STATS: Record<Wheels, Stats> = {
   standard: { speed: 0, accel: 0.25, handling: 0.25, drift: 0 },
@@ -87,10 +92,13 @@ export type Spec = {
   seat: [number, number, number];
   /** the rider's eyes: height and forward offset */
   eye: [number, number];
+  /** a buggy: no engine, so it rolls with the hill, and the throttle is a
+      pusher running behind, good up to `push` m/s */
+  roll?: { push: number };
 };
 
 const WHEEL_SCALE: Record<Wheels, number> = { standard: 1, slick: 0.96, monster: 1.4, neon: 1 };
-const BASE_R: Record<Body, number> = { sport: 0.31, scooter: 0.21, kart: 0.17 };
+const BASE_R: Record<Body, number> = { sport: 0.31, scooter: 0.21, kart: 0.17, buggy: 0.12 };
 
 export function specFor(g: Garage): Spec {
   const st = statsFor(g);
@@ -116,6 +124,25 @@ export function specFor(g: Garage): Spec {
       track: 0,
       seat: [0, hip, -0.22],
       eye: [hip + 0.6, 0.12],
+    };
+  }
+  if (g.body === 'buggy') {
+    return {
+      ...shared,
+      // as fast as the hill makes it; a pusher gets it going
+      maxSpeed: 26,
+      accel: 4.4,
+      turn: 1.2,
+      lean: -0.03,
+      steerAngle: 0.2,
+      wheelbase: 1.7,
+      radius: 0.5,
+      footprint: [[0.85, 0.3], [0, 0.34], [-0.85, 0.3]],
+      track: 0.2,
+      seat: [0, 0.25, 0],
+      // the driver lies head first, eyes just behind the nose
+      eye: [0.45, 0.95],
+      roll: { push: 9.4 },
     };
   }
   if (g.body === 'scooter') {
@@ -151,6 +178,8 @@ export function specFor(g: Garage): Spec {
 
 const KEY = 'andyos-campus-garage-v1';
 export const DEFAULT_GARAGE: Garage = { body: 'sport', wheels: 'standard', paint: 'cmu' };
+/** The time trial's buggy */
+export const BUGGY: Garage = { body: 'buggy', wheels: 'slick', paint: 'cmu' };
 
 export function loadGarage(): Garage {
   try {
@@ -390,6 +419,43 @@ export function buildVehicle(g: Garage): VehicleRig {
     front.add(blob(0.07, 0.03, 0.22, paint, 0, -0.62 + R + 0.06, 0.2));
     front.add(rod([-0.31, 0.12, -0.06], [0.31, 0.12, -0.06], 0.017, dark));
     for (const sx of [-0.29, 0.29]) front.add(rod([sx * 0.88, 0.12, -0.06], [sx * 1.08, 0.12, -0.06], 0.026, seatMat));
+  } else if (g.body === 'buggy') {
+    const half = spec.wheelbase / 2;
+    // the shell: a long teardrop, blunt nose, tapering tail
+    const shell = new THREE.SphereGeometry(1, 32, 20);
+    const pos = shell.getAttribute('position') as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) {
+      const z = pos.getZ(i);
+      const taper = z < 0 ? 1 - 0.45 * z * z : 1;
+      pos.setXYZ(i, pos.getX(i) * 0.3 * taper, pos.getY(i) * 0.24 * taper, z * 1.3);
+    }
+    shell.computeVertexNormals();
+    root.add(mesh(shell, paint, 0, R + 0.2, 0.05));
+    // the canopy over the driver's head, and a number on the side
+    const canopy = blob(0.2, 0.12, 0.34, glass, 0, R + 0.34, 0.62);
+    canopy.castShadow = false;
+    root.add(canopy);
+    root.add(blob(0.302, 0.12, 0.2, head, 0, R + 0.2, 1.3));
+    for (const sx of [-1, 1]) root.add(blob(0.012, 0.09, 0.16, chrome, sx * 0.29, R + 0.22, -0.1));
+    root.add(mesh(new THREE.BoxGeometry(0.16, 0.04, 0.03), tail, 0, R + 0.24, -1.24));
+    // the push bar, for the pushers on the hills
+    root.add(rod([0, R + 0.38, -0.95], [0, R + 0.95, -1.18], 0.022, chrome));
+    root.add(rod([-0.16, R + 0.95, -1.18], [0.16, R + 0.95, -1.18], 0.02, chrome));
+    // two wheels behind, half inside the shell, one steering in front
+    for (const sx of [-spec.track, spec.track]) {
+      const back = group(sx, R, -half);
+      back.add(wheelOf(R, 0.9));
+      root.add(back);
+      wheels.push({ group: back.children[0] as THREE.Group, r: R });
+      marker(root, sx, 0.03, -half, rear);
+    }
+    const front = group(0, R, half);
+    const fw = wheelOf(R, 0.9);
+    front.add(fw);
+    root.add(front);
+    steer.push(front);
+    wheels.push({ group: fw, r: R });
+    marker(root, 0, R + 0.2, -1.3, exhaust);
   } else if (g.body === 'scooter') {
     const half = spec.wheelbase / 2;
     const back = group(0, R, -half);

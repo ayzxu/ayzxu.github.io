@@ -11,6 +11,8 @@ import '@fontsource-variable/geist'
 import './index.css'
 // Applies the saved theme to <html> before the first paint
 import './lib/settings'
+// Keeps the query the site opened with (the desktop soon rewrites the address)
+import './lib/launchQuery'
 import { installGlassLight } from './lib/glassLight'
 import App from './App'
 // The modern look, layered over the classic stylesheets (Settings → Appearance)

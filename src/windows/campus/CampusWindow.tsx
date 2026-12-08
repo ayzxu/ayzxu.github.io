@@ -6,6 +6,10 @@
    Click into the view and the mouse turns the camera, no dragging; Esc
    gives the cursor back (the window stays open). On touch, drag to look.
 
+   Photo mode (P) hides the HUD, can stop the world, and frees the camera
+   to fly anywhere; a look grades the picture, the shutter saves it, and a
+   link brings anyone else to the same view. The view can go full screen.
+
    Loaded only when opened (Three.js is large). It follows Settings →
    Appearance like the rest of the desktop, and has settings of its own:
    graphics (quality, the time of day, the camera, render distance, texture
@@ -16,11 +20,16 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Canvas } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useSettings } from '../../lib/settings';
+import { launchQuery } from '../../lib/launchQuery';
 import CampusScene, { type HudEls } from './CampusScene';
 import { initialPlayer, parkBeside, type Mode, type PlayerState } from './runner';
 import { dismount, mount, syncRider } from './drive';
-import { LANDMARKS, floorAt, viewpointFor } from './world';
+import { LANDMARKS, floorAt, isFree, viewpointFor } from './world';
+import { LOOK_LABEL, PHOTO_FOV, forgetSharedView, photo, readSharedView, shareLink, type Look, type SharedView } from './photo';
+import { sim } from './sim';
+import { formatTime, leaveTrial, sectionAt, startTrial, trial, type Phase } from './trial';
 import {
+  BUGGY,
   BODY_LABEL,
   PAINTS,
   STAT_LABEL,
@@ -29,7 +38,7 @@ import {
   saveGarage,
   specFor,
   statsFor,
-  type Body,
+  type GarageBody,
   type Garage,
   type Paint,
   type Stats,
@@ -41,14 +50,17 @@ import {
   FOV_RANGE,
   QUALITY,
   QUALITY_LABEL,
+  SEASON_LABEL,
   TIME_LABEL,
   getCampusGraphics,
   resetViewSettings,
+  seasonFor,
   sensitivityScale,
   setCampusGraphics,
   useCampusGraphics,
   type Anisotropy,
   type Quality,
+  type SeasonSetting,
   type TimeOfDay,
   type View,
 } from './graphics';
@@ -59,6 +71,27 @@ const PAINT = ['#c41230', '#1f4fa3', '#f2b705', '#2a8c4a', '#7b3fa0', '#ef6c1a',
 const MOVE_KEYS = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight',
 ]);
+/** Photo mode's camera flies on these as well: up and down */
+const PHOTO_KEYS = new Set([...MOVE_KEYS, 'Space', 'KeyE', 'KeyQ', 'KeyC']);
+
+/** A field of view as the lens that gives it on a full-frame camera */
+const lens = (fov: number) => `${Math.round(12 / Math.tan((fov * Math.PI) / 360))} mm`;
+
+/** Stand where a shared link looks from: on the ground under its camera,
+    if there's room there (else the usual start, out on the Cut) */
+function startAt(s: PlayerState, v: SharedView) {
+  const floor = floorAt(v.x, v.z);
+  if (!isFree(v.x, v.z, 0.45, floor.y)) return;
+  Object.assign(s, { x: v.x, z: v.z, y: floor.y, onDeck: floor.deck, yaw: v.yaw, facing: v.yaw, pitch: -0.15, camY: floor.y + 1.75 });
+  Object.assign(s.ride, parkBeside(s.x, s.z, s.facing));
+}
+
+const stamp = () => {
+  const d = new Date();
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`;
+};
+const slug = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'campus';
 
 /** Mouse movement while the pointer is locked counts for less than a drag */
 const LOCKED_LOOK = 0.6;
@@ -166,12 +199,73 @@ const pct = (v: number) => `${Math.round(v * 100)}%`;
 
 type Panel = 'settings' | 'garage' | null;
 
+/** The race's clock, the split against the best run at the last gate, and
+    the section you're in with what to do there. Written straight to the page
+    each frame; the phase goes back up to the window when it changes. */
+function RaceHud({ race, touch, onPhase }: { race: Phase; touch: boolean; onPhase: (p: Phase) => void }) {
+  const time = useRef<HTMLSpanElement>(null);
+  const split = useRef<HTMLSpanElement>(null);
+  const where = useRef<HTMLSpanElement>(null);
+  const hint = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    let frame = 0;
+    let seen = trial.version;
+    const tick = () => {
+      frame = requestAnimationFrame(tick);
+      if (trial.version !== seen) {
+        seen = trial.version;
+        onPhase(trial.phase);
+      }
+      if (time.current) {
+        time.current.textContent =
+          trial.phase === 'ready' ? String(Math.ceil(-trial.clock)) : trial.clock < 0.8 && trial.phase === 'racing' ? 'Go!' : formatTime(trial.clock);
+      }
+      if (split.current) {
+        const d = trial.delta;
+        split.current.textContent = d === null ? (trial.best ? `Best ${formatTime(trial.best.time)}` : '') : `${d < 0 ? '−' : '+'}${Math.abs(d).toFixed(2)}`;
+        split.current.dataset.ahead = d === null ? '' : d < 0 ? 'yes' : 'no';
+      }
+      const section = sectionAt(trial.progress);
+      if (where.current) where.current.textContent = trial.phase === 'ready' ? 'Sweepstakes' : section.name;
+      if (hint.current) {
+        const off = trial.phase === 'racing' && trial.off > 20;
+        hint.current.dataset.warn = off ? 'yes' : '';
+        hint.current.textContent =
+          trial.phase === 'ready'
+            ? 'Get ready: two hills of pushing, the freeroll, the Chute, three more hills'
+            : off
+              ? 'Off the course: back to the road (and the lit gate)'
+              : section.push
+                ? `${section.hint} (${touch ? 'stick up' : 'hold W'})`
+                : section.hint;
+      }
+    };
+    tick();
+    return () => cancelAnimationFrame(frame);
+  }, [onPhase, touch]);
+  return (
+    <div className={`campus-race${race === 'ready' ? ' is-ready' : ''}`} aria-hidden>
+      <span className="campus-race-where" ref={where} />
+      <span className="campus-race-time" ref={time} />
+      <span className="campus-race-split" ref={split} />
+      <span className="campus-race-hint" ref={hint} />
+    </div>
+  );
+}
+
 export default function CampusWindow() {
   const { theme } = useSettings();
   const graphics = useCampusGraphics();
   const reducedMotion = useMedia('(prefers-reduced-motion: reduce)');
   const touch = useMedia('(pointer: coarse)');
-  const player = useRef<PlayerState>(initialPlayer());
+  // a shared link opens on its view (read once, as the window opens)
+  const [opening] = useState(() => readSharedView(launchQuery));
+  const [first] = useState(() => {
+    const s = initialPlayer();
+    if (opening) startAt(s, opening);
+    return s;
+  });
+  const player = useRef<PlayerState>(first);
   const [mode, setMode] = useState<Mode>('walk');
   const [jetOn, setJetOn] = useState(false);
   const [locked, setLocked] = useState(false);
@@ -181,13 +275,65 @@ export default function CampusWindow() {
   const [panel, setPanel] = useState<Panel>(null);
   const [garage, setGarage] = useState<Garage>(loadGarage);
   const [muted, setMuted] = useState(false);
+  const [shooting, setShooting] = useState(() => !!opening?.photo);
+  const [frozen, setFrozen] = useState(true);
+  const [look, setLook] = useState<Look>(opening?.look ?? 'natural');
+  const [zoom, setZoom] = useState(() => opening?.fov ?? getCampusGraphics().fov);
+  const [flash, setFlash] = useState(0);
+  const [note, setNote] = useState<string | null>(null);
+  const [full, setFull] = useState(false);
   const hud = useRef<HudEls>({ speed: null, drift: null, fuel: null, fps: null });
+  const [race, setRace] = useState<Phase>('off');
   const root = useRef<HTMLDivElement>(null);
 
   const onPlace = useCallback((name: string | null) => setPlace(name), []);
   const onNearFence = useCallback((near: boolean) => setNearFence(near), []);
 
   useEffect(() => saveGarage(garage), [garage]);
+
+  /* --- Opening on a shared view; photo mode's state lives outside React ---- */
+  useEffect(() => {
+    forgetSharedView(launchQuery);
+    if (opening?.time) setCampusGraphics({ time: opening.time });
+    if (opening?.season) setCampusGraphics({ season: opening.season });
+    if (opening?.photo) {
+      Object.assign(photo, { on: true, fresh: false, x: opening.x, y: opening.y, z: opening.z, yaw: opening.yaw, pitch: opening.pitch });
+      photo.fov = opening.fov ?? getCampusGraphics().fov;
+      photo.look = opening.look ?? 'natural';
+      sim.paused = true;
+    }
+    return () => {
+      photo.on = false;
+      photo.shutter = null;
+      sim.paused = false;
+    };
+  }, [opening]);
+
+  // a word about what just happened (saved, copied), for a moment
+  useEffect(() => {
+    if (!note) return;
+    const t = window.setTimeout(() => setNote(null), 2600);
+    return () => window.clearTimeout(t);
+  }, [note]);
+
+  /* --- Full screen: the view alone, filling the display --------------------- */
+  const canFull = typeof document !== 'undefined' && !!document.fullscreenEnabled;
+  useEffect(() => {
+    const el = root.current;
+    const onChange = () => setFull(!!el && document.fullscreenElement === el);
+    document.addEventListener('fullscreenchange', onChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', onChange);
+      if (el && document.fullscreenElement === el) void document.exitFullscreen().catch(() => {});
+    };
+  }, []);
+  const toggleFull = () => {
+    const el = root.current;
+    if (!el) return;
+    if (document.fullscreenElement === el) void document.exitFullscreen().catch(() => {});
+    else void el.requestFullscreen?.().catch(() => {});
+    el.focus();
+  };
   // with the garage open, the camera circles the ride
   useEffect(() => {
     player.current.showroom = panel === 'garage';
@@ -265,6 +411,24 @@ export default function CampusWindow() {
     focusView();
   };
 
+  /* --- The buggy race ---------------------------------------------------------- */
+  const startRace = () => {
+    const s = player.current;
+    if (s.mode === 'fly') return;
+    s.jet.equipped = false;
+    setJetOn(false);
+    startTrial(s);
+    setMode('ride');
+    setPanel(null);
+    setRace(trial.phase);
+    focusView();
+  };
+  const endRace = () => {
+    leaveTrial();
+    setRace('off');
+    focusView();
+  };
+
   const switchMode = (next: Mode) => {
     const s = player.current;
     if (s.mode === 'ride') dismount(s);
@@ -309,6 +473,61 @@ export default function CampusWindow() {
 
   const toggleView = () => setCampusGraphics({ view: graphics.view === 'behind' ? 'eyes' : 'behind' });
 
+  /* --- Photo mode ------------------------------------------------------------ */
+  const enterPhoto = () => {
+    Object.assign(photo, { on: true, fresh: true, fov: graphics.fov, look });
+    sim.paused = frozen;
+    setZoom(graphics.fov);
+    setPanel(null);
+    setShooting(true);
+    focusView();
+  };
+  const leavePhoto = () => {
+    photo.on = false;
+    photo.shutter = null;
+    sim.paused = false;
+    const s = player.current;
+    s.keys.clear();
+    s.jump = false;
+    s.throwAsk = false;
+    setShooting(false);
+    focusView();
+  };
+  const takePhoto = () => {
+    if (photo.shutter) return;
+    const name = `cmu-${slug(place ?? 'campus')}-${stamp()}.png`;
+    photo.shutter = (shot) => {
+      if (!shot) {
+        setNote('The photo couldn’t be saved');
+        return;
+      }
+      const url = URL.createObjectURL(shot);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 15000);
+      setNote(`Saved ${name}`);
+    };
+    if (!reducedMotion) setFlash((f) => f + 1);
+  };
+  const copyLink = async () => {
+    const url = shareLink({ x: photo.x, y: photo.y, z: photo.z, yaw: photo.yaw, pitch: photo.pitch, photo: true, fov: photo.fov, time: graphics.time, season: seasonFor(graphics.season), look: photo.look });
+    try {
+      await navigator.clipboard.writeText(url);
+      setNote('Link copied: it opens on this view');
+    } catch {
+      window.prompt('A link to this view:', url);
+    }
+  };
+  const setPhotoZoom = (fov: number) => {
+    const v = Math.max(PHOTO_FOV[0], Math.min(PHOTO_FOV[1], fov));
+    photo.fov = v;
+    setZoom(v);
+  };
+
   /* --- Keyboard: only while the view itself has focus, so Space, the arrows
      and the letters still work the HUD's buttons, menus and sliders -------- */
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -317,10 +536,29 @@ export default function CampusWindow() {
       focusView();
       return;
     }
+    // (with the pointer locked, the browser keeps Esc to give the cursor back)
+    if (e.key === 'Escape' && shooting) {
+      leavePhoto();
+      return;
+    }
     if (e.target !== e.currentTarget) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const s = player.current;
+    if (shooting) {
+      if (e.code === 'KeyP') {
+        if (!e.repeat) leavePhoto();
+      } else if (e.code === 'Enter') {
+        if (!e.repeat) takePhoto();
+      } else if (PHOTO_KEYS.has(e.code)) {
+        e.preventDefault();
+        s.keys.add(e.code);
+      }
+      return;
+    }
     switch (e.code) {
+      case 'KeyP':
+        if (!e.repeat) enterPhoto();
+        return;
       case 'Space':
         e.preventDefault();
         if (!e.repeat) s.jump = true;
@@ -344,6 +582,9 @@ export default function CampusWindow() {
       case 'KeyM':
         if (!e.repeat) setMuted((m) => !m);
         return;
+      case 'KeyR':
+        if (race !== 'off' && !e.repeat) startRace();
+        return;
     }
     if (!MOVE_KEYS.has(e.code)) return;
     e.preventDefault();
@@ -358,7 +599,10 @@ export default function CampusWindow() {
   const onPointerDown = (e: React.PointerEvent) => {
     const s = player.current;
     if (document.pointerLockElement === root.current) {
-      if (e.button === 0) s.throwAsk = true;
+      if (e.button === 0) {
+        if (shooting) takePhoto();
+        else s.throwAsk = true;
+      }
       return;
     }
     if ((e.target as HTMLElement).tagName !== 'CANVAS') return;
@@ -390,7 +634,8 @@ export default function CampusWindow() {
   const onWheel = (e: React.WheelEvent) => {
     if ((e.target as HTMLElement).tagName !== 'CANVAS' && document.pointerLockElement !== root.current) return;
     const s = player.current;
-    if (s.mode === 'fly') s.fly.radius = Math.max(180, Math.min(1100, s.fly.radius + e.deltaY * 0.6));
+    if (shooting) setPhotoZoom(photo.fov * Math.exp(e.deltaY * 0.001));
+    else if (s.mode === 'fly') s.fly.radius = Math.max(180, Math.min(1100, s.fly.radius + e.deltaY * 0.6));
     else s.zoom = Math.max(2.4, Math.min(14, s.zoom * Math.exp(e.deltaY * 0.0012)));
   };
 
@@ -437,18 +682,18 @@ export default function CampusWindow() {
       ? `${locked ? 'Move the mouse' : 'Click, then move the mouse'} to turn and climb · scroll to zoom`
       : mode === 'ride'
         ? `${locked ? '' : 'Click to look around · '}W go · S brake · A D steer · hold Shift to drift, let go to boost · E get off${locked ? ' · Esc frees the cursor' : ''}`
-        : `${locked ? '' : 'Click to look around · '}WASD run · Shift sprint · Space ${jetOn ? 'jump, hold to fly' : 'jump'} · F throw · E ride · J jetpack · V view · M ${muted ? 'unmute' : 'mute'}${locked ? ' · Esc frees the cursor' : ''}`;
+        : `${locked ? '' : 'Click to look around · '}WASD run · Shift sprint · Space ${jetOn ? 'jump, hold to fly' : 'jump'} · F throw · E ride · J jetpack · V view · P photo · M ${muted ? 'unmute' : 'mute'}${locked ? ' · Esc frees the cursor' : ''}`;
 
   return (
     <div
       ref={root}
-      className={`campus-content${locked ? ' is-locked' : ''}`}
+      className={`campus-content${locked ? ' is-locked' : ''}${shooting ? ' is-photo' : ''}`}
       tabIndex={0}
       role="application"
       aria-roledescription="3D campus"
       aria-label={
         mode === 'walk'
-          ? 'Carnegie Mellon campus. Click to look around with the mouse; Escape gives the cursor back. Run with W A S D or the arrow keys, hold Shift to sprint, Space to jump, F to throw a snowball, E to ride, J for the jetpack, G for the garage, V to switch between the view from behind and first person, M to mute.'
+          ? 'Carnegie Mellon campus. Click to look around with the mouse; Escape gives the cursor back. Run with W A S D or the arrow keys, hold Shift to sprint, Space to jump, F to throw a snowball, E to ride, J for the jetpack, G for the garage, V to switch between the view from behind and first person, P for photo mode, M to mute.'
           : mode === 'ride'
             ? 'Carnegie Mellon campus, riding. W to go, S to brake, A and D to steer; hold Shift while steering to drift and let go to boost. E to get off.'
             : 'Carnegie Mellon campus, flyover. Move the mouse to turn and climb; scroll to come closer.'
@@ -474,19 +719,21 @@ export default function CampusWindow() {
           graphics={graphics}
           reducedMotion={reducedMotion}
           player={player}
-          garage={garage}
+          garage={race === 'off' ? garage : BUGGY}
           hud={hud}
           fenceColour={PAINT[coat % PAINT.length]}
-          volume={muted ? 0 : graphics.volume}
+          volume={muted || (shooting && frozen) ? 0 : graphics.volume}
           onPlace={onPlace}
           onNearFence={onNearFence}
         />
       </Canvas>
 
       <div className="campus-hud">
-        <p className="campus-place" aria-live="polite">
-          {mode === 'fly' ? 'Flyover' : place ?? 'Carnegie Mellon University'}
-        </p>
+        {!shooting && (
+          <p className="campus-place" aria-live="polite">
+            {mode === 'fly' ? 'Flyover' : place ?? 'Carnegie Mellon University'}
+          </p>
+        )}
         {graphics.showFps && (
           <p
             className="campus-fps"
@@ -496,212 +743,298 @@ export default function CampusWindow() {
           />
         )}
 
-        <div className="campus-side">
-          <div className="campus-actions">
-            {nearFence && mode !== 'fly' && (
-              <button type="button" className="mac-button" onClick={() => setCoat((c) => c + 1)}>
-                Paint the Fence
-              </button>
-            )}
-            <label className="campus-goto">
-              <span className="campus-visually-hidden">Go to a place on campus</span>
-              <select
-                value=""
-                onChange={(e) => {
-                  if (e.target.value) goTo(e.target.value);
-                }}
-              >
-                <option value="">Go to…</option>
-                {LANDMARKS.map((l) => (
-                  <option key={l.n} value={l.n}>
-                    {l.n}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {mode !== 'fly' && (
-              <button type="button" className="mac-button" onClick={toggleRide}>
-                {mode === 'ride' ? 'Get off' : 'Ride'}
-              </button>
-            )}
-            {mode === 'walk' && (
-              <button type="button" className="mac-button" aria-pressed={jetOn} onClick={toggleJet}>
-                {jetOn ? 'Jetpack on' : 'Jetpack'}
-              </button>
-            )}
-            <button
-              type="button"
-              className="mac-button"
-              aria-expanded={panel === 'garage'}
-              aria-controls="campus-garage"
-              onClick={() => openPanel('garage')}
-            >
-              Garage
-            </button>
-            <button
-              type="button"
-              className="mac-button campus-gear"
-              aria-expanded={panel === 'settings'}
-              aria-controls="campus-settings"
-              onClick={() => openPanel('settings')}
-            >
-              Settings
-            </button>
-            <button type="button" className="mac-button default" onClick={() => switchMode(mode === 'fly' ? 'walk' : 'fly')}>
-              {mode === 'fly' ? 'Return to ground' : 'Flyover'}
-            </button>
-          </div>
-
-          {panel === 'garage' && (
-            <div className="campus-panel campus-garage" id="campus-garage" role="dialog" aria-label="Garage">
-              <p className="campus-panel-title">Garage</p>
-              <Segmented<Body> label="Ride" value={garage.body} options={BODY_LABEL} onChange={(body) => setGarage((g) => ({ ...g, body }))} />
-              <Segmented<Wheels>
-                label="Wheels"
-                value={garage.wheels}
-                options={WHEEL_LABEL}
-                onChange={(wheels) => setGarage((g) => ({ ...g, wheels }))}
-              />
-              <fieldset className="campus-setting">
-                <legend>Paint · {PAINTS[garage.paint].label}</legend>
-                <div className="campus-swatches" role="radiogroup" aria-label="Paint">
-                  {(Object.keys(PAINTS) as Paint[]).map((k) => (
-                    <label key={k} className={garage.paint === k ? 'is-selected' : ''} title={PAINTS[k].label}>
-                      <input type="radio" name="campus-paint" checked={garage.paint === k} onChange={() => setGarage((g) => ({ ...g, paint: k }))} />
-                      <span className="campus-swatch" style={{ background: SWATCH[k] }} />
-                      <span className="campus-visually-hidden">{PAINTS[k].label}</span>
-                    </label>
+        {!shooting && (
+          <div className="campus-side">
+            <div className="campus-actions">
+              {nearFence && mode !== 'fly' && (
+                <button type="button" className="mac-button" onClick={() => setCoat((c) => c + 1)}>
+                  Paint the Fence
+                </button>
+              )}
+              <label className="campus-goto">
+                <span className="campus-visually-hidden">Go to a place on campus</span>
+                <select
+                  value=""
+                  onChange={(e) => {
+                    if (e.target.value) goTo(e.target.value);
+                  }}
+                >
+                  <option value="">Go to…</option>
+                  {LANDMARKS.map((l) => (
+                    <option key={l.n} value={l.n}>
+                      {l.n}
+                    </option>
                   ))}
-                </div>
-              </fieldset>
-              <dl className="campus-stats">
-                {(Object.keys(STAT_LABEL) as (keyof Stats)[]).map((k) => (
-                  <div key={k}>
-                    <dt>{STAT_LABEL[k]}</dt>
-                    <dd>
-                      <span className="campus-stat" style={{ '--v': stats[k] / 6 } as React.CSSProperties} />
-                      <span className="campus-visually-hidden">{stats[k].toFixed(2)} of 6</span>
-                    </dd>
-                  </div>
-                ))}
-              </dl>
+                </select>
+              </label>
+              {mode !== 'fly' && (
+                <button type="button" className="mac-button" onClick={toggleRide}>
+                  {mode === 'ride' ? 'Get off' : 'Ride'}
+                </button>
+              )}
+              {mode === 'walk' && (
+                <button type="button" className="mac-button" aria-pressed={jetOn} onClick={toggleJet}>
+                  {jetOn ? 'Jetpack on' : 'Jetpack'}
+                </button>
+              )}
+              {mode !== 'fly' && (
+                <button type="button" className="mac-button" onClick={race === 'off' ? startRace : endRace}>
+                  {race === 'off' ? 'Buggy race' : 'Leave race'}
+                </button>
+              )}
               <button
                 type="button"
-                className="mac-button default"
-                onClick={() => {
-                  setPanel(null);
-                  if (mode === 'walk') toggleRide();
-                  else focusView();
-                }}
+                className="mac-button"
+                aria-expanded={panel === 'garage'}
+                aria-controls="campus-garage"
+                onClick={() => openPanel('garage')}
               >
-                {mode === 'ride' ? 'Done' : 'Ride it'}
+                Garage
               </button>
+              <button
+                type="button"
+                className="mac-button campus-gear"
+                aria-expanded={panel === 'settings'}
+                aria-controls="campus-settings"
+                onClick={() => openPanel('settings')}
+              >
+                Settings
+              </button>
+              <button type="button" className="mac-button" onClick={enterPhoto}>
+                Photo
+              </button>
+              <button type="button" className="mac-button default" onClick={() => switchMode(mode === 'fly' ? 'walk' : 'fly')}>
+                {mode === 'fly' ? 'Return to ground' : 'Flyover'}
+              </button>
+              {canFull && (
+                <button
+                  type="button"
+                  className="mac-button campus-icon-button"
+                  aria-pressed={full}
+                  aria-label={full ? 'Leave full screen' : 'Full screen'}
+                  title={full ? 'Leave full screen' : 'Full screen'}
+                  onClick={toggleFull}
+                >
+                  <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden>
+                    {full ? (
+                      <path d="M6 1v5H1M10 1v5h5M6 15v-5H1M10 15v-5h5" fill="none" stroke="currentColor" strokeWidth="1.8" />
+                    ) : (
+                      <path d="M1 6V1h5M15 6V1h-5M1 10v5h5M15 10v5h-5" fill="none" stroke="currentColor" strokeWidth="1.8" />
+                    )}
+                  </svg>
+                </button>
+              )}
             </div>
-          )}
 
-          {panel === 'settings' && (
-            <div className="campus-panel campus-settings" id="campus-settings" role="dialog" aria-label="Settings">
-              <p className="campus-panel-title">Graphics</p>
-              <Segmented<Quality>
-                label="Quality"
-                value={graphics.quality}
-                options={QUALITY_LABEL}
-                onChange={(quality) => setCampusGraphics({ quality })}
-              />
+            {panel === 'garage' && (
+              <div className="campus-panel campus-garage" id="campus-garage" role="dialog" aria-label="Garage">
+                <p className="campus-panel-title">Garage</p>
+                <Segmented<GarageBody> label="Ride" value={garage.body as GarageBody} options={BODY_LABEL} onChange={(body) => setGarage((g) => ({ ...g, body }))} />
+                <Segmented<Wheels>
+                  label="Wheels"
+                  value={garage.wheels}
+                  options={WHEEL_LABEL}
+                  onChange={(wheels) => setGarage((g) => ({ ...g, wheels }))}
+                />
+                <fieldset className="campus-setting">
+                  <legend>Paint · {PAINTS[garage.paint].label}</legend>
+                  <div className="campus-swatches" role="radiogroup" aria-label="Paint">
+                    {(Object.keys(PAINTS) as Paint[]).map((k) => (
+                      <label key={k} className={garage.paint === k ? 'is-selected' : ''} title={PAINTS[k].label}>
+                        <input type="radio" name="campus-paint" checked={garage.paint === k} onChange={() => setGarage((g) => ({ ...g, paint: k }))} />
+                        <span className="campus-swatch" style={{ background: SWATCH[k] }} />
+                        <span className="campus-visually-hidden">{PAINTS[k].label}</span>
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+                <dl className="campus-stats">
+                  {(Object.keys(STAT_LABEL) as (keyof Stats)[]).map((k) => (
+                    <div key={k}>
+                      <dt>{STAT_LABEL[k]}</dt>
+                      <dd>
+                        <span className="campus-stat" style={{ '--v': stats[k] / 6 } as React.CSSProperties} />
+                        <span className="campus-visually-hidden">{stats[k].toFixed(2)} of 6</span>
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+                <button
+                  type="button"
+                  className="mac-button default"
+                  onClick={() => {
+                    setPanel(null);
+                    if (mode === 'walk') toggleRide();
+                    else focusView();
+                  }}
+                >
+                  {mode === 'ride' ? 'Done' : 'Ride it'}
+                </button>
+              </div>
+            )}
+
+            {panel === 'settings' && (
+              <div className="campus-panel campus-settings" id="campus-settings" role="dialog" aria-label="Settings">
+                <p className="campus-panel-title">Graphics</p>
+                <Segmented<Quality>
+                  label="Quality"
+                  value={graphics.quality}
+                  options={QUALITY_LABEL}
+                  onChange={(quality) => setCampusGraphics({ quality })}
+                />
+                <Segmented<TimeOfDay> label="Time of day" value={graphics.time} options={TIME_LABEL} onChange={(time) => setCampusGraphics({ time })} />
+                <Segmented<SeasonSetting> label="Season" value={graphics.season} options={SEASON_LABEL} onChange={(season) => setCampusGraphics({ season })} />
+                <Segmented<View> label="Camera" value={graphics.view} options={VIEW_LABEL} onChange={(view) => setCampusGraphics({ view })} />
+                <Slider
+                  label="Render distance"
+                  value={graphics.distance}
+                  min={DISTANCE_RANGE[0]}
+                  max={DISTANCE_RANGE[1]}
+                  step={50}
+                  format={(v) => (v >= DISTANCE_RANGE[1] ? 'Far' : `${(v / 1000).toFixed(2)} km`)}
+                  onChange={(distance) => setCampusGraphics({ distance })}
+                />
+                <Segmented<`${Anisotropy}`>
+                  label="Anisotropic filtering"
+                  value={String(graphics.aniso) as `${Anisotropy}`}
+                  options={ANISO_LABEL}
+                  onChange={(a) => setCampusGraphics({ aniso: Number(a) as Anisotropy })}
+                />
+                <Toggle label="Clouds" checked={graphics.clouds} onChange={(clouds) => setCampusGraphics({ clouds })} />
+
+                <p className="campus-panel-title">View</p>
+                <Slider
+                  label="Field of view"
+                  value={graphics.fov}
+                  min={FOV_RANGE[0]}
+                  max={FOV_RANGE[1]}
+                  format={(v) => (v >= 110 ? 'Quake Pro' : `${v}°`)}
+                  onChange={(fov) => setCampusGraphics({ fov })}
+                />
+                <Slider
+                  label="FOV effects"
+                  value={Math.round(graphics.fovEffects * 100)}
+                  min={0}
+                  max={100}
+                  format={(v) => (v ? `${v}%` : 'Off')}
+                  onChange={(v) => setCampusGraphics({ fovEffects: v / 100 })}
+                />
+                <Toggle label="View bobbing" checked={graphics.bobbing} onChange={(bobbing) => setCampusGraphics({ bobbing })} />
+                <Slider
+                  label="Brightness"
+                  value={Math.round(graphics.brightness * 100)}
+                  min={0}
+                  max={100}
+                  format={(v) => (v === 0 ? 'Moody' : v === 100 ? 'Bright' : `${v}%`)}
+                  onChange={(v) => setCampusGraphics({ brightness: v / 100 })}
+                />
+                <Slider
+                  label="Vignette"
+                  value={Math.round(graphics.vignette * 100)}
+                  min={0}
+                  max={100}
+                  format={(v) => (v ? `${v}%` : 'Off')}
+                  onChange={(v) => setCampusGraphics({ vignette: v / 100 })}
+                />
+                <Slider
+                  label="Sharpness"
+                  value={Math.round(graphics.sharpness * 100)}
+                  min={0}
+                  max={100}
+                  format={(v) => (v ? `${v}%` : 'Off')}
+                  onChange={(v) => setCampusGraphics({ sharpness: v / 100 })}
+                />
+
+                <p className="campus-panel-title">Sound</p>
+                <Slider
+                  label="Volume"
+                  value={Math.round(graphics.volume * 100)}
+                  min={0}
+                  max={100}
+                  format={(v) => (v ? `${v}%` : 'Off')}
+                  onChange={(v) => setCampusGraphics({ volume: v / 100 })}
+                />
+
+                <p className="campus-panel-title">Controls</p>
+                <Slider
+                  label="Mouse sensitivity"
+                  value={Math.round(graphics.sensitivity * 100)}
+                  min={0}
+                  max={100}
+                  format={(v) => pct(sensitivityScale(v / 100))}
+                  onChange={(v) => setCampusGraphics({ sensitivity: v / 100 })}
+                />
+                <Toggle label="Invert mouse" checked={graphics.invertY} onChange={(invertY) => setCampusGraphics({ invertY })} />
+                <Toggle label="Show FPS" checked={graphics.showFps} onChange={(showFps) => setCampusGraphics({ showFps })} />
+                <button type="button" className="mac-button" onClick={resetViewSettings}>
+                  Reset view settings
+                </button>
+                {!modern && <p className="campus-panel-note">Classic draws in one bit, always by day, so sharpness has nothing to do.</p>}
+              </div>
+            )}
+          </div>
+        )}
+
+        {locked && mode === 'walk' && !shooting && <span className="campus-crosshair" aria-hidden />}
+
+        {shooting && (
+          <div className="campus-panel campus-photo" role="toolbar" aria-label="Photo mode">
+            <p className="campus-photo-hint">
+              {touch
+                ? 'Drag to look · the stick flies the camera'
+                : `${locked ? '' : 'Click to look · '}WASD fly · Space up · Q down · Shift faster · scroll to zoom · ${locked ? 'click' : 'Enter'} takes the photo · Esc or P to leave`}
+            </p>
+            <div className="campus-photo-row">
               <Segmented<TimeOfDay> label="Time of day" value={graphics.time} options={TIME_LABEL} onChange={(time) => setCampusGraphics({ time })} />
-              <Segmented<View> label="Camera" value={graphics.view} options={VIEW_LABEL} onChange={(view) => setCampusGraphics({ view })} />
-              <Slider
-                label="Render distance"
-                value={graphics.distance}
-                min={DISTANCE_RANGE[0]}
-                max={DISTANCE_RANGE[1]}
-                step={50}
-                format={(v) => (v >= DISTANCE_RANGE[1] ? 'Far' : `${(v / 1000).toFixed(2)} km`)}
-                onChange={(distance) => setCampusGraphics({ distance })}
+              <Segmented<SeasonSetting> label="Season" value={graphics.season} options={SEASON_LABEL} onChange={(season) => setCampusGraphics({ season })} />
+              <label className="campus-photo-look">
+                <span>Look</span>
+                <select
+                  value={look}
+                  onChange={(e) => {
+                    const v = e.target.value as Look;
+                    photo.look = v;
+                    setLook(v);
+                  }}
+                >
+                  {(Object.keys(LOOK_LABEL) as Look[]).map((k) => (
+                    <option key={k} value={k}>
+                      {LOOK_LABEL[k]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <Slider label="Lens" value={Math.round(PHOTO_FOV[0] + PHOTO_FOV[1] - zoom)} min={PHOTO_FOV[0]} max={PHOTO_FOV[1]} format={(v) => lens(PHOTO_FOV[0] + PHOTO_FOV[1] - v)} onChange={(v) => setPhotoZoom(PHOTO_FOV[0] + PHOTO_FOV[1] - v)} />
+              <Toggle
+                label="Stop the world"
+                checked={frozen}
+                onChange={(v) => {
+                  sim.paused = v;
+                  setFrozen(v);
+                }}
               />
-              <Segmented<`${Anisotropy}`>
-                label="Anisotropic filtering"
-                value={String(graphics.aniso) as `${Anisotropy}`}
-                options={ANISO_LABEL}
-                onChange={(a) => setCampusGraphics({ aniso: Number(a) as Anisotropy })}
-              />
-              <Toggle label="Clouds" checked={graphics.clouds} onChange={(clouds) => setCampusGraphics({ clouds })} />
-
-              <p className="campus-panel-title">View</p>
-              <Slider
-                label="Field of view"
-                value={graphics.fov}
-                min={FOV_RANGE[0]}
-                max={FOV_RANGE[1]}
-                format={(v) => (v >= 110 ? 'Quake Pro' : `${v}°`)}
-                onChange={(fov) => setCampusGraphics({ fov })}
-              />
-              <Slider
-                label="FOV effects"
-                value={Math.round(graphics.fovEffects * 100)}
-                min={0}
-                max={100}
-                format={(v) => (v ? `${v}%` : 'Off')}
-                onChange={(v) => setCampusGraphics({ fovEffects: v / 100 })}
-              />
-              <Toggle label="View bobbing" checked={graphics.bobbing} onChange={(bobbing) => setCampusGraphics({ bobbing })} />
-              <Slider
-                label="Brightness"
-                value={Math.round(graphics.brightness * 100)}
-                min={0}
-                max={100}
-                format={(v) => (v === 0 ? 'Moody' : v === 100 ? 'Bright' : `${v}%`)}
-                onChange={(v) => setCampusGraphics({ brightness: v / 100 })}
-              />
-              <Slider
-                label="Vignette"
-                value={Math.round(graphics.vignette * 100)}
-                min={0}
-                max={100}
-                format={(v) => (v ? `${v}%` : 'Off')}
-                onChange={(v) => setCampusGraphics({ vignette: v / 100 })}
-              />
-              <Slider
-                label="Sharpness"
-                value={Math.round(graphics.sharpness * 100)}
-                min={0}
-                max={100}
-                format={(v) => (v ? `${v}%` : 'Off')}
-                onChange={(v) => setCampusGraphics({ sharpness: v / 100 })}
-              />
-
-              <p className="campus-panel-title">Sound</p>
-              <Slider
-                label="Volume"
-                value={Math.round(graphics.volume * 100)}
-                min={0}
-                max={100}
-                format={(v) => (v ? `${v}%` : 'Off')}
-                onChange={(v) => setCampusGraphics({ volume: v / 100 })}
-              />
-
-              <p className="campus-panel-title">Controls</p>
-              <Slider
-                label="Mouse sensitivity"
-                value={Math.round(graphics.sensitivity * 100)}
-                min={0}
-                max={100}
-                format={(v) => pct(sensitivityScale(v / 100))}
-                onChange={(v) => setCampusGraphics({ sensitivity: v / 100 })}
-              />
-              <Toggle label="Invert mouse" checked={graphics.invertY} onChange={(invertY) => setCampusGraphics({ invertY })} />
-              <Toggle label="Show FPS" checked={graphics.showFps} onChange={(showFps) => setCampusGraphics({ showFps })} />
-              <button type="button" className="mac-button" onClick={resetViewSettings}>
-                Reset view settings
+              <div className="campus-photo-buttons">
+              <button type="button" className="mac-button" onClick={leavePhoto}>
+                Done
               </button>
-              {!modern && <p className="campus-panel-note">Classic draws in one bit, always by day, so sharpness has nothing to do.</p>}
+              <button type="button" className="mac-button" onClick={() => void copyLink()}>
+                Copy link
+              </button>
+                <button type="button" className="mac-button default" onClick={takePhoto}>
+                  Take photo
+                </button>
+              </div>
             </div>
-          )}
-        </div>
+          </div>
+        )}
+        {flash > 0 && <span key={flash} className="campus-flash" aria-hidden />}
+        {note && (
+          <p className="campus-note" role="status">
+            {note}
+          </p>
+        )}
 
-        {locked && mode === 'walk' && <span className="campus-crosshair" aria-hidden />}
-
-        {mode === 'ride' && !panel && (
+        {mode === 'ride' && !panel && !shooting && (
           <div className="campus-speedo" aria-hidden>
             <span
               className="campus-speed"
@@ -721,7 +1054,30 @@ export default function CampusWindow() {
           </div>
         )}
 
-        {mode === 'walk' && jetOn && (
+        {race !== 'off' && !shooting && <RaceHud race={race} touch={touch} onPhase={setRace} />}
+        {race === 'done' && !shooting && trial.result && (
+          <div className="campus-panel campus-race-done" role="dialog" aria-label="Buggy race result">
+            <p className="campus-panel-title">{trial.result.record ? 'New record!' : 'Finished'}</p>
+            <p className="campus-race-final">{formatTime(trial.result.time)}</p>
+            <p className="campus-race-note">
+              {trial.result.previous === null
+                ? 'Your first run. Next time, its ghost races you.'
+                : trial.result.record
+                  ? `${(trial.result.previous - trial.result.time).toFixed(2)} s faster than your best. The ghost is this run now.`
+                  : `Your best is ${formatTime(trial.result.previous)}, ${(trial.result.time - trial.result.previous).toFixed(2)} s faster.`}
+            </p>
+            <div className="campus-race-buttons">
+              <button type="button" className="mac-button default" onClick={startRace}>
+                Race again
+              </button>
+              <button type="button" className="mac-button" onClick={endRace}>
+                Done
+              </button>
+            </div>
+          </div>
+        )}
+
+        {mode === 'walk' && jetOn && !shooting && (
           <div
             className="campus-fuel"
             aria-hidden
@@ -748,7 +1104,16 @@ export default function CampusWindow() {
               >
                 <span className="campus-stick-knob" style={{ transform: `translate(${knob.x * 26}px, ${knob.y * 26}px)` }} />
               </div>
-              {mode === 'walk' ? (
+              {shooting ? (
+                <div className="campus-touch-buttons">
+                  <button type="button" className="mac-button" {...holdKey('Space')}>
+                    Up
+                  </button>
+                  <button type="button" className="mac-button" {...holdKey('KeyQ')}>
+                    Down
+                  </button>
+                </div>
+              ) : mode === 'walk' ? (
                 <div className="campus-touch-buttons">
                   <button type="button" className="mac-button" {...holdKey('Space', () => (player.current.jump = true))}>
                     {jetOn ? 'Jump / fly' : 'Jump'}
@@ -773,9 +1138,9 @@ export default function CampusWindow() {
               )}
             </>
           ) : (
-            <p className="campus-hint">{hint}</p>
+            !shooting && <p className="campus-hint">{hint}</p>
           ))}
-        {mode === 'fly' && !touch && <p className="campus-hint">{hint}</p>}
+        {mode === 'fly' && !touch && !shooting && <p className="campus-hint">{hint}</p>}
 
         <p className="campus-credit">
           <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">

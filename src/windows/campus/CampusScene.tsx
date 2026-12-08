@@ -39,21 +39,26 @@ import {
   solidAt,
   standAt,
   terrainGeometry,
+  STYLES,
   type BuildingStyle,
   type Fall,
 } from './world';
-import { carAt } from './traffic';
+import { carAt, outOfCars } from './traffic';
 import { bumpPeople, outOfPeople } from './crowd';
 import { Traffic } from './Traffic';
 import { Crowd } from './Crowd';
 import { Shatter } from './Shatter';
 import { Sound } from './Sound';
 import { sfx } from './sfx';
+import { sim } from './sim';
+import { PHOTO_FOV, photo } from './photo';
 import { animateRunner, buildRunner, poseRider, poseThrow, type PlayerState, type RunnerAnim } from './runner';
 import { along, stepRide, syncRider, type RideInput } from './drive';
 import { specFor, type Garage, type Spec } from './vehicle';
 import { Ride } from './Ride';
 import { Snowballs } from './Snowballs';
+import { Trial } from './Trial';
+import { stepTrial, trialInput } from './trial';
 import {
   CROWN_SHAPES,
   leafColour,
@@ -63,22 +68,27 @@ import {
   facadeMaps,
   roofTiles,
   patchGroundMaterial,
+  SEASON,
+  SNOW,
+  snowPatch,
   trunkGeometry,
   windPatch,
 } from './materials';
 import {
   QUALITY,
+  bounce,
   brightnessScale,
   easeLighting,
   lightingFor,
+  seasonFor,
   type CampusGraphics,
   type Lighting,
   type QualitySpec,
+  type Season,
 } from './graphics';
 import { ModernEffects, OneBitEffects } from './Effects';
 
 const FLY_CENTRE = { x: -150, z: 40 };
-const STYLES: BuildingStyle[] = ['cmu', 'stone', 'house', 'plain'];
 
 /* Running: a jog by default, a sprint with Shift; the world is big */
 const RUN = 6.4;
@@ -89,7 +99,7 @@ const GRAVITY = 20;
    fuel, and how high above the ground it will take you */
 const JET_THRUST = 31;
 const JET_CLIMB = 9;
-const JET_FUEL = 6;
+const JET_FUEL = 16;
 const JET_CEILING = 180;
 /* The runner's body, for bumping into trunks, lamp posts, people and cars */
 const BODY = 0.25;
@@ -153,11 +163,15 @@ export default function CampusScene({
 }: SceneProps) {
   const modern = theme === 'modern';
   const quality = QUALITY[graphics.quality];
-  const [initial] = useState(() => lightingFor(modern ? graphics.time : 'afternoon'));
+  const season = seasonFor(graphics.season);
+  const [initial] = useState(() => lightingFor(modern ? graphics.time : 'afternoon', season));
   const light = useRef<Lighting>(initial);
   const spec = useMemo(() => specFor(garage), [garage]);
   const seat = useRef<THREE.Object3D | null>(null);
   const finish = { vignette: graphics.vignette, sharpness: graphics.sharpness };
+  useLayoutEffect(() => {
+    SEASON.now = season;
+  }, [season]);
 
   return (
     <>
@@ -169,19 +183,21 @@ export default function CampusScene({
         onPlace={onPlace}
         onNearFence={onNearFence}
       />
-      <Atmosphere modern={modern} still={reducedMotion} graphics={graphics} quality={quality} player={player} light={light} />
+      <Atmosphere modern={modern} still={reducedMotion} graphics={graphics} season={season} quality={quality} player={player} light={light} />
       <Ground modern={modern} />
       <Buildings modern={modern} light={light} />
-      <Trees modern={modern} still={reducedMotion} />
+      <Trees modern={modern} still={reducedMotion} season={season} />
+      {season === 'winter' && graphics.clouds && <Snowfall still={reducedMotion} light={light} />}
       <Lamps modern={modern} light={light} player={player} />
       <Landmarks fenceColour={fenceColour} />
       <Ride player={player} garage={garage} seat={seat} modern={modern} />
       <Runner player={player} view={graphics.view} seat={seat} body={garage.body} />
       <Snowballs player={player} />
+      <Trial />
       <Crowd player={player} walkers={quality.crowd} near={quality.figures} still={reducedMotion} />
       <Traffic player={player} light={light} count={quality.traffic} modern={modern} />
       <Shatter player={player} modern={modern} fenceColour={fenceColour} />
-      {modern && quality.grass > 0 && <Grass count={quality.grass} still={reducedMotion} />}
+      {modern && quality.grass > 0 && season !== 'winter' && <Grass count={quality.grass} still={reducedMotion} season={season} />}
       <HudFeed player={player} hud={hud} />
       <Sound player={player} garage={garage} light={light} volume={volume} />
       <Anisotropy level={graphics.aniso} modern={modern} garage={garage} />
@@ -322,16 +338,17 @@ type AtmosphereProps = {
   /** reduced motion: the clouds hold still */
   still: boolean;
   graphics: CampusGraphics;
+  season: Season;
   quality: QualitySpec;
   player: React.RefObject<PlayerState>;
   light: React.RefObject<Lighting>;
 };
 
-function Atmosphere({ modern, still, graphics, quality, player, light }: AtmosphereProps) {
+function Atmosphere({ modern, still, graphics, season, quality, player, light }: AtmosphereProps) {
   const { scene, gl, camera } = useThree();
   const sun = useRef<THREE.DirectionalLight>(null);
   const hemi = useRef<THREE.HemisphereLight>(null);
-  const target = useMemo(() => lightingFor(modern ? graphics.time : 'afternoon'), [modern, graphics.time]);
+  const target = useMemo(() => lightingFor(modern ? graphics.time : 'afternoon', season), [modern, graphics.time, season]);
   const sky = useMemo(() => {
     const s = new Sky();
     s.scale.setScalar(20000);
@@ -415,15 +432,18 @@ function Atmosphere({ modern, still, graphics, quality, player, light }: Atmosph
   }, [quality]);
 
   const focus = useMemo(() => new THREE.Vector3(), []);
+  const up = useMemo(() => new THREE.Color(), []);
 
-  useFrame(({ clock }, delta) => {
+  useFrame((_, delta) => {
     const l = light.current;
     if (!l) return;
     easeLighting(l, target, 1 - Math.exp(-Math.min(delta, 0.1) * 2.4));
+    SNOW.amount.value = l.snow;
+    SNOW.colour.value.set(modern ? '#f2f5f9' : '#f4f4f4');
 
     const u = sky.material.uniforms;
     u.cloudCoverage.value = graphics.clouds ? l.clouds : 0;
-    if (!still) u.time.value = clock.elapsedTime;
+    if (!still) u.time.value = sim.time;
     u.sunPosition.value.copy(l.skySun).multiplyScalar(1000);
     u.turbidity.value = l.turbidity;
     u.rayleigh.value = l.rayleigh;
@@ -447,7 +467,8 @@ function Atmosphere({ modern, still, graphics, quality, player, light }: Atmosph
     const h = hemi.current;
     if (h) {
       h.color.copy(modern ? l.hemiSky : new THREE.Color('#ffffff'));
-      h.groundColor.copy(modern ? l.hemiGround : new THREE.Color('#888888'));
+      if (modern) h.groundColor.copy(l.hemiGround).add(bounce(l, up));
+      else h.groundColor.set('#888888');
       h.intensity = modern ? l.hemiIntensity : 1.1;
     }
     const fog = scene.fog as THREE.Fog | null;
@@ -566,6 +587,8 @@ function Buildings({ modern, light }: { modern: boolean; light: React.RefObject<
         const roofs = new THREE.MeshStandardMaterial({ color: ROOF_COLOURS[s], roughness: 0.9 });
         // pitched roofs: seen from below where they overhang the walls too
         const tiles = new THREE.MeshStandardMaterial({ map: roofTiles(s, aniso), roughness: 0.78, side: THREE.DoubleSide });
+        snowPatch(roofs, 'campus-roof-snow');
+        snowPatch(tiles, 'campus-tiles-snow');
         return [s, { walls, roofs, tiles }];
       }),
     ) as Record<BuildingStyle, { walls: THREE.MeshStandardMaterial; roofs: THREE.MeshStandardMaterial; tiles: THREE.MeshStandardMaterial }>;
@@ -612,7 +635,7 @@ function tipOver(q: THREE.Quaternion, axis: THREE.Vector3, f: Fall) {
   return q.setFromAxisAngle(axis.set(f.uz, 0, -f.ux), f.angle);
 }
 
-function Trees({ modern, still }: { modern: boolean; still: boolean }) {
+function Trees({ modern, still, season }: { modern: boolean; still: boolean; season: Season }) {
   const crownRefs = useRef<(THREE.InstancedMesh | null)[]>([]);
   const trunks = useRef<THREE.InstancedMesh>(null);
   // the ones toppling: the trunk above the stump, and the crown
@@ -621,11 +644,18 @@ function Trees({ modern, still }: { modern: boolean; still: boolean }) {
   const crowns = useMemo(() => CROWN_SHAPES.map(crownGeometry), []);
   const trunkGeo = useMemo(() => trunkGeometry(), []);
   const wind = useMemo(() => ({ value: 0 }), []);
+  // 1 in winter: the trees that drop their leaves are bare twigs
+  const bare = useMemo(() => ({ value: 0 }), []);
   const crownMat = useMemo(() => {
     const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, envMapIntensity: 0.45 });
     windPatch(m, wind, 0.03, 'campus-crown');
+    snowPatch(m, 'campus-crown', bare);
     return m;
-  }, [wind]);
+  }, [wind, bare]);
+  const winter = season === 'winter';
+  useLayoutEffect(() => {
+    bare.value = winter ? 1 : 0;
+  }, [bare, winter]);
   const trunkMat = useMemo(() => new THREE.MeshStandardMaterial({ color: '#4b3d31', roughness: 1 }), []);
   useEffect(
     () => () => {
@@ -685,7 +715,7 @@ function Trees({ modern, still }: { modern: boolean; still: boolean }) {
     TREES.forEach((_, i) => place(i, damage.down.tree.has(i) ? 0 : 1));
     byShape.out.forEach((list, k) => {
       const mesh = crownRefs.current[k]!;
-      list.forEach((i, j) => mesh.setColorAt(j, colour.set(leafColour(i, modern))));
+      list.forEach((i, j) => mesh.setColorAt(j, colour.set(leafColour(i, modern, season))));
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
       mesh.computeBoundingSphere();
@@ -694,13 +724,13 @@ function Trees({ modern, still }: { modern: boolean; still: boolean }) {
     trunks.current!.computeBoundingSphere();
     // place reads only refs and stable memos
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [modern, byShape]);
+  }, [modern, byShape, season]);
 
   // knocked down: a stump; grown back: up from the stump
   const seen = useRef(damage.version);
   const growing = useRef(new Set<number>());
-  useFrame(({ clock }) => {
-    if (!still) wind.value = clock.elapsedTime;
+  useFrame(() => {
+    if (!still) wind.value = sim.time;
     let dirty = false;
     if (seen.current !== damage.version) {
       seen.current = damage.version;
@@ -742,7 +772,7 @@ function Trees({ modern, still }: { modern: boolean; still: boolean }) {
       part.elements[13] += groundAt(x, z) + STUMP * s;
       part.elements[14] += z;
       mesh.setMatrixAt(fallN[shape], part);
-      mesh.setColorAt(fallN[shape]++, colour.set(leafColour(i, modern)));
+      mesh.setColorAt(fallN[shape]++, colour.set(leafColour(i, modern, season)));
     }
     if (n || fallTrunks.current!.count) {
       fallTrunks.current!.count = n;
@@ -766,8 +796,9 @@ function Trees({ modern, still }: { modern: boolean; still: boolean }) {
             crownRefs.current[k] = el;
           }}
           args={[g, crownMat, byShape.out[k].length]}
-          castShadow
+          castShadow={!winter}
           receiveShadow
+          userData={{ noAO: winter }}
         />
       ))}
       <instancedMesh ref={fallTrunks} args={[trunkGeo, trunkMat, FALLING]} count={0} frustumCulled={false} castShadow receiveShadow />
@@ -780,8 +811,9 @@ function Trees({ modern, still }: { modern: boolean; still: boolean }) {
           args={[g, crownMat, FALLING]}
           count={0}
           frustumCulled={false}
-          castShadow
+          castShadow={!winter}
           receiveShadow
+          userData={{ noAO: winter }}
         />
       ))}
     </>
@@ -792,16 +824,107 @@ function Trees({ modern, still }: { modern: boolean; still: boolean }) {
 
 const ahead = new THREE.Vector3();
 
-function Grass({ count, still }: { count: number; still: boolean }) {
-  const grass = useMemo(() => createGrass(count, { base: new THREE.Color('#4d7a30'), tip: new THREE.Color('#8aab4f') }), [count]);
+/** Blade colours, base and tip, for each season that has grass showing */
+const BLADES: Record<Season, [string, string]> = {
+  spring: ['#4b8430', '#9cc45a'],
+  summer: ['#4d7a30', '#8aab4f'],
+  autumn: ['#5f7332', '#a8a457'],
+  winter: ['#5f6b45', '#9a9c80'],
+};
+
+function Grass({ count, still, season }: { count: number; still: boolean; season: Season }) {
+  const grass = useMemo(
+    () => createGrass(count, { base: new THREE.Color(BLADES[season][0]), tip: new THREE.Color(BLADES[season][1]) }),
+    [count, season],
+  );
   useEffect(() => () => grass.dispose(), [grass]);
-  useFrame(({ camera, clock }) => {
+  useFrame(({ camera }) => {
     camera.getWorldDirection(ahead);
     ahead.y = 0;
     ahead.normalize();
-    grass.update(still ? 0 : clock.elapsedTime, camera.position.x + ahead.x * 9, camera.position.z + ahead.z * 9);
+    grass.update(still ? 0 : sim.time, camera.position.x + ahead.x * 9, camera.position.z + ahead.z * 9);
   });
   return <primitive object={grass.mesh} />;
+}
+
+/* --- Snowfall: flakes drifting down in a box that follows the camera ------------- */
+
+/** Flakes, and the side of the box they fall in, metres */
+const FLAKES = 7000;
+const FLAKE_BOX = 64;
+
+function Snowfall({ still, light }: { still: boolean; light: React.RefObject<Lighting> }) {
+  const { size, gl } = useThree();
+  const flakes = useMemo(() => {
+    const at = new Float32Array(FLAKES * 3);
+    let seed = 987654321;
+    const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (let i = 0; i < at.length; i++) at[i] = rand() * FLAKE_BOX;
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(at, 3));
+    const uniforms = {
+      uTime: { value: 0 },
+      uCentre: { value: new THREE.Vector3() },
+      uBox: { value: FLAKE_BOX },
+      uPixels: { value: 800 },
+      uBright: { value: 1 },
+    };
+    const material = new THREE.ShaderMaterial({
+      uniforms,
+      transparent: true,
+      depthWrite: false,
+      vertexShader: /* glsl */ `
+        uniform float uTime;
+        uniform vec3 uCentre;
+        uniform float uBox;
+        uniform float uPixels;
+        varying float vFade;
+        void main() {
+          vec3 p = position;
+          float drift = fract(position.x * 13.17 + position.z * 7.31);
+          p.y -= uTime * (0.8 + 0.7 * drift);
+          p.x += sin(uTime * (0.5 + drift) + position.z) * 0.6 + uTime * 0.25;
+          p.z += cos(uTime * 0.43 + position.x * 1.7) * 0.5;
+          // wrapped into a box centred on the camera
+          p = mod(p - uCentre + 0.5 * uBox, uBox) - 0.5 * uBox + uCentre;
+          vec4 view = modelViewMatrix * vec4(p, 1.0);
+          gl_Position = projectionMatrix * view;
+          float d = max(0.3, -view.z);
+          gl_PointSize = clamp(0.035 * uPixels / d, 1.0, 9.0);
+          vFade = 1.0 - smoothstep(0.25 * uBox, 0.5 * uBox, length(p - uCentre));
+        }`,
+      fragmentShader: /* glsl */ `
+        uniform float uBright;
+        varying float vFade;
+        void main() {
+          float r = length(gl_PointCoord - 0.5);
+          float a = smoothstep(0.5, 0.15, r) * vFade * 0.85;
+          if (a < 0.01) discard;
+          gl_FragColor = vec4(vec3(uBright), a);
+        }`,
+    });
+    const points = new THREE.Points(geometry, material);
+    points.frustumCulled = false;
+    points.userData.noAO = true;
+    return { points, uniforms, geometry, material };
+  }, []);
+  useEffect(
+    () => () => {
+      flakes.geometry.dispose();
+      flakes.material.dispose();
+    },
+    [flakes],
+  );
+  useFrame(({ camera }) => {
+    const u = flakes.uniforms;
+    if (!still) u.uTime.value = sim.time;
+    u.uCentre.value.copy(camera.position);
+    const fov = THREE.MathUtils.degToRad((camera as THREE.PerspectiveCamera).fov ?? 60);
+    u.uPixels.value = (size.height * gl.getPixelRatio()) / (2 * Math.tan(fov / 2));
+    // as bright as snow in this light: white by day, dim grey-blue at night
+    u.uBright.value = THREE.MathUtils.lerp(1.25, 0.28, light.current?.night ?? 0);
+  });
+  return <primitive object={flakes.points} />;
 }
 
 /* --- Lamps along the footpaths ------------------------------------------------------- */
@@ -1114,7 +1237,10 @@ function Runner({
     const s = player.current;
     if (!s) return;
     const dt = Math.min(delta, 0.05);
-    rig.root.visible = view === 'behind' || s.mode === 'fly' || s.showroom;
+    // (lying inside a buggy, nobody sees them)
+    rig.root.visible = (view === 'behind' || s.mode === 'fly' || s.showroom || photo.on) && !(s.mode === 'ride' && body === 'buggy');
+    // in photo mode, the runner holds the pose they were caught in
+    if (photo.on) return;
 
     // the jetpack in place of the backpack, its flames as hard as it fires
     rig.jet.visible = s.jet.equipped;
@@ -1150,6 +1276,55 @@ function Runner({
   });
 
   return <primitive object={rig.root} />;
+}
+
+/* --- Photo mode's free camera ----------------------------------------------------- */
+
+const photoAim = new THREE.Euler(0, 0, 0, 'YXZ');
+
+/** Fly the loose camera: WASD along the view, Space or E up, Q or C down,
+    Shift for faster; never into the ground */
+function flyPhoto(s: PlayerState, cam: THREE.PerspectiveCamera, dt: number, distance: number) {
+  const p = photo;
+  if (p.fresh) {
+    // from wherever the view was
+    p.fresh = false;
+    photoAim.setFromQuaternion(cam.quaternion, 'YXZ');
+    p.x = cam.position.x;
+    p.y = cam.position.y;
+    p.z = cam.position.z;
+    p.yaw = photoAim.y;
+    p.pitch = photoAim.x;
+  }
+  // slower turning when zoomed in, as through a long lens
+  const zoom = p.fov / 60;
+  p.yaw -= s.lookDX * LOOK * zoom;
+  p.pitch = THREE.MathUtils.clamp(p.pitch - s.lookDY * LOOK * zoom, -1.55, 1.55);
+  s.lookDX = s.lookDY = 0;
+  let fwd = (held(s, 'KeyW', 'ArrowUp') ? 1 : 0) - (held(s, 'KeyS', 'ArrowDown') ? 1 : 0) - s.joy.y;
+  let side = (held(s, 'KeyD', 'ArrowRight') ? 1 : 0) - (held(s, 'KeyA', 'ArrowLeft') ? 1 : 0) + s.joy.x;
+  const up = (held(s, 'Space', 'KeyE') ? 1 : 0) - (held(s, 'KeyQ', 'KeyC') ? 1 : 0);
+  const mag = Math.hypot(fwd, side);
+  if (mag > 1) {
+    fwd /= mag;
+    side /= mag;
+  }
+  const speed = (held(s, 'ShiftLeft', 'ShiftRight') ? 28 : 7) * dt;
+  const cp = Math.cos(p.pitch);
+  p.x += (-Math.sin(p.yaw) * cp * fwd + Math.cos(p.yaw) * side) * speed;
+  p.z += (-Math.cos(p.yaw) * cp * fwd - Math.sin(p.yaw) * side) * speed;
+  p.y += (Math.sin(p.pitch) * fwd + up) * speed;
+  p.y = THREE.MathUtils.clamp(p.y, groundAt(p.x, p.z) + 0.25, 1500);
+  cam.position.set(p.x, p.y, p.z);
+  cam.rotation.set(p.pitch, p.yaw, 0, 'YXZ');
+  const fov = THREE.MathUtils.clamp(p.fov, PHOTO_FOV[0], PHOTO_FOV[1]);
+  const nextFov = cam.fov + (fov - cam.fov) * Math.min(1, dt * 10);
+  const far = Math.max(distance, 1200) * 1.06 + 40;
+  if (Math.abs(nextFov - cam.fov) > 0.01 || Math.abs(cam.far - far) > 0.5) {
+    cam.fov = nextFov;
+    cam.far = far;
+    cam.updateProjectionMatrix();
+  }
 }
 
 /* --- Movement on foot, on the jetpack and on the ride, and the camera ------------- */
@@ -1216,8 +1391,14 @@ function Walker({ player, graphics, spec, reducedMotion, onPlace, onNearFence }:
   useFrame((_, delta) => {
     const s = player.current;
     if (!s) return;
+    // the world's clock (this runs before everything else that moves)
+    if (!sim.paused) sim.time += Math.min(delta, 0.05);
     const dt = Math.min(delta, 0.05);
     const cam = camera as THREE.PerspectiveCamera;
+    if (photo.on) {
+      flyPhoto(s, cam, Math.min(delta, 0.1), graphics.distance);
+      return;
+    }
     const eyes = graphics.view === 'eyes';
     const effects = reducedMotion ? 0 : graphics.fovEffects;
     const bobbing = graphics.bobbing && !reducedMotion;
@@ -1228,7 +1409,10 @@ function Walker({ player, graphics, spec, reducedMotion, onPlace, onNearFence }:
 
     // the ride runs whether or not it's ridden: left at speed, it coasts to a stop
     const riding = s.mode === 'ride';
-    stepRide(s.ride, spec, riding ? rideInput(s) : null, dt);
+    const input = riding ? rideInput(s) : null;
+    // in a buggy, the race says when the pushers may push
+    stepRide(s.ride, spec, input && spec.roll ? trialInput(input, s.ride) : input, dt);
+    stepTrial(s, dt);
 
     if (s.mode === 'walk') {
       s.yaw -= s.lookDX * LOOK;
@@ -1265,8 +1449,11 @@ function Walker({ player, graphics, spec, reducedMotion, onPlace, onNearFence }:
       // drawn (you're slimmer than the room you need from a wall), unless
       // you hit one flat out: then it goes down.
       const sprinting = Math.hypot(s.vx, s.vz) >= SMASH_SPEED;
+      // a car that's driven (or been knocked) onto you doesn't trap you:
+      // you can walk out of it, and are shoved clear below
+      const inCar = !!carAt(s.x, s.z, BODY, s.y);
       const canStand = (x: number, z: number) => {
-        if (!isFree(x, z, 0.38, s.y, -1) || (s.onDeck && s.y - floorAt(x, z, s.y).y > 1.2) || carAt(x, z, BODY, s.y)) return false;
+        if (!isFree(x, z, 0.38, s.y, -1) || (s.onDeck && s.y - floorAt(x, z, s.y).y > 1.2) || (!inCar && carAt(x, z, BODY, s.y))) return false;
         const post = postAt(x, z, BODY, s.y);
         if (post && sprinting && smash(post, s.vx, s.vz)) {
           s.vx *= 0.55;
@@ -1286,8 +1473,9 @@ function Walker({ player, graphics, spec, reducedMotion, onPlace, onNearFence }:
         s.vx *= 0.7;
         s.vz *= 0.7;
       }
-      // and out of anyone (or any trunk you've landed against)
-      for (const out of [outOfPosts(s.x, s.z, BODY, s.y), outOfPeople(s.x, s.z, BODY, s.y)]) {
+      // and out of anyone (or any trunk or car you've landed against)
+      const clear = (x: number, z: number) => clearOfBuildings(x, z, 0.38, s.y);
+      for (const out of [outOfPosts(s.x, s.z, BODY, s.y), outOfPeople(s.x, s.z, BODY, s.y), outOfCars(s.x, s.z, BODY, s.y, clear)]) {
         if (out && clearOfBuildings(s.x + out[0], s.z + out[1], 0.38, s.y)) {
           s.x += out[0];
           s.z += out[1];
@@ -1318,7 +1506,10 @@ function Walker({ player, graphics, spec, reducedMotion, onPlace, onNearFence }:
         }
         s.vy = Math.min(JET_CLIMB, s.vy + JET_THRUST * dt);
         jet.fuel = Math.max(0, jet.fuel - dt / JET_FUEL);
-      } else if (!s.airborne) jet.fuel = Math.min(1, jet.fuel + dt * 0.4);
+      } else {
+        // a full tank in about 2½ s on the ground, and a trickle while coasting
+        jet.fuel = Math.min(1, jet.fuel + dt * (s.airborne ? 0.04 : 0.4));
+      }
       jet.thrust += ((thrust ? 1 : 0) - jet.thrust) * Math.min(1, dt * 12);
       if (s.airborne) {
         s.vy -= GRAVITY * dt;

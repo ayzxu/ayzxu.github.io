@@ -16,6 +16,7 @@ import { leafColour } from './materials';
 import { people } from './crowd';
 import { carAt } from './traffic';
 import type { PlayerState } from './runner';
+import { sim } from './sim';
 
 const SHARDS = 1100;
 const GRAVITY = 9.81;
@@ -119,14 +120,16 @@ export function Shatter({ player, modern, fenceColour }: Props) {
     [],
   );
 
-  useFrame(({ clock }, delta) => {
+  useFrame((_, delta) => {
+    // stopped for a photo: the pieces hang where they are
+    if (sim.paused) return;
     const s = player.current;
     const dt = Math.min(delta, 0.05);
     const px = s ? (s.mode === 'ride' ? s.ride.x : s.x) : 0;
     const pz = s ? (s.mode === 'ride' ? s.ride.z : s.z) : 0;
     // nothing grows back on top of you, anyone else, or a car
     tickDamage(
-      clock.elapsedTime,
+      sim.time,
       dt,
       (x, z, r) =>
         Math.hypot(x - px, z - pz) < r + 2.4 ||
