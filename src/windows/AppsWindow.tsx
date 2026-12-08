@@ -6,7 +6,6 @@
 import {
   AndyWriteIcon,
   AsteroidsIcon,
-  CampusIcon,
   MusicIcon,
   PaintIcon,
   SettingsIcon,
@@ -24,7 +23,6 @@ const APPS: { id: WindowId; label: string; icon: React.ReactNode }[] = [
   { id: 'music', label: 'AndyMusic', icon: <MusicIcon className="folder-app-glyph" /> },
   { id: 'andywrite', label: 'AndyWrite', icon: <AndyWriteIcon className="folder-app-glyph" /> },
   { id: 'asteroids', label: 'Asteroids', icon: <AsteroidsIcon className="folder-app-glyph" /> },
-  { id: 'campus', label: 'Campus', icon: <CampusIcon className="folder-app-glyph" /> },
   { id: 'terminal', label: 'MacTerminal', icon: <TerminalIcon className="folder-app-glyph" /> },
   { id: 'paint', label: 'Paint', icon: <PaintIcon className="folder-app-glyph" /> },
   { id: 'settings', label: 'Settings', icon: <SettingsIcon className="folder-app-glyph" /> },
