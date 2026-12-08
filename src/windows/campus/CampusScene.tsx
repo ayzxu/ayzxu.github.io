@@ -39,6 +39,7 @@ import {
   solidAt,
   standAt,
   terrainGeometry,
+  STYLES,
   type BuildingStyle,
   type Fall,
 } from './world';
@@ -80,7 +81,6 @@ import {
 import { ModernEffects, OneBitEffects } from './Effects';
 
 const FLY_CENTRE = { x: -150, z: 40 };
-const STYLES: BuildingStyle[] = ['cmu', 'stone', 'house', 'plain'];
 
 /* Running: a jog by default, a sprint with Shift; the world is big */
 const RUN = 6.4;

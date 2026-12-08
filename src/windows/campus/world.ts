@@ -12,7 +12,27 @@ import * as THREE from 'three';
 import raw from '../../data/campus.json';
 import { sfx } from './sfx';
 
-export type BuildingStyle = 'cmu' | 'stone' | 'house' | 'plain';
+export type BuildingStyle = 'cmu' | 'stone' | 'house' | 'plain' | 'limestone' | 'aluminium' | 'zinc' | 'glass' | 'concrete';
+export const STYLES: BuildingStyle[] = ['cmu', 'stone', 'house', 'plain', 'limestone', 'aluminium', 'zinc', 'glass', 'concrete'];
+
+/** Buildings that don't look like the rest of their kind, by name (from
+    photographs: materials.ts paints each) */
+const SKINS: Record<string, BuildingStyle> = {
+  'Cohon University Center': 'limestone',
+  'Purnell Center for the Arts': 'limestone',
+  'Posner Hall': 'limestone',
+  'Hunt Library': 'aluminium',
+  'Gates Center for Computer Science': 'zinc',
+  'Hillman Center for Future Generation Technologies': 'zinc',
+  'Scott Hall': 'glass',
+  'TCS Hall': 'glass',
+  'Tepper School of Business': 'glass',
+  'Collaborative Innovation Center': 'glass',
+  'Highmark Center': 'glass',
+  'ANSYS Hall': 'glass',
+  'Richard King Mellon Hall of Sciences': 'glass',
+  'Wean Hall': 'concrete',
+};
 type AreaKind = 'grass' | 'wood' | 'field' | 'parking' | 'water' | 'plaza';
 
 type RawWorld = {
@@ -273,7 +293,7 @@ export const BUILDINGS: Building[] = data.buildings.map((b) => {
     eave: roofs.length ? b.y + b.e! : b.y + b.h,
     roofs,
     loggia: b.l ? { ux: b.l[0] / 1000, uz: b.l[1] / 1000, pillars: points(b.l.slice(2)) } : undefined,
-    style: b.s,
+    style: (b.n && SKINS[b.n]) || b.s,
     name: b.n,
     spire: b.t,
     box: [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)],
@@ -473,7 +493,7 @@ export type BuildingMeshes = { walls: THREE.BufferGeometry; roofs: THREE.BufferG
 /** Walls, flat roofs (and the undersides of raised parts) and pitched
     roofs per style, merged */
 export function buildingGeometry(): Record<BuildingStyle, BuildingMeshes> {
-  const styles: BuildingStyle[] = ['cmu', 'stone', 'house', 'plain'];
+  const styles = STYLES;
   const acc = Object.fromEntries(styles.map((s) => [s, { walls: parts(), roofs: parts(), tiles: parts() }])) as Record<
     BuildingStyle,
     { walls: GeometryParts; roofs: GeometryParts; tiles: GeometryParts }
