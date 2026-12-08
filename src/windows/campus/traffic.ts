@@ -270,11 +270,18 @@ function advance(net: Network, c: Car, dist: number) {
 
 /** Others in the road ahead of a car that it should stop for (the player,
     people) */
-export type Hazard = { x: number; z: number };
+export type Hazard = { x: number; z: number; you?: boolean };
+
+/* Horns: only ever at the player, not before they've stood in the way a
+   while, and never more than one anywhere every few seconds */
+const HORN_AFTER = 2.6;
+const HORN_GAP = 9;
+let hornClock = HORN_GAP;
 
 /** One frame of driving for every car. `blockers` are people and the player. */
 export function driveCars(dt: number, blockers: Hazard[]) {
   if (dt <= 0) return;
+  hornClock += dt;
   const net = network(true);
   for (let i = 0; i < cars.length; i++) {
     const c = cars[i];
@@ -329,6 +336,7 @@ export function driveCars(dt: number, blockers: Hazard[]) {
       }
       /* people (and the player) in the road; stood there long, they get honked at */
       let held = false;
+      let you = false;
       for (const b of blockers) {
         const dx = b.x - c.x;
         const dz = b.z - c.z;
@@ -339,13 +347,15 @@ export function driveCars(dt: number, blockers: Hazard[]) {
         if (side < type.wid / 2 + 0.9) {
           want = Math.min(want, Math.max(0, (ahead - type.len / 2 - 2.2) * 0.9));
           held ||= ahead < 12;
+          you ||= !!b.you && ahead < 12;
         }
       }
       c.wait += dt;
-      if (!(held && c.speed < 1.2) && c.wait > 0) c.wait = 0;
-      if (c.wait > 1.6 && c.far < 120) {
+      if (!(held && you && c.speed < 1.2) && c.wait > 0) c.wait = 0;
+      if (c.wait > HORN_AFTER && c.far < 60 && hornClock > HORN_GAP) {
         sfx('horn', c.x, c.y + 1, c.z, c.type === BUS ? 2 : 1);
-        c.wait = -5 - (i % 4);
+        hornClock = 0;
+        c.wait = -14 - (i % 5);
       }
     }
 
@@ -418,6 +428,32 @@ export function carAt(x: number, z: number, r: number, y: number): Car | null {
     const side = dx * fz - dz * fx;
     if (Math.abs(ahead) < t.len / 2 + r && Math.abs(side) < t.wid / 2 + r) return c;
   }
+  return null;
+}
+
+/** The shortest way out of any car a circle of radius `r` at (x, z) is
+    inside, as a shove [dx, dz] (or null if it's clear): out through the
+    nearer side or end, but never into a wall (`ok` says where it may go) */
+export function outOfCars(x: number, z: number, r: number, y: number, ok: (x: number, z: number) => boolean): [number, number] | null {
+  const c = carAt(x, z, r, y);
+  if (!c) return null;
+  const t = CAR_TYPES[c.type];
+  const fx = Math.sin(c.yaw);
+  const fz = Math.cos(c.yaw);
+  const dx = x - c.x;
+  const dz = z - c.z;
+  const ahead = dx * fx + dz * fz;
+  const side = dx * fz - dz * fx;
+  const gap = 0.04;
+  const ways: [number, number, number][] = [];
+  for (const sgn of [1, -1]) {
+    const s = sgn * (t.wid / 2 + r + gap) - side;
+    ways.push([Math.abs(s), fz * s, -fx * s]);
+    const a = sgn * (t.len / 2 + r + gap) - ahead;
+    ways.push([Math.abs(a), fx * a, fz * a]);
+  }
+  ways.sort((p, q) => p[0] - q[0]);
+  for (const [, ox, oz] of ways) if (ok(x + ox, z + oz) && !carAt(x + ox, z + oz, r, y)) return [ox, oz];
   return null;
 }
 

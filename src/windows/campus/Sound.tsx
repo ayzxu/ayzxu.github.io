@@ -115,9 +115,9 @@ function surfaceAt(x: number, y: number, z: number): Surface {
 /* --- The soundscape ----------------------------------------------------------------- */
 
 /** How close each sound is heard at full strength, metres (bigger things carry) */
-const NEAR: Partial<Record<SfxKind, number>> = { step: 3, jump: 3, land: 3, throw: 3, bump: 3, treeHit: 6, treeLand: 8, lampHit: 6, lampLand: 6, fenceHit: 6, crash: 5, carHit: 5, horn: 8 };
+const NEAR: Partial<Record<SfxKind, number>> = { step: 3, jump: 3, land: 3, throw: 3, bump: 3, treeHit: 6, treeLand: 8, lampHit: 6, lampLand: 6, fenceHit: 6, crash: 5, carHit: 5, horn: 4 };
 /** And how loud, against the rest of the mix */
-const MIX: Partial<Record<SfxKind, number>> = { step: 2, jump: 1.6, throw: 2, snowHit: 1.5, treeLand: 0.75, hop: 2.5, turbo: 3, boost: 2.5, horn: 1.5 };
+const MIX: Partial<Record<SfxKind, number>> = { step: 2, jump: 1.6, throw: 2, snowHit: 1.5, treeLand: 0.75, hop: 2.5, turbo: 3, boost: 2.5, horn: 0.5 };
 
 const smooth = THREE.MathUtils.smoothstep;
 const clamp = THREE.MathUtils.clamp;
@@ -235,7 +235,7 @@ class Soundscape {
 
     this.night = this.makeCrickets();
     surfaceAt(0, groundAt(0, 0), 0); // paint the ground map now, not on the first step
-    for (let i = 0; i < 4; i++) this.traffic.push(this.makeCarVoice());
+    for (let i = 0; i < 3; i++) this.traffic.push(this.makeCarVoice());
   }
 
   volume(v: number) {
@@ -359,19 +359,20 @@ class Soundscape {
 
   private makeCarVoice(): CarVoice {
     const { ctx } = this.synth;
-    const voice = this.synth.voice(true, 6);
+    const voice = this.synth.voice(true, 3.5);
     const b = this.synth.noiseSource(true, true);
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
     filter.frequency.value = 200;
+    // a triangle, not a saw: a hum rather than a buzz
     const osc = ctx.createOscillator();
-    osc.type = 'sawtooth';
+    osc.type = 'triangle';
     osc.frequency.value = 30;
     const oscF = ctx.createBiquadFilter();
     oscF.type = 'lowpass';
-    oscF.frequency.value = 260;
+    oscF.frequency.value = 160;
     const oscGain = ctx.createGain();
-    oscGain.gain.value = 0.35;
+    oscGain.gain.value = 0.18;
     b.connect(filter).connect(voice.out);
     osc.connect(oscF).connect(oscGain).connect(voice.out);
     b.start(0, this.synth.rand() * 1.8);
@@ -502,12 +503,12 @@ class Soundscape {
     level(ty.crunch, grass ? Math.min(1, v / 18) * 0.06 : 0, t, 0.1);
   }
 
-  /** The four nearest cars get a voice each; a voice lets its car go (fading
+  /** The three nearest cars get a voice each; a voice lets its car go (fading
       out) before taking another */
   private updateTraffic(dt: number, t: number) {
     const near: Car[] = [];
     for (const c of cars) {
-      if (c.far > 90) continue;
+      if (c.far > 55) continue;
       near.push(c);
     }
     near.sort((a, b) => a.far - b.far);
@@ -532,9 +533,10 @@ class Soundscape {
       v.fade = 0.15;
       v.voice.at(c.x, c.y + 0.5, c.z);
       const bus = c.type === BUS;
-      level(v.voice, 0.06 + Math.min(1, c.speed / 14) * 0.3 + (bus ? 0.1 : 0), t, 0.1);
-      param(v.osc.frequency, (bus ? 18 : 26) + c.speed * (bus ? 2.2 : 3.4), t, 0.1);
-      param(v.filter.frequency, 110 + c.speed * 30, t, 0.1);
+      // mostly tyre roar on the road, a little engine; quiet when idling
+      level(v.voice, 0.015 + Math.min(1, c.speed / 14) * 0.13 + (bus ? 0.04 : 0), t, 0.25);
+      param(v.osc.frequency, (bus ? 18 : 26) + c.speed * (bus ? 2.2 : 3.4), t, 0.2);
+      param(v.filter.frequency, 110 + c.speed * 22, t, 0.2);
     }
   }
 
@@ -694,8 +696,9 @@ class Soundscape {
       }
       case 'horn': {
         const notes = k >= 2 ? [233, 294] : [415, 523];
-        const twice = r() < 0.5;
-        const beeps: [number, number][] = twice ? [[0, 0.13], [0.2, 0.16]] : [[0, 0.5]];
+        // a polite tap: one or two short beeps, never the long lean
+        const twice = r() < 0.4;
+        const beeps: [number, number][] = twice ? [[0, 0.1], [0.17, 0.12]] : [[0, 0.22]];
         for (const [at, len] of beeps) for (const f of notes) this.hornNote(o, t + at, f, len);
         length = 0.8;
         break;
@@ -711,7 +714,7 @@ class Soundscape {
     o.frequency.value = f;
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.frequency.value = 1700;
+    lp.frequency.value = 1100;
     const g = ctx.createGain();
     g.gain.setValueAtTime(0, t);
     g.gain.linearRampToValueAtTime(0.06, t + 0.012);

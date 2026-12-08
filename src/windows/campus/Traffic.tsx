@@ -285,7 +285,7 @@ export function Traffic({ player, light, count, modern }: Props) {
     if (dt > 0) {
       const blockers = tmp.blockers;
       blockers.length = 0;
-      if (s.mode !== 'fly') blockers.push({ x: px, z: pz });
+      if (s.mode !== 'fly') blockers.push({ x: px, z: pz, you: true });
       // and the ride, if it's been left in the road
       if (s.mode !== 'ride') blockers.push({ x: s.ride.x, z: s.ride.z });
       hazardsFromPeople(blockers);

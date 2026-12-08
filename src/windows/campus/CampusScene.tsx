@@ -42,7 +42,7 @@ import {
   type BuildingStyle,
   type Fall,
 } from './world';
-import { carAt } from './traffic';
+import { carAt, outOfCars } from './traffic';
 import { bumpPeople, outOfPeople } from './crowd';
 import { Traffic } from './Traffic';
 import { Crowd } from './Crowd';
@@ -91,7 +91,7 @@ const GRAVITY = 20;
    fuel, and how high above the ground it will take you */
 const JET_THRUST = 31;
 const JET_CLIMB = 9;
-const JET_FUEL = 6;
+const JET_FUEL = 16;
 const JET_CEILING = 180;
 /* The runner's body, for bumping into trunks, lamp posts, people and cars */
 const BODY = 0.25;
@@ -1324,8 +1324,11 @@ function Walker({ player, graphics, spec, reducedMotion, onPlace, onNearFence }:
       // drawn (you're slimmer than the room you need from a wall), unless
       // you hit one flat out: then it goes down.
       const sprinting = Math.hypot(s.vx, s.vz) >= SMASH_SPEED;
+      // a car that's driven (or been knocked) onto you doesn't trap you:
+      // you can walk out of it, and are shoved clear below
+      const inCar = !!carAt(s.x, s.z, BODY, s.y);
       const canStand = (x: number, z: number) => {
-        if (!isFree(x, z, 0.38, s.y, -1) || (s.onDeck && s.y - floorAt(x, z, s.y).y > 1.2) || carAt(x, z, BODY, s.y)) return false;
+        if (!isFree(x, z, 0.38, s.y, -1) || (s.onDeck && s.y - floorAt(x, z, s.y).y > 1.2) || (!inCar && carAt(x, z, BODY, s.y))) return false;
         const post = postAt(x, z, BODY, s.y);
         if (post && sprinting && smash(post, s.vx, s.vz)) {
           s.vx *= 0.55;
@@ -1345,8 +1348,9 @@ function Walker({ player, graphics, spec, reducedMotion, onPlace, onNearFence }:
         s.vx *= 0.7;
         s.vz *= 0.7;
       }
-      // and out of anyone (or any trunk you've landed against)
-      for (const out of [outOfPosts(s.x, s.z, BODY, s.y), outOfPeople(s.x, s.z, BODY, s.y)]) {
+      // and out of anyone (or any trunk or car you've landed against)
+      const clear = (x: number, z: number) => clearOfBuildings(x, z, 0.38, s.y);
+      for (const out of [outOfPosts(s.x, s.z, BODY, s.y), outOfPeople(s.x, s.z, BODY, s.y), outOfCars(s.x, s.z, BODY, s.y, clear)]) {
         if (out && clearOfBuildings(s.x + out[0], s.z + out[1], 0.38, s.y)) {
           s.x += out[0];
           s.z += out[1];
@@ -1377,7 +1381,10 @@ function Walker({ player, graphics, spec, reducedMotion, onPlace, onNearFence }:
         }
         s.vy = Math.min(JET_CLIMB, s.vy + JET_THRUST * dt);
         jet.fuel = Math.max(0, jet.fuel - dt / JET_FUEL);
-      } else if (!s.airborne) jet.fuel = Math.min(1, jet.fuel + dt * 0.4);
+      } else {
+        // a full tank in about 2½ s on the ground, and a trickle while coasting
+        jet.fuel = Math.min(1, jet.fuel + dt * (s.airborne ? 0.04 : 0.4));
+      }
       jet.thrust += ((thrust ? 1 : 0) - jet.thrust) * Math.min(1, dt * 12);
       if (s.airborne) {
         s.vy -= GRAVITY * dt;
