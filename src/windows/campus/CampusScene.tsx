@@ -1656,14 +1656,18 @@ function Walker({ player, graphics, spec, reducedMotion, onPlace, onNearFence, o
         const az = t.z - cz;
         const al = Math.hypot(ax, az) || 1;
         const [ux, uz] = [ax / al, az / al];
-        seatCam.set(cx + ux * 2.3 - uz * 1.1, gy + 2.05, cz + uz * 2.3 + ux * 1.1);
+        // and slowly round the table, a lap every minute and a half (still,
+        // under reduced motion)
+        t.orbit = (t.orbit ?? 0) + (reducedMotion ? 0 : dt * ((Math.PI * 2) / 90));
+        const a = Math.atan2(uz, ux) + 0.45 + t.orbit;
+        seatCam.set(cx + Math.cos(a) * 2.55, gy + 2.05, cz + Math.sin(a) * 2.55);
         camera.position.lerp(seatCam, Math.min(1, dt * 3));
         // aim well right of the table, so it and both players sit in the
         // open left of the view, clear of the game's panel
         const fx = cx - camera.position.x;
         const fz = cz - camera.position.z;
         const fl = Math.hypot(fx, fz) || 1;
-        camera.lookAt(cx - (fz / fl) * 1.25, gy + 0.62, cz + (fx / fl) * 1.25);
+        camera.lookAt(cx - (fz / fl) * 1.55, gy + 0.62, cz + (fx / fl) * 1.55);
       }
       kick = 0;
     } else if (s.mode === 'walk') {

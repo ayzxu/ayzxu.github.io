@@ -3472,10 +3472,76 @@
   top: 8px;
   right: 8px;
   bottom: 40px;
-  width: min(560px, calc(100% - 16px));
+  width: min(900px, 70%);
   overflow: auto;
   align-content: start;
   pointer-events: auto;
+  container-type: size;
+  --board: max(240px, min(calc(100cqh - 76px), calc(100cqw - 206px)));
+}
+
+/* the panel's own header says where you are; the app's title isn't needed */
+.campus-chess .chess-app-head {
+  display: none;
+}
+
+/* in the panel the board gets the height: Andy, the buttons and the moves
+   go in a column beside it */
+.campus-chess .chess-app-body {
+  display: grid;
+  grid-template-columns: var(--board) minmax(170px, 1fr);
+  grid-template-rows: auto 1fr auto;
+  grid-template-areas:
+    "board andy"
+    "board side"
+    "status side";
+  gap: 6px 16px;
+  align-items: start;
+}
+
+.campus-chess .chess-board-area {
+  display: contents;
+}
+
+.campus-chess .chess-game-board {
+  grid-area: board;
+  width: var(--board);
+}
+
+.campus-chess .chess-status {
+  grid-area: status;
+  width: var(--board);
+}
+
+.campus-chess .chess-andy {
+  grid-area: andy;
+  width: auto;
+  margin-bottom: 0;
+}
+
+.campus-chess .chess-side {
+  grid-area: side;
+  min-width: 0;
+}
+
+/* a phone's campus: the panel the whole width */
+@media (max-width: 560px) {
+  .campus-chess {
+    left: 8px;
+    width: auto;
+  }
+}
+
+/* narrow (a phone): one column again, the board the full width */
+@container (max-width: 560px) {
+  .campus-chess .chess-app-body {
+    grid-template-columns: 1fr;
+    grid-template-areas: "andy" "board" "status" "side";
+  }
+
+  .campus-chess :is(.chess-game-board, .chess-status) {
+    width: 100%;
+  }
 }
 
 .campus-chess-head {
