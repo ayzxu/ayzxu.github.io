@@ -72,7 +72,7 @@ const HOP = 3.3;
    one must, or the race would be won in the air. */
 const AIR_GRAVITY = 9.8;
 const REBOUND = 0.032;
-const LAUNCH_SPEED = 9.5;
+export const LAUNCH_SPEED = 9.5;
 /* seconds ahead the ground must stay clear below the flight for it to count */
 const CREST_CHECKS = [0.15, 0.3, 0.45];
 
