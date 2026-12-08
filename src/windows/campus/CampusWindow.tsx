@@ -27,7 +27,7 @@ import { dismount, mount, syncRider } from './drive';
 import { LANDMARKS, floorAt, isFree, viewpointFor } from './world';
 import { LOOK_LABEL, PHOTO_FOV, forgetSharedView, photo, readSharedView, shareLink, type Look, type SharedView } from './photo';
 import { sim } from './sim';
-import { formatTime, leaveTrial, sectionAt, startTrial, trial, type Phase } from './trial';
+import { formatTime, leaveTrial, sectionAt, startTrial, trial, type Phase } from './trialState';
 import {
   BUGGY,
   BODY_LABEL,

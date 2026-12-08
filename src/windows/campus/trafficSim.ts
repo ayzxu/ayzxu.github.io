@@ -1,4 +1,4 @@
-/* traffic — cars (and the odd van and bus) driving the roads around campus:
+/* trafficSim — cars (and the odd van and bus) driving the roads around campus:
    keeping to the right, slowing for bends and for whoever's ahead, waiting
    for you (and anyone else) to get out of the road. Coming up to a
    junction, each picks its way early, signals if it's turning and brakes

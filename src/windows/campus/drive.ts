@@ -13,8 +13,8 @@
 import { sfx } from './sfx';
 import type { PlayerState } from './runner';
 import { SMASH_SPEED, clearOfBuildings, floorAt, groundAt, isFree, outOfPosts, postAt, smash, standAt, type Post } from './world';
-import { bumpCar, carAt, outOfCars, type Car } from './traffic';
-import { bumpPeople } from './crowd';
+import { bumpCar, carAt, outOfCars, type Car } from './trafficSim';
+import { bumpPeople } from './crowdSim';
 import type { Spec } from './vehicle';
 
 export type RideState = {
@@ -67,10 +67,12 @@ const REVERSE = 6;
 const GRAVITY = 22;
 const HOP = 3.3;
 /* Off a crest: lighter gravity, the springs' rebound (m/s up per m/s of
-   speed), and the least speed that leaves the ground */
+   speed), and the least speed that leaves the ground. A buggy never
+   launches: it has no springs to speak of and hugs the road, as a real
+   one must, or the race would be won in the air. */
 const AIR_GRAVITY = 9.8;
 const REBOUND = 0.032;
-const LAUNCH_SPEED = 9.5;
+export const LAUNCH_SPEED = 9.5;
 /* seconds ahead the ground must stay clear below the flight for it to count */
 const CREST_CHECKS = [0.15, 0.3, 0.45];
 
@@ -467,11 +469,12 @@ export function stepRide(r: RideState, spec: Spec, input: RideInput | null, dt: 
       r.groundVy = 0;
     }
   } else if (r.y - rest > 0.45) {
-    // off a ledge: at speed it sails, like off a crest
+    // off a ledge: at speed it sails, like off a crest (a buggy, low and
+    // heavy for its size, just drops)
     r.airborne = true;
-    r.launched = Math.abs(r.speed) > LAUNCH_SPEED;
+    r.launched = !spec.roll && Math.abs(r.speed) > LAUNCH_SPEED;
     r.vy = clamp(r.groundVy, 0, 7);
-  } else if (Math.abs(r.speed) > LAUNCH_SPEED && !r.onDeck && (launch = crestLaunch(r, dir)) !== null) {
+  } else if (!spec.roll && Math.abs(r.speed) > LAUNCH_SPEED && !r.onDeck && (launch = crestLaunch(r, dir)) !== null) {
     // speeding over the brow of a hill: the ground falls away faster than
     // the ride does, and it flies
     r.airborne = true;

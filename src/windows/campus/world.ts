@@ -11,7 +11,7 @@
 import * as THREE from 'three';
 import raw from '../../data/campus.json';
 import { sfx } from './sfx';
-import { baseFor, layoutPitches, pitchLocal, pitchWorld, trackLoop, type Pitch } from './sports';
+import { baseFor, layoutPitches, pitchLocal, pitchPosts, pitchWorld, trackLoop, type Pitch } from './pitches';
 
 export type BuildingStyle = 'cmu' | 'stone' | 'house' | 'plain' | 'limestone' | 'aluminium' | 'zinc' | 'glass' | 'concrete';
 export const STYLES: BuildingStyle[] = ['cmu', 'stone', 'house', 'plain', 'limestone', 'aluminium', 'zinc', 'glass', 'concrete'];
@@ -956,6 +956,13 @@ export const trunkRadius = (s: number) => 0.27 * s - 0.04;
 TREES.forEach(([x, z, s], i) => addPost(x, z, trunkRadius(s), 3.4 * s, 'tree', i));
 for (const p of PIERS) addPost(p.x, p.z, Math.max(0.5, p.w / 2), p.y - 1 - groundAt(p.x, p.z), 'pier');
 for (const b of BUILDINGS) for (const [x, z] of b.loggia?.pillars ?? []) addPost(x, z, PILLAR * 0.6, b.bottom - groundAt(x, z), 'pier');
+// the goalposts, hoops and net posts on the playing fields (Sports.tsx draws them)
+for (const p of PITCHES) {
+  for (const q of pitchPosts(p)) {
+    const [x, z] = pitchWorld(p, q.u, q.v);
+    addPost(x, z, q.r, q.height, 'pier');
+  }
+}
 for (const l of LANDMARKS) {
   if (l.n === 'Scotty') addPost(l.x, l.z, 0.9, 2, 'statue');
   if (l.n === 'Walking to the Sky') addPost(l.x, l.z + 0.6, 3.2, Infinity, 'statue');
