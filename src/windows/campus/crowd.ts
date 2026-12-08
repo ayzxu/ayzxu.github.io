@@ -15,6 +15,7 @@ import { LANDMARKS, clearOfBuildings, floorAt, groundAt, isFree } from './world'
 import { network, pointOn, spotAround, waysOn, type Network, type Point } from './routes';
 import { CAR_TYPES, carAt } from './traffic';
 import type { PlayerState } from './runner';
+import { sfx } from './sfx';
 
 export const SKINS = ['#f3d6c1', '#eac0a0', '#d9a57f', '#c08a62', '#9b6744', '#77492f', '#55331f'];
 export const HAIRS = ['#17120e', '#2b1d15', '#47301f', '#6a4a2c', '#a47a48', '#d3b27c', '#8c8c8c', '#7c321e'];
@@ -57,6 +58,8 @@ export type Look = {
   pack: number;
   /** 1 is 1.75 m tall */
   size: number;
+  /** which of the figures (humans.ts) they are, 0 … 1 */
+  body: number;
   girth: number;
 };
 
@@ -150,6 +153,7 @@ function randomLook(): Look {
     shoes: idx(SHOES.length),
     pack: Math.random() < 0.55 ? idx(PACKS.length) : -1,
     size: 0.92 + Math.random() * 0.15,
+    body: Math.random(),
     girth: 0.92 + Math.random() * 0.22,
   };
 }
@@ -346,6 +350,7 @@ export function hitPerson(w: Person, vx: number, vz: number) {
     sprawled; otherwise they're shoved aside and stumble */
 export function knockPerson(w: Person, vx: number, vz: number, hard: boolean) {
   const speed = Math.hypot(vx, vz) || 1;
+  sfx(hard ? 'knock' : 'bump', w.x, w.y + 1.2, w.z, speed / 10);
   if (hard) {
     // carried off at most of the speed, up into the air, turning
     w.vx += vx * 0.75;

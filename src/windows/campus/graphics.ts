@@ -41,6 +41,8 @@ export type CampusGraphics = {
   invertY: boolean;
   clouds: boolean;
   showFps: boolean;
+  /** 0 silent … 1 full */
+  volume: number;
 };
 
 export type QualitySpec = {
@@ -58,12 +60,14 @@ export type QualitySpec = {
   /** people walking about (groups standing on the lawns come on top), and cars */
   crowd: number;
   traffic: number;
+  /** people within this many metres are drawn in full detail */
+  figures: number;
 };
 
 export const QUALITY: Record<Quality, QualitySpec> = {
-  balanced: { dpr: [1, 1], ao: 0, msaa: 2, grass: 30000, shadow: 2048, shadowSpan: 90, crowd: 140, traffic: 30 },
-  high: { dpr: [1, 1.5], ao: 0.5, msaa: 4, grass: 80000, shadow: 2048, shadowSpan: 110, crowd: 220, traffic: 44 },
-  ultra: { dpr: [1, 2], ao: 1, msaa: 4, grass: 160000, shadow: 4096, shadowSpan: 150, crowd: 320, traffic: 64 },
+  balanced: { dpr: [1, 1], ao: 0, msaa: 2, grass: 30000, shadow: 2048, shadowSpan: 90, crowd: 140, traffic: 30, figures: 10 },
+  high: { dpr: [1, 1.5], ao: 0.5, msaa: 4, grass: 80000, shadow: 2048, shadowSpan: 110, crowd: 220, traffic: 44, figures: 16 },
+  ultra: { dpr: [1, 2], ao: 1, msaa: 4, grass: 160000, shadow: 4096, shadowSpan: 150, crowd: 320, traffic: 64, figures: 24 },
 };
 
 export const QUALITY_LABEL: Record<Quality, string> = { balanced: 'Balanced', high: 'High', ultra: 'Ultra' };
@@ -106,6 +110,7 @@ function defaults(): CampusGraphics {
     invertY: false,
     clouds: true,
     showFps: false,
+    volume: 0.7,
   };
 }
 
@@ -133,6 +138,7 @@ function load(): CampusGraphics {
       invertY: bool(saved.invertY, base.invertY),
       clouds: bool(saved.clouds, base.clouds),
       showFps: bool(saved.showFps, base.showFps),
+      volume: clampTo(saved.volume, 0, 1, base.volume),
     };
   } catch {
     return base;

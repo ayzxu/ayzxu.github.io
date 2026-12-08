@@ -9,6 +9,7 @@
    away are brought back somewhere out of sight nearer you, so the roads
    around you always have some. */
 
+import { sfx } from './sfx';
 import { floorAt, groundAt } from './world';
 import { network, pointOn, spotAround, waysOn, type Network, type Point, type Route, type Way } from './routes';
 
@@ -83,6 +84,8 @@ export type Car = {
   kz: number;
   /** metres from the player, last frame */
   far: number;
+  /** seconds held up by someone in the road (negative: just honked) */
+  wait: number;
 };
 
 /** The cars on the roads now (Traffic.tsx fills and drives this) */
@@ -171,6 +174,7 @@ export function newCar(): Car {
     lean: 0,
     braking: false,
     hazard: 0,
+    wait: 0,
     kx: 0,
     kz: 0,
     far: 0,
@@ -323,7 +327,8 @@ export function driveCars(dt: number, blockers: Hazard[]) {
         // crossing (not oncoming in the other lane): the first of the two goes
         else if (side < 3 && Math.abs(same) < 0.7 && k < i && gap < 9) want = Math.min(want, Math.max(0, (gap - 2) * 0.7));
       }
-      /* people (and the player) in the road */
+      /* people (and the player) in the road; stood there long, they get honked at */
+      let held = false;
       for (const b of blockers) {
         const dx = b.x - c.x;
         const dz = b.z - c.z;
@@ -331,7 +336,16 @@ export function driveCars(dt: number, blockers: Hazard[]) {
         const ahead = dx * fx + dz * fz;
         if (ahead <= 0 || ahead > 18) continue;
         const side = Math.abs(dx * fz - dz * fx);
-        if (side < type.wid / 2 + 0.9) want = Math.min(want, Math.max(0, (ahead - type.len / 2 - 2.2) * 0.9));
+        if (side < type.wid / 2 + 0.9) {
+          want = Math.min(want, Math.max(0, (ahead - type.len / 2 - 2.2) * 0.9));
+          held ||= ahead < 12;
+        }
+      }
+      c.wait += dt;
+      if (!(held && c.speed < 1.2) && c.wait > 0) c.wait = 0;
+      if (c.wait > 1.6 && c.far < 120) {
+        sfx('horn', c.x, c.y + 1, c.z, c.type === BUS ? 2 : 1);
+        c.wait = -5 - (i % 4);
       }
     }
 

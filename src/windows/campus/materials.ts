@@ -161,6 +161,78 @@ export function facadeMaps(style: BuildingStyle, maxAnisotropy = 8): FacadeMaps 
   return maps;
 }
 
+/* --- Pitched roofs ------------------------------------------------------------ */
+
+type Tiling = { base: [number, number, number]; spread: number; rows: number; cols: number; barrel: boolean };
+
+/* CMU's Hornbostel buildings wear red clay barrel tile; Oakland's stone
+   churches and halls slate; the houses asphalt shingle */
+const TILINGS: Record<BuildingStyle, Tiling> = {
+  cmu: { base: [158, 78, 54], spread: 26, rows: 12, cols: 16, barrel: true },
+  stone: { base: [86, 90, 98], spread: 12, rows: 16, cols: 10, barrel: false },
+  house: { base: [88, 80, 76], spread: 14, rows: 18, cols: 12, barrel: false },
+  plain: { base: [104, 102, 98], spread: 10, rows: 18, cols: 12, barrel: false },
+};
+
+const tileCache = new Map<BuildingStyle, THREE.CanvasTexture>();
+
+/** A roof's covering, 4 m square: courses of tiles or shingles running
+    along the eave (u), overlapping up the slope (v) */
+export function roofTiles(style: BuildingStyle, maxAnisotropy = 8): THREE.CanvasTexture {
+  const hit = tileCache.get(style);
+  if (hit) return hit;
+  const t = TILINGS[style];
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const g = canvas.getContext('2d')!;
+  const rand = rng(style.length * 104729 + 3);
+  const [r, gr, b] = t.base;
+  g.fillStyle = `rgb(${r * 0.55},${gr * 0.55},${b * 0.55})`;
+  g.fillRect(0, 0, size, size);
+  const rh = size / t.rows;
+  const cw = size / t.cols;
+  for (let row = 0; row < t.rows; row++) {
+    const y = size - (row + 1) * rh; // courses from the eave up
+    const off = t.barrel ? 0 : (row % 2) * cw * 0.5;
+    for (let col = -1; col < t.cols; col++) {
+      const x = col * cw + off;
+      const d = (rand() - 0.5) * t.spread;
+      const weathered = rand() < 0.08 ? -18 : 0;
+      const c = (k: number, v: number) => Math.max(0, Math.min(255, Math.round((v + d + weathered) * k)));
+      if (t.barrel) {
+        // a half-round tile: lit along its crown, shaded at its sides
+        const grad = g.createLinearGradient(x, 0, x + cw, 0);
+        grad.addColorStop(0, `rgb(${c(0.62, r)},${c(0.62, gr)},${c(0.62, b)})`);
+        grad.addColorStop(0.45, `rgb(${c(1.08, r)},${c(1.08, gr)},${c(1.08, b)})`);
+        grad.addColorStop(1, `rgb(${c(0.58, r)},${c(0.58, gr)},${c(0.58, b)})`);
+        g.fillStyle = grad;
+        g.fillRect(x + 1, y, cw - 2, rh + 2);
+      } else {
+        g.fillStyle = `rgb(${c(1, r)},${c(1, gr)},${c(1, b)})`;
+        g.fillRect(x + 0.5, y, cw - 1, rh);
+      }
+      // the shadow the course above casts on this one
+      const sh = g.createLinearGradient(0, y, 0, y + rh * 0.35);
+      sh.addColorStop(0, 'rgba(0,0,0,0.38)');
+      sh.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = sh;
+      g.fillRect(x, y, cw, rh * 0.35);
+    }
+  }
+  // streaks of grime down the slope
+  for (let i = 0; i < 40; i++) {
+    g.fillStyle = `rgba(30,26,20,${0.03 + rand() * 0.05})`;
+    g.fillRect(rand() * size, rand() * size, 1 + rand() * 3, 20 + rand() * 60);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+  tileCache.set(style, tex);
+  return tex;
+}
+
 export const ROOF_COLOURS: Record<BuildingStyle, string> = {
   cmu: '#8c8f8f', // grey membrane, some copper-green trim reads as grey from afar
   stone: '#7e7a72',

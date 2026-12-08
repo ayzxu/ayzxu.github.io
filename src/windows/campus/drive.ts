@@ -10,6 +10,7 @@
    you left it (coasting to a stop if you jumped off at speed); get on
    again from across campus and it comes to you. */
 
+import { sfx } from './sfx';
 import type { PlayerState } from './runner';
 import { SMASH_SPEED, clearOfBuildings, floorAt, isFree, outOfPosts, postAt, smash, standAt, type Post } from './world';
 import { bumpCar, carAt, type Car } from './traffic';
@@ -197,6 +198,7 @@ export function stepRide(r: RideState, spec: Spec, input: RideInput | null, dt: 
   if (pressed && !r.airborne && r.speed > 2) {
     r.vy = HOP;
     r.airborne = true;
+    sfx('hop', r.x, r.y, r.z);
   }
   if (!r.drift && inp.drift && !r.airborne && r.speed > 7 && Math.abs(r.steer) > 0.22) {
     r.drift = Math.sign(r.steer);
@@ -209,6 +211,7 @@ export function stepRide(r: RideState, spec: Spec, input: RideInput | null, dt: 
       if (r.tier > 0) {
         r.boost = Math.max(r.boost, BOOST_TIME[r.tier]);
         r.boostTier = r.tier;
+        sfx('boost', r.x, r.y, r.z, r.tier);
       }
       r.drift = 0;
       r.tier = 0;
@@ -216,7 +219,9 @@ export function stepRide(r: RideState, spec: Spec, input: RideInput | null, dt: 
     } else if (!r.airborne) {
       const into = r.steer * r.drift;
       r.driftTime += dt * spec.driftCharge * (0.75 + 0.55 * Math.max(0, into));
-      r.tier = r.driftTime > DRIFT_TIERS[2] ? 3 : r.driftTime > DRIFT_TIERS[1] ? 2 : r.driftTime > DRIFT_TIERS[0] ? 1 : 0;
+      const tier = r.driftTime > DRIFT_TIERS[2] ? 3 : r.driftTime > DRIFT_TIERS[1] ? 2 : r.driftTime > DRIFT_TIERS[0] ? 1 : 0;
+      if (tier > r.tier) sfx('turbo', r.x, r.y, r.z, tier);
+      r.tier = tier;
     }
   }
 
@@ -335,6 +340,7 @@ export function stepRide(r: RideState, spec: Spec, input: RideInput | null, dt: 
     } else {
       // head on: bounce back, and the drift is lost
       r.bump = Math.min(1, Math.abs(r.speed) / 14);
+      if (Math.abs(r.speed) > 2.5) sfx('crash', r.x, r.y + 0.6, r.z, Math.abs(r.speed) / 14);
       r.speed = -r.speed * 0.3;
       r.drift = 0;
       r.tier = 0;
@@ -343,7 +349,10 @@ export function stepRide(r: RideState, spec: Spec, input: RideInput | null, dt: 
       break;
     }
   }
-  if (struck) bumpCar(struck, dir.x * hitSpeed, dir.z * hitSpeed);
+  if (struck) {
+    bumpCar(struck, dir.x * hitSpeed, dir.z * hitSpeed);
+    if (Math.abs(hitSpeed) > 1.5) sfx('carHit', r.x, r.y + 0.6, r.z, Math.abs(hitSpeed) / 12);
+  }
   // turning on the spot can swing the nose into a trunk: ease back out
   for (const [a, rad] of spec.footprint) {
     const out = outOfPosts(r.x + body.x * a, r.z + body.z * a, rad, r.y);
@@ -381,6 +390,7 @@ export function stepRide(r: RideState, spec: Spec, input: RideInput | null, dt: 
     r.vy -= GRAVITY * dt;
     r.y += r.vy * dt;
     if (r.y <= rest) {
+      if (r.vy < -2.5) sfx('rideLand', r.x, rest, r.z, -r.vy / 10);
       r.y = rest;
       r.vy = 0;
       r.airborne = false;

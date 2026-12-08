@@ -180,6 +180,7 @@ export default function CampusWindow() {
   const [coat, setCoat] = useState(0);
   const [panel, setPanel] = useState<Panel>(null);
   const [garage, setGarage] = useState<Garage>(loadGarage);
+  const [muted, setMuted] = useState(false);
   const hud = useRef<HudEls>({ speed: null, drift: null, fuel: null, fps: null });
   const root = useRef<HTMLDivElement>(null);
 
@@ -340,6 +341,9 @@ export default function CampusWindow() {
       case 'KeyG':
         if (!e.repeat) openPanel('garage');
         return;
+      case 'KeyM':
+        if (!e.repeat) setMuted((m) => !m);
+        return;
     }
     if (!MOVE_KEYS.has(e.code)) return;
     e.preventDefault();
@@ -433,7 +437,7 @@ export default function CampusWindow() {
       ? `${locked ? 'Move the mouse' : 'Click, then move the mouse'} to turn and climb · scroll to zoom`
       : mode === 'ride'
         ? `${locked ? '' : 'Click to look around · '}W go · S brake · A D steer · hold Shift to drift, let go to boost · E get off${locked ? ' · Esc frees the cursor' : ''}`
-        : `${locked ? '' : 'Click to look around · '}WASD run · Shift sprint · Space ${jetOn ? 'jump, hold to fly' : 'jump'} · F throw · E ride · J jetpack · V view${locked ? ' · Esc frees the cursor' : ''}`;
+        : `${locked ? '' : 'Click to look around · '}WASD run · Shift sprint · Space ${jetOn ? 'jump, hold to fly' : 'jump'} · F throw · E ride · J jetpack · V view · M ${muted ? 'unmute' : 'mute'}${locked ? ' · Esc frees the cursor' : ''}`;
 
   return (
     <div
@@ -444,7 +448,7 @@ export default function CampusWindow() {
       aria-roledescription="3D campus"
       aria-label={
         mode === 'walk'
-          ? 'Carnegie Mellon campus. Click to look around with the mouse; Escape gives the cursor back. Run with W A S D or the arrow keys, hold Shift to sprint, Space to jump, F to throw a snowball, E to ride, J for the jetpack, G for the garage, V to switch between the view from behind and first person.'
+          ? 'Carnegie Mellon campus. Click to look around with the mouse; Escape gives the cursor back. Run with W A S D or the arrow keys, hold Shift to sprint, Space to jump, F to throw a snowball, E to ride, J for the jetpack, G for the garage, V to switch between the view from behind and first person, M to mute.'
           : mode === 'ride'
             ? 'Carnegie Mellon campus, riding. W to go, S to brake, A and D to steer; hold Shift while steering to drift and let go to boost. E to get off.'
             : 'Carnegie Mellon campus, flyover. Move the mouse to turn and climb; scroll to come closer.'
@@ -473,6 +477,7 @@ export default function CampusWindow() {
           garage={garage}
           hud={hud}
           fenceColour={PAINT[coat % PAINT.length]}
+          volume={muted ? 0 : graphics.volume}
           onPlace={onPlace}
           onNearFence={onNearFence}
         />
@@ -663,6 +668,16 @@ export default function CampusWindow() {
                 max={100}
                 format={(v) => (v ? `${v}%` : 'Off')}
                 onChange={(v) => setCampusGraphics({ sharpness: v / 100 })}
+              />
+
+              <p className="campus-panel-title">Sound</p>
+              <Slider
+                label="Volume"
+                value={Math.round(graphics.volume * 100)}
+                min={0}
+                max={100}
+                format={(v) => (v ? `${v}%` : 'Off')}
+                onChange={(v) => setCampusGraphics({ volume: v / 100 })}
               />
 
               <p className="campus-panel-title">Controls</p>

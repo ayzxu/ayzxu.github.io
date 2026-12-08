@@ -12,6 +12,7 @@ import { hitPerson, personAt, throwsBack, type Person } from './crowd';
 import { carAt } from './traffic';
 import { Particles } from './particles';
 import type { PlayerState } from './runner';
+import { sfx } from './sfx';
 
 const BALLS = 24;
 const SPLATS = 48;
@@ -108,6 +109,7 @@ export function Snowballs({ player }: { player: React.RefObject<PlayerState> }) 
         b.p.copy(tmp.hand);
         b.age = 0;
         b.by = null;
+        sfx('throw', tmp.hand.x, tmp.hand.y, tmp.hand.z);
       }
     }
 
@@ -155,6 +157,7 @@ export function Snowballs({ player }: { player: React.RefObject<PlayerState> }) 
           else if (b.by && s.mode !== 'fly' && Math.hypot(b.p.x - me.x, b.p.z - me.z) < 0.42 && b.p.y > me.y && b.p.y < me.y + 1.9) hit = 'puff';
         }
       }
+      if (hit) sfx('snowHit', b.p.x, b.p.y, b.p.z, Math.min(1.5, b.v.length() / 18));
       if (hit === 'puff') {
         for (let k = 0; k < 14; k++) {
           const a = Math.random() * Math.PI * 2;

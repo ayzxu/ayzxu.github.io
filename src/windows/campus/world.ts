@@ -10,13 +10,28 @@
 
 import * as THREE from 'three';
 import raw from '../../data/campus.json';
+import { sfx } from './sfx';
 
 export type BuildingStyle = 'cmu' | 'stone' | 'house' | 'plain';
 type AreaKind = 'grass' | 'wood' | 'field' | 'parking' | 'water' | 'plaza';
 
 type RawWorld = {
   terrain: { cols: number; rows: number; x0: number; z0: number; cell: number; dm: string };
-  buildings: { h: number; y: number; s: BuildingStyle; p: number[]; q?: number[][]; m?: number; n?: string; t?: number }[];
+  /** e: where the walls stop and a pitched roof starts; r: its roofs, one
+      per wing: [kind (0 flat, 1 hipped, 2 gabled), four corners in
+      decimetres, the wing's eave and ridge above y in decimetres] */
+  buildings: {
+    h: number;
+    y: number;
+    s: BuildingStyle;
+    p: number[];
+    q?: number[][];
+    m?: number;
+    n?: string;
+    t?: number;
+    e?: number;
+    r?: number[][];
+  }[];
   /** b: a bridge, with its deck's height at either end in y */
   paths: { k: 'road' | 'walk'; w: number; p: number[]; b?: 1; y?: [number, number]; n?: string }[];
   areas: { k: AreaKind; p: number[]; n?: string }[];
@@ -166,6 +181,22 @@ const BAY = 3.3;
 const FLOOR = 3.8;
 const SINK = 2.5; // walls start below the ground, so a slope never shows a gap
 
+/** One wing's roof, in its own frame: centred at (cx, cz), running half
+    `long` along (ux, uz) and half `short` across it; a hipped or gabled roof
+    rises from `eave` at the walls to `ridge` along the middle, a flat one
+    is a box up to `ridge`. */
+export type WingRoof = {
+  kind: 0 | 1 | 2;
+  cx: number;
+  cz: number;
+  ux: number;
+  uz: number;
+  long: number;
+  short: number;
+  eave: number;
+  ridge: number;
+};
+
 export type Building = {
   ring: [number, number][];
   holes: [number, number][][];
@@ -173,7 +204,11 @@ export type Building = {
   base: number;
   /** where its walls start: the base, or higher for a skybridge or an upper storey */
   bottom: number;
+  /** the highest point of its roof */
   top: number;
+  /** where its walls stop, under a pitched roof (else the top) */
+  eave: number;
+  roofs: WingRoof[];
   style: BuildingStyle;
   name?: string;
   spire?: number;
@@ -181,16 +216,39 @@ export type Building = {
   centre: [number, number];
 };
 
+function wingRoof(r: number[], y: number): WingRoof {
+  const c = points(r.slice(1, 9));
+  const along = Math.hypot(c[1][0] - c[0][0], c[1][1] - c[0][1]);
+  const across = Math.hypot(c[2][0] - c[1][0], c[2][1] - c[1][1]);
+  // the ridge runs the long way
+  const [a, b] = along >= across ? [c[0], c[1]] : [c[1], c[2]];
+  const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+  return {
+    kind: r[0] as 0 | 1 | 2,
+    cx: (c[0][0] + c[1][0] + c[2][0] + c[3][0]) / 4,
+    cz: (c[0][1] + c[1][1] + c[2][1] + c[3][1]) / 4,
+    ux: (b[0] - a[0]) / len,
+    uz: (b[1] - a[1]) / len,
+    long: Math.max(along, across) / 2,
+    short: Math.min(along, across) / 2,
+    eave: y + r[9] / 10,
+    ridge: y + r[10] / 10,
+  };
+}
+
 export const BUILDINGS: Building[] = data.buildings.map((b) => {
   const ring = points(b.p);
   const xs = ring.map((p) => p[0]);
   const zs = ring.map((p) => p[1]);
+  const roofs = b.e !== undefined && b.r ? b.r.map((r) => wingRoof(r, b.y)) : [];
   return {
     ring,
     holes: (b.q ?? []).map(points),
     base: b.y,
     bottom: b.y + (b.m ?? 0),
     top: b.y + b.h,
+    eave: roofs.length ? b.y + b.e! : b.y + b.h,
+    roofs,
     style: b.s,
     name: b.n,
     spire: b.t,
@@ -198,6 +256,28 @@ export const BUILDINGS: Building[] = data.buildings.map((b) => {
     centre: [xs.reduce((a, v) => a + v, 0) / xs.length, zs.reduce((a, v) => a + v, 0) / zs.length],
   };
 });
+
+/** How high a wing's roof is over a point, or −∞ off it */
+function wingHeight(w: WingRoof, x: number, z: number): number {
+  const dx = x - w.cx;
+  const dz = z - w.cz;
+  const along = Math.abs(dx * w.ux + dz * w.uz);
+  const across = Math.abs(-dx * w.uz + dz * w.ux);
+  if (along > w.long || across > w.short) return -Infinity;
+  if (w.kind === 0) return w.ridge;
+  const k = (w.ridge - w.eave) / w.short;
+  const up = w.kind === 1 ? Math.min(w.short - across, w.long - along) : w.short - across;
+  return w.eave + k * up;
+}
+
+/** The top of a building over a point: its flat roof, or the pitched roof
+    over the wing there */
+function topOf(b: Building, x: number, z: number): number {
+  if (!b.roofs.length) return b.top;
+  let h = b.eave;
+  for (const w of b.roofs) h = Math.max(h, wingHeight(w, x, z));
+  return h;
+}
 
 type GeometryParts = { pos: number[]; nor: number[]; uv: number[] };
 
@@ -255,25 +335,119 @@ function addCap(out: GeometryParts, b: Building, y: number, up: boolean) {
   }
 }
 
-/** Walls and roofs (and the undersides of raised parts) per style, merged */
-export function buildingGeometry(): Record<BuildingStyle, { walls: THREE.BufferGeometry; roofs: THREE.BufferGeometry }> {
+/** How far a pitched roof reaches past its walls */
+const OVERHANG = 0.45;
+/** Roof tiles are laid in a texture this many metres square */
+const TILE = 4;
+
+/** A flat polygon of roof, facing outward, its uvs along `t` and up the slope */
+function addFace(out: GeometryParts, pts: [number, number, number][], tx: number, tz: number) {
+  const [a, b, c] = pts;
+  const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+  const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+  let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+  const n = Math.hypot(nx, ny, nz) || 1;
+  nx /= n; ny /= n; nz /= n;
+  // up the slope: the horizontal direction away from the eave, then lifted
+  const slope = Math.hypot(nx, nz) || 1;
+  const sx = -nx / slope, sz = -nz / slope;
+  const cos = Math.max(0.2, ny);
+  const uv = (p: [number, number, number]) => [(p[0] * tx + p[2] * tz) / TILE, (p[0] * sx + p[2] * sz) / cos / TILE];
+  for (let i = 1; i + 1 < pts.length; i++) {
+    for (const p of [pts[0], pts[i], pts[i + 1]]) {
+      out.pos.push(...p);
+      out.nor.push(nx, ny, nz);
+      out.uv.push(...uv(p));
+    }
+  }
+}
+
+/** One wing's roof: two slopes and two hipped ends (or two gable walls, in
+    the walls' own brick), reaching a little past the walls */
+function addWingRoof(tiles: GeometryParts, walls: GeometryParts, w: WingRoof, floorBase: number) {
+  const k = (w.ridge - w.eave) / w.short;
+  const L = w.long + OVERHANG;
+  const S = w.short + OVERHANG;
+  const low = w.eave - OVERHANG * k;
+  const at = (a: number, c: number, y: number): [number, number, number] => [
+    w.cx + w.ux * a - w.uz * c,
+    y,
+    w.cz + w.uz * a + w.ux * c,
+  ];
+  const run = w.kind === 1 ? Math.max(0, w.long - w.short) : L;
+  // the two long slopes, wound to face out and up
+  addFace(tiles, [at(-L, S, low), at(L, S, low), at(run, 0, w.ridge), at(-run, 0, w.ridge)], w.ux, w.uz);
+  addFace(tiles, [at(L, -S, low), at(-L, -S, low), at(-run, 0, w.ridge), at(run, 0, w.ridge)], -w.ux, -w.uz);
+  if (w.kind === 1) {
+    addFace(tiles, [at(L, S, low), at(L, -S, low), at(run, 0, w.ridge)], -w.uz, w.ux);
+    addFace(tiles, [at(-L, -S, low), at(-L, S, low), at(-run, 0, w.ridge)], w.uz, -w.ux);
+    return;
+  }
+  // gable ends: triangles of wall up to the ridge
+  for (const end of [1, -1]) {
+    const a = at(end * w.long, end * w.short, w.eave);
+    const b = at(end * w.long, -end * w.short, w.eave);
+    const top = at(end * w.long, 0, w.ridge);
+    const nx = w.ux * end;
+    const nz = w.uz * end;
+    const v = (y: number) => (y - floorBase) / (FLOOR * 4);
+    walls.pos.push(...a, ...b, ...top);
+    for (let i = 0; i < 3; i++) walls.nor.push(nx, 0, nz);
+    walls.uv.push(0, v(w.eave), (2 * w.short) / (BAY * 4), v(w.eave), w.short / (BAY * 4), v(w.ridge));
+  }
+}
+
+/** A flat-topped wing standing above a pitched building's eaves: its walls
+    and its roof */
+function addWingBox(walls: GeometryParts, roofs: GeometryParts, w: WingRoof, from: number, floorBase: number) {
+  const ring: [number, number][] = [
+    [-w.long, -w.short],
+    [w.long, -w.short],
+    [w.long, w.short],
+    [-w.long, w.short],
+  ].map(([a, c]) => [w.cx + w.ux * a - w.uz * c, w.cz + w.uz * a + w.ux * c]);
+  // counter-clockwise in x/z, so the walls face out
+  let area = 0;
+  for (let i = 0; i < 4; i++) area += ring[i][0] * ring[(i + 1) % 4][1] - ring[(i + 1) % 4][0] * ring[i][1];
+  if (area < 0) ring.reverse();
+  addWalls(walls, ring, from, w.ridge, floorBase);
+  addFace(roofs, ring.map(([x, z]) => [x, w.ridge, z] as [number, number, number]).reverse(), w.ux, w.uz);
+}
+
+export type BuildingMeshes = { walls: THREE.BufferGeometry; roofs: THREE.BufferGeometry; tiles: THREE.BufferGeometry };
+
+/** Walls, flat roofs (and the undersides of raised parts) and pitched
+    roofs per style, merged */
+export function buildingGeometry(): Record<BuildingStyle, BuildingMeshes> {
   const styles: BuildingStyle[] = ['cmu', 'stone', 'house', 'plain'];
-  const acc = Object.fromEntries(styles.map((s) => [s, { walls: parts(), roofs: parts() }])) as Record<
+  const acc = Object.fromEntries(styles.map((s) => [s, { walls: parts(), roofs: parts(), tiles: parts() }])) as Record<
     BuildingStyle,
-    { walls: GeometryParts; roofs: GeometryParts }
+    { walls: GeometryParts; roofs: GeometryParts; tiles: GeometryParts }
   >;
   for (const b of BUILDINGS) {
     const a = acc[b.style];
     const raised = b.bottom > b.base;
     const from = raised ? b.bottom : b.base - SINK;
-    addWalls(a.walls, b.ring, from, b.top, b.base);
-    for (const h of b.holes) addWalls(a.walls, h, from, b.top, b.base);
-    addCap(a.roofs, b, b.top, true);
+    addWalls(a.walls, b.ring, from, b.eave, b.base);
+    for (const h of b.holes) addWalls(a.walls, h, from, b.eave, b.base);
+    addCap(a.roofs, b, b.eave, true);
     if (raised) addCap(a.roofs, b, b.bottom, false);
+    for (const w of b.roofs) {
+      if (w.kind === 0) {
+        addWingBox(a.walls, a.roofs, w, b.eave, b.base);
+        continue;
+      }
+      // a wing whose eaves sit above the rest: brick up to them
+      if (w.eave > b.eave + 0.2) {
+        const lift = { ...w, kind: 0 as const, ridge: w.eave };
+        addWingBox(a.walls, a.roofs, lift, b.eave, b.base);
+      }
+      addWingRoof(a.tiles, a.walls, w, b.base);
+    }
   }
   return Object.fromEntries(
-    styles.map((s) => [s, { walls: toGeometry(acc[s].walls), roofs: toGeometry(acc[s].roofs) }]),
-  ) as Record<BuildingStyle, { walls: THREE.BufferGeometry; roofs: THREE.BufferGeometry }>;
+    styles.map((s) => [s, { walls: toGeometry(acc[s].walls), roofs: toGeometry(acc[s].roofs), tiles: toGeometry(acc[s].tiles) }]),
+  ) as Record<BuildingStyle, BuildingMeshes>;
 }
 
 const buildingGrid = grid<Building>(40);
@@ -289,7 +463,7 @@ function buildingAt(x: number, z: number): Building | null {
 
 /** Whether a point in space is inside any building, or underground */
 export function solidAt(x: number, y: number, z: number): boolean {
-  return y < groundAt(x, z) || buildingGrid.at(x, z).some((b) => y >= b.bottom && y <= b.top && contains(b, x, z));
+  return y < groundAt(x, z) || buildingGrid.at(x, z).some((b) => y >= b.bottom && y <= topOf(b, x, z) && contains(b, x, z));
 }
 
 /* --- Roads, paths and bridges ------------------------------------------------- */
@@ -501,7 +675,11 @@ export function floorAt(x: number, z: number, y = Infinity): { y: number; deck: 
 /** The highest roof under a point no higher than a step above `y`, or −∞ */
 export function roofAt(x: number, z: number, y = Infinity): number {
   let best = -Infinity;
-  for (const b of buildingGrid.at(x, z)) if (b.top <= y + STEP && b.top > best && contains(b, x, z)) best = b.top;
+  for (const b of buildingGrid.at(x, z)) {
+    if (b.eave > y + STEP || !contains(b, x, z)) continue;
+    const top = topOf(b, x, z);
+    if (top <= y + STEP && top > best) best = top;
+  }
   return best;
 }
 
@@ -593,7 +771,7 @@ export function clearOfBuildings(x: number, z: number, r: number, y: number): bo
   for (let a = -1; a < 8; a++) {
     const px = a < 0 ? x : x + Math.cos((a / 8) * Math.PI * 2) * r;
     const pz = a < 0 ? z : z + Math.sin((a / 8) * Math.PI * 2) * r;
-    if (buildingGrid.at(px, pz).some((b) => b.bottom < y + 2 && b.top > y + 0.5 && contains(b, px, pz))) return false;
+    if (buildingGrid.at(px, pz).some((b) => b.bottom < y + 2 && contains(b, px, pz) && topOf(b, px, pz) > y + 0.5)) return false;
   }
   return true;
 }
@@ -678,6 +856,7 @@ export function smash(p: Post, vx: number, vz: number): boolean {
   damage.back[p.kind].delete(p.id);
   const g = groundAt(p.x, p.z);
   damage.events.push({ kind: p.kind, id: p.id, phase: 'hit', x: p.x, y: g + (p.kind === 'fence' ? 0.8 : 0.6), z: p.z, vx, vz });
+  sfx(p.kind === 'tree' ? 'treeHit' : p.kind === 'lamp' ? 'lampHit' : 'fenceHit', p.x, g + 1, p.z, Math.hypot(vx, vz) / SMASH_SPEED);
   if (p.kind !== 'fence') {
     const speed = Math.hypot(vx, vz) || 1;
     // a shove at the bottom sets the top turning; a tree's crown is heavy, so slowly
@@ -716,6 +895,7 @@ export function tickDamage(now: number, dt: number, blocked: (x: number, z: numb
       const reach = kind === 'tree' ? (CROWN_Y - STUMP) * s : LAMP_H;
       const v = f.spin * reach;
       damage.events.push({ kind, id, phase: 'land', x, y, z, vx: f.ux * v, vz: f.uz * v });
+      sfx(kind === 'tree' ? 'treeLand' : 'lampLand', x, y, z, kind === 'tree' ? TREES[id][2] : 1);
       damage.falling[kind].delete(id);
       damage.version++;
     }
