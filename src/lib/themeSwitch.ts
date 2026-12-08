@@ -21,10 +21,14 @@ export function centreOf(el: Element | null): { x: number; y: number } | undefin
 }
 
 export function switchTheme(next: Theme, from?: { x: number; y: number }): void {
-  if (getSettings().theme === next) return;
+  // picking the look you're in keeps it, from now on
+  if (getSettings().theme === next) {
+    if (!getSettings().themeChosen) updateSettings({ themeChosen: true });
+    return;
+  }
   // The DOM must show the new look before the callback returns, so the
   // browser photographs the right page
-  const apply = () => flushSync(() => updateSettings({ theme: next }));
+  const apply = () => flushSync(() => updateSettings({ theme: next, themeChosen: true }));
   // no reveal without View Transitions, or when reduced motion is asked for
   if (typeof document.startViewTransition !== 'function' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     apply();

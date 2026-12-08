@@ -79,6 +79,11 @@ export default function SettingsWindow({ onReplayTour }: SettingsWindowProps) {
             </label>
           ))}
         </div>
+        <Toggle
+          label="Surprise me: a random look each visit"
+          checked={!settings.themeChosen}
+          onChange={(random) => updateSettings({ themeChosen: !random })}
+        />
       </fieldset>
 
       {/* --- Desktop picture ------------------------------------------------ */}

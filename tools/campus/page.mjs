@@ -25,7 +25,7 @@ export async function openCampus({ url = URL_DEFAULT, width = 1280, height = 800
   await ctx.addInitScript(
     ({ time, season, fov }) => {
       localStorage.setItem('andyos-campus-v1', JSON.stringify({ quality: 'balanced', time, season, view: 'eyes', fov }));
-      localStorage.setItem('andyos-settings-v1', JSON.stringify({ theme: 'modern' }));
+      localStorage.setItem('andyos-settings-v1', JSON.stringify({ theme: 'modern', themeChosen: true }));
 
       // pointer lock can't be had headless: pretend it was granted
       let locked = null;
