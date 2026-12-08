@@ -20,6 +20,7 @@ import { Act, GROUP_ROOM, palette, people, populate, stepCrowd, type Person } fr
 import { HumanCrowd, Joint, loadHumans, type HumanSet } from './humans';
 import type { PlayerState } from './runner';
 import { sim, stepOf } from './sim';
+import { joinGames, PLAY_ROOM, sportPose } from './fieldPlay';
 
 /** People further than this aren't drawn */
 const DRAW = 230;
@@ -208,6 +209,7 @@ function poseOf(w: Person, t: number, out: Pose, hipY = HIP[1]): Pose {
     }
   }
 
+  if (w.play) sportPose(w, out);
   const jig = (k: number) => Math.sin(t * k + seed);
   switch (w.react) {
     case Act.Dodge:
@@ -277,7 +279,7 @@ export function Crowd({ player, walkers, near, still }: Props) {
   const kit = useMemo(() => {
     const geos = parts();
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, envMapIntensity: 0.5 });
-    const max = walkers + GROUP_ROOM;
+    const max = walkers + GROUP_ROOM + PLAY_ROOM;
     const white = new THREE.Color(1, 1, 1);
     const make = (geo: THREE.BufferGeometry, n: number, shadow = true) => {
       const m = new THREE.InstancedMesh(geo, mat, n);
@@ -332,6 +334,7 @@ export function Crowd({ player, walkers, near, still }: Props) {
     const s = player.current;
     if (!s) return;
     populate(walkers, s.x, s.z);
+    joinGames();
     ready.current = true;
     return () => {
       people.length = 0;

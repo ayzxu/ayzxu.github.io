@@ -1,0 +1,359 @@
+/* ballPhysics — the balls on the fields: a soccer ball, basketballs, tennis
+   balls. Each falls, bounces (livelier on a court than on grass, deader in
+   snow), rolls to a stop, glances off walls, posts, fences, stands and
+   people (knocking into someone hard makes them flinch), and a basketball
+   rattles round a hoop's rim and off its backboard. One that drops down
+   through a rim is a basket: it's counted (yours as HOME on the Gesling
+   scoreboard, the pickup games' as GUEST) and cheered with a swish. A ball
+   is held (in your hands, or a player's, or flown by a tennis rally's
+   script) when something else is moving it. Ballgames.tsx draws them;
+   fieldPlay.ts plays with them. */
+
+import * as THREE from 'three';
+import { postAt, solidAt, standAt } from './world';
+import { hitPerson, personAt, type Person } from './crowd';
+import { BOARD, HOOPS, RIM, type Hoop } from './venues';
+import { SNOW } from './materials';
+import { sfx } from './sfx';
+
+export type BallKind = 'basket' | 'soccer' | 'tennis';
+
+export type Ball = {
+  kind: BallKind;
+  r: number;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  /** how it's turned, and turning (rad/s about each axis) */
+  q: THREE.Quaternion;
+  wx: number;
+  wy: number;
+  wz: number;
+  /** what's moving it instead of physics: you, a player, a rally, or nothing */
+  held: null | 'you' | 'script' | Person;
+  /** who touched it last, and when; and where a shot was taken from */
+  by: null | 'you' | Person;
+  byT: number;
+  shotFrom: number;
+  /** on the ground, and how long it's sat still */
+  grounded: boolean;
+  still: number;
+  /** when it last went through a hoop (so it counts once) */
+  scoredT: number;
+  /** where it's put back if it ends up lost */
+  home: [number, number, number];
+  /** yours to play with, or a pickup game's */
+  free: boolean;
+};
+
+export const SIZE: Record<BallKind, number> = { basket: 0.12, soccer: 0.11, tennis: 0.034 };
+/** how much of a bounce comes back, how fast rolling dies away (per second,
+    and m/s² on top), and how much the air slows it */
+const BOUNCE: Record<BallKind, number> = { basket: 0.78, soccer: 0.58, tennis: 0.72 };
+const ROLL: Record<BallKind, [number, number]> = { basket: [0.35, 0.3], soccer: [0.45, 0.4], tennis: [0.5, 0.35] };
+const DRAG: Record<BallKind, number> = { basket: 0.02, soccer: 0.03, tennis: 0.12 };
+const GRAVITY = 9.81;
+
+/** Every ball there is */
+export const balls: Ball[] = [];
+
+/** The baskets: yours (HOME) and the pickup games' (GUEST) */
+export const tally = { home: 0, guest: 0 };
+/** Baskets just scored, for Ballgames.tsx to cheer (it empties this) */
+export const scored: { x: number; y: number; z: number; you: boolean; points: number }[] = [];
+
+/** The world's clock as the balls see it */
+let clock = 0;
+export const ballClock = () => clock;
+
+export function makeBall(kind: BallKind, x: number, y: number, z: number, free: boolean): Ball {
+  return {
+    kind,
+    r: SIZE[kind],
+    x,
+    y,
+    z,
+    vx: 0,
+    vy: 0,
+    vz: 0,
+    q: new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.random() * 6, Math.random() * 6, Math.random() * 6)),
+    wx: 0,
+    wy: 0,
+    wz: 0,
+    held: null,
+    by: null,
+    byT: -10,
+    shotFrom: 0,
+    grounded: false,
+    still: 0,
+    scoredT: -10,
+    home: [x, y, z],
+    free,
+  };
+}
+
+/** Send a ball off at (vx, vy, vz), touched by `by` */
+export function launch(b: Ball, vx: number, vy: number, vz: number, by: Ball['by']) {
+  b.held = null;
+  b.vx = vx;
+  b.vy = vy;
+  b.vz = vz;
+  b.by = by;
+  b.byT = clock;
+  b.grounded = false;
+  b.still = 0;
+  // backspin on a shot, topspin on a kick
+  const flat = Math.hypot(vx, vz) || 1;
+  const spin = b.kind === 'basket' ? -6 : 4;
+  b.wx = (vz / flat) * spin;
+  b.wz = (-vx / flat) * spin;
+  b.wy = 0;
+}
+
+/** Put a ball back where it belongs, at rest */
+export function returnHome(b: Ball) {
+  b.held = null;
+  [b.x, b.y, b.z] = b.home;
+  b.vx = b.vy = b.vz = 0;
+  b.wx = b.wy = b.wz = 0;
+  b.grounded = false;
+  b.still = 0;
+}
+
+/** The hoop nearest a point, within `reach` metres (on the level) */
+export function hoopNear(x: number, z: number, reach: number): Hoop | null {
+  let best: Hoop | null = null;
+  let bd = reach;
+  for (const h of HOOPS) {
+    const d = Math.hypot(h.x - x, h.z - z);
+    if (d < bd) {
+      bd = d;
+      best = h;
+    }
+  }
+  return best;
+}
+
+/** The launch velocity that drops a ball from p through the hoop's rim,
+    arcing in at about `angle` (radians up from level when it leaves), with
+    a miss of up to `error` metres */
+export function shotAt(px: number, py: number, pz: number, h: Hoop, error: number, angle = 0.95): [number, number, number] {
+  // aim a touch short of the middle, so a ball that's off hits the rim
+  // rather than the board
+  const ex = (Math.random() - 0.5) * 2 * error;
+  const ez = (Math.random() - 0.5) * 2 * error;
+  const tx = h.x + ex - h.nx * 0.02;
+  const tz = h.z + ez - h.nz * 0.02;
+  const dx = tx - px;
+  const dz = tz - pz;
+  const d = Math.max(0.3, Math.hypot(dx, dz));
+  const dy = h.y + 0.02 + (Math.random() - 0.5) * error * 0.3 - py;
+  // the steeper the angle, the softer it drops in; flatten it if it can't reach
+  let a = angle;
+  let v2 = 0;
+  for (let k = 0; k < 6; k++) {
+    const den = 2 * Math.cos(a) ** 2 * (d * Math.tan(a) - dy);
+    if (den > 0.05) {
+      v2 = (GRAVITY * d * d) / den;
+      break;
+    }
+    a = Math.min(1.45, a + 0.1);
+  }
+  const v = Math.sqrt(Math.max(1, v2));
+  return [(dx / d) * v * Math.cos(a), v * Math.sin(a), (dz / d) * v * Math.cos(a)];
+}
+
+const tmpQ = new THREE.Quaternion();
+const tmpV = new THREE.Vector3();
+
+/** Push a ball out along a unit normal (nx, ny, nz) to `gap`, bouncing it
+    with restitution e if it's going in; how hard it hit */
+function bounceOff(b: Ball, nx: number, ny: number, nz: number, e: number): number {
+  const vn = b.vx * nx + b.vy * ny + b.vz * nz;
+  if (vn >= 0) return 0;
+  b.vx -= (1 + e) * vn * nx;
+  b.vy -= (1 + e) * vn * ny;
+  b.vz -= (1 + e) * vn * nz;
+  // a glancing blow takes some of the speed along the surface too
+  const keep = 0.92;
+  b.vx *= keep;
+  b.vz *= keep;
+  return -vn;
+}
+
+/** The rim, the board and the pole of a hoop; and through it, a basket */
+function hoopHits(b: Ball, h: Hoop, prevY: number) {
+  const dx = b.x - h.x;
+  const dz = b.z - h.z;
+  const flat = Math.hypot(dx, dz);
+  // the rim, a ring: the nearest point of it to the ball
+  const rx = flat > 1e-5 ? dx / flat : 1;
+  const rz = flat > 1e-5 ? dz / flat : 0;
+  const qx = h.x + rx * RIM;
+  const qz = h.z + rz * RIM;
+  const ox = b.x - qx;
+  const oy = b.y - h.y;
+  const oz = b.z - qz;
+  const od = Math.hypot(ox, oy, oz);
+  const reach = b.r + 0.012;
+  if (od < reach && od > 1e-5) {
+    const nx = ox / od;
+    const ny = oy / od;
+    const nz = oz / od;
+    b.x = qx + nx * reach;
+    b.y = h.y + ny * reach;
+    b.z = qz + nz * reach;
+    const hit = bounceOff(b, nx, ny, nz, 0.55);
+    if (hit > 0.8) sfx('rim', b.x, b.y, b.z, Math.min(1.5, hit / 5));
+  }
+  // the backboard, a slab facing the court
+  const ground = h.y - 3.05;
+  const sx = -h.nz;
+  const sz = h.nx;
+  const across = (b.x - h.bx) * sx + (b.z - h.bz) * sz;
+  if (Math.abs(across) < BOARD.half + b.r * 0.5 && b.y > ground + BOARD.bottom - b.r * 0.5 && b.y < ground + BOARD.top + b.r * 0.5) {
+    const d = (b.x - h.bx) * h.nx + (b.z - h.bz) * h.nz;
+    if (Math.abs(d) < b.r + 0.02) {
+      const s = d >= 0 ? 1 : -1;
+      b.x += h.nx * s * (b.r + 0.02 - Math.abs(d));
+      b.z += h.nz * s * (b.r + 0.02 - Math.abs(d));
+      const hit = bounceOff(b, h.nx * s, 0, h.nz * s, 0.6);
+      if (hit > 1) sfx('rim', b.x, b.y, b.z, Math.min(1, hit / 10));
+    }
+  }
+  // the pole
+  const pd = Math.hypot(b.x - h.px, b.z - h.pz);
+  if (pd < b.r + 0.1 && b.y < ground + 3.4 && pd > 1e-5) {
+    const nx = (b.x - h.px) / pd;
+    const nz = (b.z - h.pz) / pd;
+    b.x = h.px + nx * (b.r + 0.1);
+    b.z = h.pz + nz * (b.r + 0.1);
+    bounceOff(b, nx, 0, nz, 0.5);
+  }
+  // down through the ring: a basket
+  if (prevY > h.y && b.y <= h.y && b.vy < 0 && flat < RIM - b.r * 0.35 && clock - b.scoredT > 1.2) {
+    b.scoredT = clock;
+    // the net takes the pace off it
+    b.vx *= 0.25;
+    b.vz *= 0.25;
+    b.vy *= 0.6;
+    const you = b.by === 'you';
+    const points = b.shotFrom > 6.75 ? 3 : 2;
+    if (you) tally.home += points;
+    else tally.guest += points;
+    scored.push({ x: h.x, y: h.y, z: h.z, you, points });
+    sfx('swish', h.x, h.y, h.z, 1);
+  }
+}
+
+/**
+ * Move every loose ball on by dt. `px, pz` is where you are: balls far from
+ * you and at rest are left alone.
+ */
+export function stepBalls(dt: number, px: number, pz: number) {
+  if (dt <= 0) return;
+  clock += dt;
+  const snowy = SNOW.amount.value;
+  for (const b of balls) {
+    if (b.held) continue;
+    const far = Math.hypot(b.x - px, b.z - pz);
+    if (far > 260 && b.grounded && b.still > 1) continue;
+    const speed = Math.hypot(b.vx, b.vy, b.vz);
+    const n = Math.min(12, Math.max(1, Math.ceil((speed * dt) / 0.06)));
+    const h = dt / n;
+    const hoops = b.kind === 'basket' ? HOOPS.filter((o) => Math.abs(o.x - b.x) < 4 && Math.abs(o.z - b.z) < 4) : [];
+    const e = BOUNCE[b.kind] * (1 - 0.45 * snowy);
+    const [rollK, rollC] = ROLL[b.kind];
+    let grounded = false;
+    for (let k = 0; k < n; k++) {
+      b.vy -= GRAVITY * h;
+      const drag = 1 - DRAG[b.kind] * speed * 0.05 * h;
+      b.vx *= drag;
+      b.vy *= drag;
+      b.vz *= drag;
+      const prevY = b.y;
+      // walls (buildings, a stand's risers): glance off, one way at a time
+      const low = b.y - b.r * 0.4;
+      const nx = b.x + b.vx * h;
+      if (solidAt(nx + Math.sign(b.vx) * b.r * 0.7, low, b.z)) {
+        if (Math.abs(b.vx) > 1.5) sfx('bounce', b.x, b.y, b.z, Math.abs(b.vx) / 8);
+        b.vx = -b.vx * 0.5;
+      } else b.x = nx;
+      const nz = b.z + b.vz * h;
+      if (solidAt(b.x, low, nz + Math.sign(b.vz) * b.r * 0.7)) {
+        if (Math.abs(b.vz) > 1.5) sfx('bounce', b.x, b.y, b.z, Math.abs(b.vz) / 8);
+        b.vz = -b.vz * 0.5;
+      } else b.z = nz;
+      b.y += b.vy * h;
+      // trunks, lamp posts, fences, poles
+      const p = postAt(b.x, b.z, b.r, b.y - b.r);
+      if (p) {
+        const ox = b.x - p.x;
+        const oz = b.z - p.z;
+        const d = Math.hypot(ox, oz) || 1;
+        b.x = p.x + (ox / d) * (p.r + b.r + 0.005);
+        b.z = p.z + (oz / d) * (p.r + b.r + 0.005);
+        const hit = bounceOff(b, ox / d, 0, oz / d, 0.45);
+        if (hit > 1.5) sfx(p.kind === 'pier' ? 'rim' : 'bounce', b.x, b.y, b.z, Math.min(1, hit / 12));
+      }
+      // people: it bounces off, and a hard one makes them flinch
+      if (far < 60) {
+        const w = personAt(b.x, b.y, b.z, b.r, b.held === null && b.by && b.by !== 'you' && clock - b.byT < 0.4 ? b.by : undefined);
+        if (w) {
+          const ox = b.x - w.x;
+          const oz = b.z - w.z;
+          const d = Math.hypot(ox, oz) || 1;
+          const hard = Math.hypot(b.vx, b.vz) > 7;
+          if (hard) hitPerson(w, b.vx, b.vz);
+          b.x = w.x + (ox / d) * (0.3 * w.look.size + b.r);
+          b.z = w.z + (oz / d) * (0.3 * w.look.size + b.r);
+          bounceOff(b, ox / d, 0, oz / d, 0.3);
+        }
+      }
+      for (const o of hoops) hoopHits(b, o, prevY);
+      // the floor (or a stand's tier, or a roof) under it
+      const floor = standAt(b.x, b.z, b.y - b.r - 0.65).y;
+      if (b.y - b.r <= floor) {
+        b.y = floor + b.r;
+        if (b.vy < 0) {
+          const hit = -b.vy;
+          b.vy = hit * e;
+          if (b.vy < 0.5) b.vy = 0;
+          if (hit > 1.1) sfx('bounce', b.x, b.y, b.z, Math.min(1.5, hit / (b.kind === 'tennis' ? 12 : 6)) * (b.kind === 'soccer' ? 0.5 : 1));
+        }
+        grounded = b.vy === 0;
+        if (grounded) {
+          // rolling: dies away, faster in snow
+          const v = Math.hypot(b.vx, b.vz);
+          if (v > 0) {
+            const slow = Math.min(v, (rollK * v + rollC) * (1 + snowy * 2.5) * h);
+            b.vx *= (v - slow) / v;
+            b.vz *= (v - slow) / v;
+          }
+        }
+      }
+    }
+    b.grounded = grounded;
+    // rolling turns it as it goes; in the air it keeps its spin
+    if (grounded) {
+      b.wx = b.vz / b.r;
+      b.wy = 0;
+      b.wz = -b.vx / b.r;
+    }
+    const w = Math.hypot(b.wx, b.wy, b.wz);
+    if (w > 1e-4) {
+      tmpV.set(b.wx / w, b.wy / w, b.wz / w);
+      b.q.premultiply(tmpQ.setFromAxisAngle(tmpV, w * dt));
+    }
+    const moving = Math.hypot(b.vx, b.vy, b.vz);
+    if (grounded && moving < 0.04) {
+      b.vx = b.vz = 0;
+      b.still += dt;
+    } else b.still = 0;
+    // lost down a hole, or under the world: back where it was
+    if (b.y < -50) returnHome(b);
+  }
+}

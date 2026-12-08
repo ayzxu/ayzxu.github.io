@@ -11,6 +11,7 @@
 import * as THREE from 'three';
 import raw from '../../data/campus.json';
 import { sfx } from './sfx';
+import { blockTop } from './blocks';
 import { baseFor, layoutPitches, pitchLocal, pitchWorld, trackLoop, type Pitch } from './sports';
 
 export type BuildingStyle = 'cmu' | 'stone' | 'house' | 'plain' | 'limestone' | 'aluminium' | 'zinc' | 'glass' | 'concrete';
@@ -682,7 +683,7 @@ function buildingAt(x: number, z: number): Building | null {
 
 /** Whether a point in space is inside any building, or underground */
 export function solidAt(x: number, y: number, z: number): boolean {
-  return y < groundAt(x, z) || buildingGrid.at(x, z).some((b) => y >= b.bottom && y <= topOf(b, x, z) && contains(b, x, z));
+  return y < groundAt(x, z) || y < blockTop(x, z) || buildingGrid.at(x, z).some((b) => y >= b.bottom && y <= topOf(b, x, z) && contains(b, x, z));
 }
 
 /* --- Roads, paths and bridges ------------------------------------------------- */
@@ -888,6 +889,12 @@ export function floorAt(x: number, z: number, y = Infinity): { y: number; deck: 
     deck = s.bridge && top > ground + 1;
   }
   if (floor < ground + LOT_LIFT && lotGrid.at(x, z).some((ring) => inRing(x, z, ring))) floor = ground + LOT_LIFT;
+  // a stand's tier, if it's no more than a step up (blocks.ts)
+  const tier = blockTop(x, z);
+  if (tier > floor && tier <= y + STEP) {
+    floor = tier;
+    deck = false;
+  }
   return { y: floor, deck };
 }
 
@@ -943,7 +950,7 @@ export type Breakable = 'tree' | 'lamp' | 'fence';
 export type Post = { x: number; z: number; r: number; top: number; kind: Breakable | 'pier' | 'statue'; id: number; broken: boolean };
 const postGrid = grid<Post>(8);
 const breakable: Record<Breakable, Post[][]> = { tree: [], lamp: [], fence: [] };
-function addPost(x: number, z: number, r: number, height: number, kind: Post['kind'], id = 0) {
+export function addPost(x: number, z: number, r: number, height: number, kind: Post['kind'], id = 0) {
   const p: Post = { x, z, r, top: groundAt(x, z) + height, kind, id, broken: false };
   postGrid.add(p, x - r, z - r, x + r, z + r);
   if (kind === 'tree' || kind === 'lamp' || kind === 'fence') (breakable[kind][id] ??= []).push(p);
@@ -992,6 +999,7 @@ export function clearOfBuildings(x: number, z: number, r: number, y: number): bo
     const px = a < 0 ? x : x + Math.cos((a / 8) * Math.PI * 2) * r;
     const pz = a < 0 ? z : z + Math.sin((a / 8) * Math.PI * 2) * r;
     if (buildingGrid.at(px, pz).some((b) => b.bottom < y + 2 && contains(b, px, pz) && topOf(b, px, pz) > y + 0.5)) return false;
+    if (blockTop(px, pz) > y + 0.5) return false;
   }
   return true;
 }
