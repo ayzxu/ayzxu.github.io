@@ -14,7 +14,7 @@ import { HOOPS, type Hoop } from './venues';
 import { ballClock, balls, launch, makeBall, returnHome, shotAt, type Ball } from './ballPhysics';
 import { sfx } from './sfx';
 
-export type Move = 'none' | 'ready' | 'dribble' | 'hold' | 'shoot' | 'swing' | 'serve' | 'kick';
+export type Move = 'none' | 'ready' | 'dribble' | 'hold' | 'shoot' | 'swing' | 'serve' | 'kick' | 'defend' | 'block' | 'cheer';
 
 /** What a player's doing, on top of what crowd.ts knows */
 export type Play = {
@@ -31,14 +31,14 @@ export type Play = {
 };
 
 /** Room in the crowd for the players */
-export const PLAY_ROOM = 34;
+export const PLAY_ROOM = 40;
 
 const GRAVITY = 9.81;
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 /** yaw toward a point: crowd.ts's convention, forward = (sin, cos) */
-const yawTo = (fx: number, fz: number, tx: number, tz: number) => Math.atan2(tx - fx, tz - fz);
+export const yawTo = (fx: number, fz: number, tx: number, tz: number) => Math.atan2(tx - fx, tz - fz);
 
-function player(x: number, z: number, face: number): Person {
+export function player(x: number, z: number, face: number): Person {
   const w = blank('stand');
   w.look.pack = -1;
   w.look.shorts = Math.random() < 0.8;
@@ -55,10 +55,10 @@ function player(x: number, z: number, face: number): Person {
 }
 
 /** Free to play: not reacting to anything, on their feet, on their spot */
-const free = (w: Person) => w.react === Act.None && w.fall === 0 && w.hop === 0 && Math.hypot(w.ox, w.oz) < 0.6;
+export const free = (w: Person) => w.react === Act.None && w.fall === 0 && w.hop === 0 && Math.hypot(w.ox, w.oz) < 0.6;
 
 /** Walk (or run) their spot toward where they're heading */
-function steer(w: Person, dt: number) {
+export function steer(w: Person, dt: number) {
   const p = w.play!;
   if (!free(w)) {
     p.pace = 0;
@@ -78,7 +78,7 @@ function steer(w: Person, dt: number) {
   w.home[2] = p.pace > 1.2 && d > 0.4 ? Math.atan2(dx, dz) : p.face;
 }
 
-function setMove(w: Person, move: Move) {
+export function setMove(w: Person, move: Move) {
   const p = w.play!;
   if (p.move !== move) {
     p.move = move;
@@ -87,14 +87,14 @@ function setMove(w: Person, move: Move) {
 }
 
 /** Their hands, about where a ball would be held: forward, up */
-function hands(w: Person, forward: number, up: number, right = 0): [number, number, number] {
+export function hands(w: Person, forward: number, up: number, right = 0): [number, number, number] {
   const k = w.look.size;
   const fx = Math.sin(w.yaw + w.spin);
   const fz = Math.cos(w.yaw + w.spin);
   return [w.x + fx * forward * k - fz * right * k, w.y + up * k, w.z + fz * forward * k + fx * right * k];
 }
 
-function holdAt(b: Ball, at: [number, number, number]) {
+export function holdAt(b: Ball, at: [number, number, number]) {
   [b.x, b.y, b.z] = at;
   b.vx = b.vy = b.vz = 0;
 }
@@ -280,6 +280,7 @@ export function stepGames(dt: number, you: Watcher) {
     const p0 = g.kind === 'jog' ? g.runners[0]?.w : g.kind === 'tennis' ? g.players[0] : g.players[0];
     if (p0 && Math.hypot(p0.x - you.x, p0.z - you.z) > 320) continue;
     if (g.kind === 'jog') stepJog(g, dt);
+    else if (g.kind === 'hoops' && benched.has(g.hoop.court)) stepBench(g, dt);
     else if (g.kind === 'hoops') stepHoops(g, dt, you);
     else if (g.kind === 'tennis') stepRally(g, dt);
     else stepKick(g, dt, you);
@@ -429,6 +430,68 @@ function stepHoops(g: Hoops, dt: number, you: Watcher) {
     if (p.move === 'dribble' && g.holder !== w) setMove(w, 'none');
     if (p.move === 'none' && p.pace < 0.3 && g.holder !== w && g.chaser !== w) setMove(w, 'ready');
     if (p.move === 'ready' && p.pace > 1) setMove(w, 'none');
+  }
+}
+
+/* --- A court taken over (by a 2-on-2, hoopsGame.ts): its pickup game waits
+   on the sideline, watching, their ball at their feet ------------------------------------ */
+
+/** Courts whose pickup game is sat out */
+export const benched = new Set<Pitch>();
+
+/** Hand the court back: the waiting players go back to their game */
+export function unbench(court: Pitch) {
+  benched.delete(court);
+  for (const g of games) {
+    if (g.kind !== 'hoops' || g.hoop.court !== court) continue;
+    if (g.ball.held === 'script') g.ball.held = null;
+    g.holder = null;
+    g.state = 'loose';
+    g.chaser = null;
+  }
+}
+
+/** Where the watchers stand: along the near sideline of the half in play */
+function benchSpot(g: Hoops, k: number): [number, number] {
+  const c = g.hoop.court;
+  const [hu] = pitchLocal(c, g.hoop.x, g.hoop.z);
+  const u = Math.sign(hu || 1) * (c.len / 2) * (0.2 + 0.16 * k);
+  return pitchWorld(c, u, c.wid / 2 + 1.4 + (k % 2) * 0.5);
+}
+
+function stepBench(g: Hoops, dt: number) {
+  const b = g.ball;
+  g.holder = null;
+  g.players.forEach((w, k) => {
+    const p = w.play!;
+    p.t += dt;
+    const [x, z] = benchSpot(g, k);
+    p.tx = x;
+    p.tz = z;
+    p.speed = 3;
+    p.face = yawTo(w.x, w.z, g.hoop.x, g.hoop.z);
+    steer(w, dt);
+    if (p.move === 'cheer' && p.t > 1.4) setMove(w, 'none');
+    if (p.move !== 'cheer') setMove(w, p.pace < 0.3 ? 'hold' : 'none');
+  });
+  // their ball, tucked under the first one's arm
+  const w = g.players[0];
+  if (w && b.held !== 'you') {
+    b.held = 'script';
+    holdAt(b, hands(w, 0.25, 1.0, 0.22));
+  }
+}
+
+/** The people watching from the bench jump up for a basket */
+export function cheerBench(court: Pitch, keen = 0.7) {
+  for (const g of games) {
+    if (g.kind !== 'hoops' || g.hoop.court !== court) continue;
+    for (const w of g.players) {
+      if (Math.random() > keen || !free(w)) continue;
+      setMove(w, 'cheer');
+      w.vy = 2 + Math.random() * 1.2;
+      w.hop = 0.01;
+    }
   }
 }
 
@@ -778,6 +841,26 @@ export function sportPose(w: Person, out: PoseLike) {
       set(out.armL, -0.5, 0.25, -1.0, 0);
       set(out.armR, -0.5, -0.25, -1.0, 0);
       break;
+    case 'defend':
+      // low, wide, hands out
+      knees(0.75, 0.3, 0.22);
+      set(out.armL, -0.7, 0.75, -0.4, 0);
+      set(out.armR, -0.7, -0.75, -0.4, 0);
+      break;
+    case 'block':
+      // both hands straight up
+      set(out.armL, -2.95, 0.15, -0.1, 0);
+      set(out.armR, -2.95, -0.15, -0.1, 0);
+      out.nod = -0.35;
+      break;
+    case 'cheer': {
+      // arms up, pumping
+      const k = Math.abs(Math.sin(t * 9));
+      set(out.armL, -2.6 - 0.3 * k, 0.45, -0.3 - 0.5 * k, 0);
+      set(out.armR, -2.6 - 0.3 * k, -0.45, -0.3 - 0.5 * k, 0);
+      out.nod = -0.3;
+      break;
+    }
     case 'hold':
       set(out.armL, -0.95, 0.05, -1.15, -0.35);
       set(out.armR, -0.95, -0.05, -1.15, 0.35);

@@ -23,6 +23,7 @@ import { initialRide, type RideState } from './drive';
 import type { Body } from './vehicle';
 import { Joint, type HumanCrowd, type Skeleton } from './humans';
 import { initialHop, type HopState } from './hop';
+import { initialGlide, type Glide } from './glide';
 
 export type Mode = 'walk' | 'fly' | 'ride';
 
@@ -73,6 +74,10 @@ export type PlayerState = {
   ride: RideState;
   /** the jetpack: worn or not, fuel 0…1, and how hard it's firing 0…1 */
   jet: { equipped: boolean; fuel: number; thrust: number };
+  /** the jetpack's fold-out wings, and a tap of Shift (or Glide) asking
+      for them to open or fold */
+  glide: Glide;
+  glideAsk: boolean;
   /** a snowball asked for, and seconds since the last one left the hand */
   throwAsk: boolean;
   throwT: number;
@@ -119,6 +124,8 @@ export function initialPlayer(): PlayerState {
     goal: null,
     ride: parkBeside(x, z, toward),
     jet: { equipped: false, fuel: 1, thrust: 0 },
+    glide: initialGlide(),
+    glideAsk: false,
     throwAsk: false,
     throwT: 9,
     showroom: false,
@@ -157,6 +164,9 @@ export type Rig = {
   /** the jetpack (hidden until worn), its flames, and the backpack it replaces */
   jet: THREE.Group;
   flames: THREE.Mesh[];
+  /** the jetpack's wings (pivots at the root, left then right) and the lights at their tips */
+  wings: THREE.Group[];
+  tips: THREE.Object3D[];
   pack: THREE.Object3D[];
   /** the turned shapes of the body itself (not what's carried) */
   figure: THREE.Object3D[];
@@ -408,6 +418,41 @@ export function buildRunner(): Rig {
       flames.push(f);
     }
   }
+  /* its wings, folded away until you glide: a swept panel each side on a
+     spar, a light at each tip */
+  const sail = new THREE.MeshStandardMaterial({ color: '#c41230', roughness: 0.55, metalness: 0.1, side: THREE.DoubleSide });
+  const sailEdge = new THREE.MeshStandardMaterial({ color: '#2a2b30', roughness: 0.4, metalness: 0.8 });
+  const tipLight = new THREE.MeshBasicMaterial({ color: new THREE.Color('#fff1d6').multiplyScalar(4) });
+  materials.push(sail, sailEdge, tipLight);
+  const wings: THREE.Group[] = [];
+  const tips: THREE.Object3D[] = [];
+  for (const side of [1, -1]) {
+    const outline = new THREE.Shape();
+    const pts: [number, number][] = [
+      [0, 0.13],
+      [0.55, 0.09],
+      [1.1, -0.03],
+      [1.24, -0.16],
+      [1.06, -0.3],
+      [0.62, -0.4],
+      [0.26, -0.5],
+      [0, -0.42],
+    ];
+    pts.forEach(([x, y], i) => (i ? outline.lineTo(side * x, y) : outline.moveTo(side * x, y)));
+    const panel = keep(new THREE.ExtrudeGeometry(outline, { depth: 0.012, bevelEnabled: false }));
+    const pivot = group(side * 0.12, 0.08, -0.07);
+    pivot.add(mesh(panel, sail, 0, 0, -0.006));
+    const spar = keep(new THREE.CylinderGeometry(0.012, 0.016, 1.12, 8));
+    spar.rotateZ(Math.PI / 2 - side * 0.13);
+    pivot.add(mesh(spar, sailEdge, side * 0.56, 0.02, 0));
+    const tip = mesh(keep(new THREE.SphereGeometry(0.022, 10, 8)), tipLight, side * 1.19, -0.16, 0);
+    tip.userData.noAO = true;
+    pivot.add(tip);
+    tips.push(tip);
+    pivot.visible = false;
+    jet.add(pivot);
+    wings.push(pivot);
+  }
   const straps: THREE.Object3D[] = [];
   for (const side of [1, -1]) {
     const band = keep(new THREE.TorusGeometry(0.16, 0.011, 5, 20, Math.PI * 1.15));
@@ -499,6 +544,8 @@ export function buildRunner(): Rig {
     soles,
     jet,
     flames,
+    wings,
+    tips,
     pack: [bagMesh, flapMesh],
     figure,
     carried,
@@ -732,6 +779,40 @@ export function poseSeated(rig: Rig, a: RunnerAnim, dt: number, reach: number, t
   }
   rig.spine.rotation.set(P.spine + breathe * 2 + reach * 0, 0, 0);
   rig.neck.rotation.set(P.neck + Math.sin(a.time * 0.4) * 0.05 - think * 0.08, Math.sin(a.time * 0.27) * 0.14, think * 0.08);
+}
+
+/**
+ * Gliding, blended over whatever pose is there by how far the wings are
+ * out: stretched flat, arms swept back along the sides, legs together, the
+ * head up to see where you're going. The wings unfold from along the back.
+ */
+export function poseGlider(rig: Rig, open: number, boost: number, time: number) {
+  for (let i = 0; i < 2; i++) {
+    const side = i === 0 ? 1 : -1;
+    const w = rig.wings[i];
+    w.visible = open > 0.02;
+    w.scale.set(0.08 + 0.92 * open, 0.4 + 0.6 * open, 1);
+    w.rotation.set(0, 0, -side * (1 - open) * 1.25 + side * Math.sin(time * 9 + i) * 0.012 * open);
+  }
+  if (open <= 0.001) return;
+  const flutter = Math.sin(time * 13) * 0.03 * (1 - boost);
+  const lerp = (o: THREE.Euler, x: number, y: number, z: number) => {
+    o.x = mix(o.x, x, open);
+    o.y = mix(o.y, y, open);
+    o.z = mix(o.z, z, open);
+  };
+  for (let i = 0; i < 2; i++) {
+    const side = i === 0 ? 1 : -1;
+    lerp(rig.shoulder[i].rotation, 0.35 + flutter, 0, side * 0.32);
+    lerp(rig.elbow[i].rotation, -0.12, 0, 0);
+    lerp(rig.hip[i].rotation, 0.08 + (i ? -flutter : flutter), 0, side * 0.05);
+    lerp(rig.knee[i].rotation, 0.12, 0, 0);
+    lerp(rig.ankle[i].rotation, 0.55, 0, 0);
+  }
+  lerp(rig.pelvis.rotation, 0, 0, 0);
+  lerp(rig.spine.rotation, -0.12, 0, 0);
+  lerp(rig.neck.rotation, -0.85, 0, 0);
+  rig.body.position.y *= 1 - open;
 }
 
 /** The throwing arm, over the top of whatever else the body is doing: a

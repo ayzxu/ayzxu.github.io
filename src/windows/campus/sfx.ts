@@ -40,7 +40,13 @@ export type SfxKind =
   | 'racket'
   | 'swish'
   /** a field goal off an upright or the crossbar */
-  | 'doink';
+  | 'doink'
+  /** the jetpack's wings snapping open */
+  | 'wings'
+  /** a pickup game: the horn at the end, and the people watching cheering
+      (power: how loud) */
+  | 'buzzer'
+  | 'cheer';
 
 export type SfxEvent = { kind: SfxKind; x: number; y: number; z: number; power: number };
 
