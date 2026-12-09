@@ -16,9 +16,9 @@ import { specFor, type Spec } from '../campus/vehicle';
 import { clearOfBuildings, floorAt, groundAt } from '../campus/world';
 import { sfx } from '../campus/sfx';
 import { aiInput, makeAi, type AiState } from './ai';
-import { advance, lapTimes, saveRecords, loadRecords, standings, startProgress, wrongWay, type Progress, type Records } from './race';
+import { advance, lapTimes, saveRecords, loadRecords, sampleOf, standings, startProgress, wrongWay, type Progress, type Records } from './race';
 import { FIELD, type RacerProfile } from './racers';
-import { leftOf, Track, type TrackDef } from './track';
+import { leftOf, Track, WALL_OUT, wrapAngle, type TrackDef } from './track';
 import type { ItemId } from './items';
 
 export type Phase = 'title' | 'countdown' | 'racing' | 'finished';
@@ -31,6 +31,14 @@ export const DT = 1 / 60;
 export const PLAYER_SLOT = 4;
 /** Once you've finished, how long the others get to come in */
 const RUN_IN = 20;
+/* The derby's karts turn more gently than the campus's (whose turn is for
+   weaving round people): a wider arc, and a wider drift */
+const TURN = 0.74;
+const DRIFT_TURN = 0.8;
+/** How fast the keys' steering builds (per second), lets go, and, in a drift, trims */
+const STEER_IN = 4.2;
+const STEER_OUT = 8;
+const STEER_DRIFT = 2.6;
 
 export type Racer = {
   index: number;
@@ -58,6 +66,13 @@ export type Racer = {
   revvedAt: number | null;
   /** this step's keys, as last given */
   input: RideInput;
+  /** the steering the keys have eased to (keys are all or nothing) */
+  steer: number;
+  /** off a ramp: in the air from it, and for how long */
+  jumped: boolean;
+  air: number;
+  /** the boost pad last driven over (so one pad fires once) */
+  pad: number;
 };
 
 /** Something for the HUD and the sound to react to */
@@ -69,6 +84,9 @@ export type Cue =
   | { kind: 'rocket' }
   | { kind: 'stall' }
   | { kind: 'rescue' }
+  | { kind: 'stunt' }
+  | { kind: 'pad' }
+  | { kind: 'wall'; power: number }
   | { kind: 'bump'; x: number; y: number; z: number; power: number };
 
 export type Result = { index: number; name: string; colour: string; place: number; time: number | null; bestLap: number | null; you: boolean };
@@ -105,7 +123,8 @@ export class DerbyRace {
     this.track = new Track(def, (x, z) => floorAt(x, z).y);
     this.seed = seed;
     this.racers = field.map((profile, index) => {
-      const spec = { ...specFor(profile.garage) };
+      const base = specFor(profile.garage);
+      const spec = { ...base, turn: base.turn * TURN, driftTurn: base.driftTurn * DRIFT_TURN };
       return {
         index,
         profile,
@@ -124,6 +143,10 @@ export class DerbyRace {
         bestRun: 0,
         revvedAt: null,
         input: NO_INPUT,
+        steer: 0,
+        jumped: false,
+        air: 0,
+        pad: -1,
       };
     });
     this.player = this.racers.find((r) => !r.ai) ?? this.racers[0];
@@ -170,7 +193,7 @@ export class DerbyRace {
       Object.assign(r.ride, initialRide(g.x, g.z, g.heading), { held: true });
       r.progress = startProgress(this.track, g.x, g.z, g.run);
       r.ai = r.profile.driving ? makeAi(this.seed * 977 + r.index * 131) : null;
-      Object.assign(r, { rescue: 0, stuck: 0, lost: 0, stalled: 0, bestRun: g.run, revvedAt: null, item: null, input: NO_INPUT });
+      Object.assign(r, { rescue: 0, stuck: 0, lost: 0, stalled: 0, bestRun: g.run, revvedAt: null, item: null, input: NO_INPUT, steer: 0, jumped: false, air: 0, pad: -1 });
       r.spec.maxSpeed = r.top;
     }
     this.phase = 'title';
@@ -236,7 +259,11 @@ export class DerbyRace {
           if (keys.throttle <= 0) r.revvedAt = null;
         }
       }
-      for (let n = COUNTDOWN; n >= 1; n--) if (before < -n && this.clock >= -n) this.cues.push({ kind: 'count', n });
+      for (let n = COUNTDOWN; n >= 1; n--)
+        if (before < -n && this.clock >= -n) {
+          this.cues.push({ kind: 'count', n });
+          this.changed();
+        }
       if (this.clock >= 0) this.go();
       return;
     }
@@ -251,19 +278,21 @@ export class DerbyRace {
       }
       const drivenByAi = r.ai && (r.progress.finished === null || r !== this.player);
       let input: RideInput;
-      if (r === this.player && r.progress.finished === null) input = r.input;
+      if (r === this.player && r.progress.finished === null) input = this.ease(r, dt);
       else if (r.ai && drivenByAi) input = aiInput(r.ai, r.profile.driving!, r.ride, r.spec, this.track, r.progress, others.filter((_, k) => k !== r.index), dt, true);
       else input = this.autopilot(r, dt);
       // a finished kart coasts in
       if (r.progress.finished !== null && r !== this.player) input = { ...input, throttle: Math.min(input.throttle, 0.5) };
       stepRide(r.ride, r.spec, input, dt);
-      this.offCourse(r, dt);
     }
     this.collide();
 
     for (const r of this.racers) {
       if (r.rescue > 0) continue;
       const ev = advance(r.progress, this.track, r.ride.x, r.ride.z, r.ride.heading, r.ride.speed, this.clock, dt, this.track.def.laps);
+      this.barriers(r);
+      this.features(r, dt);
+      this.offCourse(r, dt);
       this.watch(r, dt);
       if (r === this.player) {
         if (ev.lap && !ev.finished) this.cues.push({ kind: 'lap', lap: ev.lap + 1, final: ev.lap + 1 === this.track.def.laps });
@@ -345,12 +374,107 @@ export class DerbyRace {
     return aiInput(r.ai, { skill: 0.9, drift: 0.5, lane: 0, wobble: 0.5 }, r.ride, r.spec, this.track, r.progress, [], dt, true);
   }
 
+  /** Your keys, the steering eased in and out (a key is all or nothing;
+      a thumb on a stick isn't): turning builds over a moment, lets go
+      quicker, and trims gently in a drift */
+  private ease(r: Racer, dt: number): RideInput {
+    const want = r.input.steer;
+    const rate = r.ride.drift ? STEER_DRIFT : Math.abs(want) > Math.abs(r.steer) || Math.sign(want) !== Math.sign(r.steer) ? STEER_IN : STEER_OUT;
+    const step = rate * dt;
+    r.steer += Math.max(-step, Math.min(step, want - r.steer));
+    return { ...r.input, steer: r.steer };
+  }
+
+  /* --- The barriers, the ramps and the pads ------------------------------------------- */
+
+  /** The barriers either side: you glance off them, losing speed by how square you hit */
+  private barriers(r: Racer) {
+    const g = r.ride;
+    const p = r.progress;
+    const pt = sampleOf(this.track, p);
+    const side = p.lateral > 0 ? 1 : -1;
+    const walls = this.track.walls[p.lane];
+    if (!(side > 0 ? walls.left : walls.right)[p.i]) return;
+    const limit = pt.half + WALL_OUT - 0.75;
+    const over = Math.abs(p.lateral) - limit;
+    if (over <= 0) return;
+    // over the top in a jump
+    if (g.airborne && g.y - pt.y > 1.1) return;
+    const l = leftOf(pt.heading);
+    g.x -= l.x * side * (over + 0.02);
+    g.z -= l.z * side * (over + 0.02);
+    p.lateral -= side * (over + 0.02);
+    const rel = wrapAngle(g.heading - pt.heading);
+    // heading out into it (left is a positive turn): turned along it, and slowed
+    if (Math.sign(rel) === side && g.speed > 0) {
+      const square = Math.abs(Math.sin(rel));
+      g.heading = pt.heading + rel * 0.25;
+      g.slide *= 0.5;
+      g.speed *= 1 - Math.min(0.55, square * 0.9);
+      g.bump = Math.max(g.bump, Math.min(0.8, square * 1.2));
+      if (square > 0.35 && g.drift) {
+        g.drift = 0;
+        g.tier = 0;
+        g.driftTime = 0;
+      }
+      const power = square * g.speed;
+      if (power > 2.5) {
+        sfx('crash', g.x, g.y + 0.5, g.z, Math.min(1, power / 10));
+        if (r === this.player) this.cues.push({ kind: 'wall', power: Math.min(1, power / 10) });
+      }
+    }
+  }
+
+  /** Ramps lift you and throw you; pads boost you; a ramp jump landed well is worth a little boost */
+  private features(r: Racer, dt: number) {
+    const g = r.ride;
+    const p = r.progress;
+    if (g.airborne) r.air += dt;
+    else {
+      if (r.jumped && r.air > 0.45) {
+        g.boost = Math.max(g.boost, 0.8);
+        g.boostTier = Math.max(1, g.boostTier);
+        sfx('boost', g.x, g.y, g.z, 1);
+        if (r === this.player) this.cues.push({ kind: 'stunt' });
+      }
+      r.jumped = false;
+      r.air = 0;
+    }
+    let onPad = -1;
+    this.track.features.forEach((f, k) => {
+      if (f.lane !== p.lane || Math.abs(p.lateral) > f.width / 2) return;
+      const into = p.u - (f.u - f.length / 2);
+      if (into < 0 || into > f.length) return;
+      if (Math.cos(wrapAngle(g.heading - f.heading)) < 0.3) return;
+      if (f.kind === 'boost') {
+        onPad = k;
+        if (r.pad !== k && !g.airborne) {
+          g.boost = Math.max(g.boost, 1.15);
+          g.boostTier = 2;
+          sfx('boost', g.x, g.y, g.z, 2);
+          if (r === this.player) this.cues.push({ kind: 'pad' });
+        }
+      } else if (!g.airborne && g.speed > 4) {
+        // up the slope; drive.ts throws it once it's high enough
+        const slope = f.height / f.length;
+        const top = sampleOf(this.track, p).y + slope * into;
+        if (g.y < top) {
+          g.y = top;
+          g.pitch = Math.atan(slope);
+          g.groundVy = g.speed * slope * 1.25 + 1.2;
+          r.jumped = true;
+        }
+      }
+    });
+    r.pad = onPad;
+  }
+
   /* --- Off the circuit --------------------------------------------------------------- */
 
   /** Slower on the grass beside the circuit */
   private offCourse(r: Racer, dt: number) {
     const g = r.ride;
-    const out = Math.abs(r.progress.lateral) - this.track.pts[r.progress.i].half;
+    const out = Math.abs(r.progress.lateral) - sampleOf(this.track, r.progress).half;
     if (out > 1.5 && !g.airborne && g.speed > r.top * 0.55) g.speed -= g.speed * Math.min(0.5, dt * 1.1);
   }
 
@@ -359,7 +483,7 @@ export class DerbyRace {
     const g = r.ride;
     const p = r.progress;
     if (this.phase !== 'racing' && this.phase !== 'finished') return;
-    const tooFar = Math.abs(p.lateral) > this.track.def.half + 18;
+    const tooFar = Math.abs(p.lateral) > sampleOf(this.track, p).half + 18;
     r.lost = tooFar ? r.lost + dt : 0;
     const fell = g.y < groundAt(g.x, g.z) - 4;
     // no progress: stuck against something, or lost the way
@@ -385,8 +509,7 @@ export class DerbyRace {
     if (before > 0.6 && r.rescue <= 0.6) {
       // set down on the line, a little back from where they'd got to, beside anyone there
       const p = r.progress;
-      const back = p.s - 3;
-      const at = this.track.pointAt(back);
+      const at = this.track.lanePoint(p.lane, p.u - 3);
       const left = leftOf(at.heading);
       let x = at.x;
       let z = at.z;
@@ -401,15 +524,14 @@ export class DerbyRace {
         }
       }
       Object.assign(g, initialRide(x, z, at.heading), { held: true });
-      const proj = this.track.project(x, z, p.i);
-      p.i = proj.i;
-      p.run -= ((p.s - proj.s + this.track.length * 1.5) % this.track.length) - this.track.length / 2;
-      p.s = proj.s;
-      p.lateral = proj.lateral;
+      const proj = this.track.locate(x, z, { lane: p.lane, s: p.s });
+      p.run += this.track.gap(p.s, proj.s);
+      Object.assign(p, { lane: proj.lane, i: proj.i, u: proj.u, s: proj.s, lateral: proj.lateral });
       r.stuck = 0;
       r.lost = 0;
       r.bestRun = Math.min(r.bestRun, p.run);
       if (r.ai) Object.assign(r.ai, { drifting: false, reverse: 0, stuck: 0, shift: 0, shiftT: 0 });
+      Object.assign(r, { steer: 0, jumped: false, air: 0 });
     }
     if (r.rescue <= 0.6) stepRide(g, r.spec, NO_INPUT, dt);
     else g.speed = 0;

@@ -15,7 +15,8 @@ it.skipIf(!process.env.DIAG)('diagnose a race', () => {
   const you = race.player;
   const brain = makeAi(11);
   race.start();
-  const st = race.racers.map(() => ({ walls: [] as string[], drifts: 0, boosts: 0, off: 0, rescues: 0, maxLat: 0, air: 0 }));
+  const st = race.racers.map(() => ({ walls: [] as string[], drifts: 0, boosts: 0, off: 0, rescues: 0, maxLat: 0, air: 0, lanes: new Set<string>(), jumps: 0, wallHits: 0 }));
+  const wasAir = race.racers.map(() => false);
   const wasDrift = race.racers.map(() => 0);
   const wasRescue = race.racers.map(() => 0);
   let t = 0;
@@ -40,12 +41,16 @@ it.skipIf(!process.env.DIAG)('diagnose a race', () => {
       if (Math.abs(r.progress.lateral) > race.track.def.half + 1.5) s.off += DT;
       s.maxLat = Math.max(s.maxLat, Math.abs(r.progress.lateral));
       if (r.ride.airborne) s.air += DT;
+      if (r.progress.lane) s.lanes.add(`${r.progress.lane}@${r.progress.laps}`);
+      if (r.ride.airborne && !wasAir[k] && r.jumped) s.jumps++;
+      wasAir[k] = r.ride.airborne;
+      if (r.ride.bump > 0.5 && before[k] > 6 && Math.abs(r.progress.lateral) > 5) s.wallHits++;
     });
     t += DT;
   }
   console.log(`t=${t.toFixed(1)} smashed=${damage.version - smashed0}`);
   race.results?.forEach((r) => {
     const s = st[r.index];
-    console.log(`${r.place}. ${r.name.padEnd(15)} ${r.time?.toFixed(2)} best ${r.bestLap?.toFixed(2)} laps ${race.racers[r.index].progress.splits.map((x, k, a) => (x - (k ? a[k - 1] : 0)).toFixed(1)).join('/')} drifts ${s.drifts} boosts ${s.boosts} rescues ${s.rescues} off ${s.off.toFixed(1)}s maxLat ${s.maxLat.toFixed(1)} air ${s.air.toFixed(1)} walls ${s.walls.join(' ')}`);
+    console.log(`${r.place}. ${r.name.padEnd(15)} ${r.time?.toFixed(2)} best ${r.bestLap?.toFixed(2)} laps ${race.racers[r.index].progress.splits.map((x, k, a) => (x - (k ? a[k - 1] : 0)).toFixed(1)).join('/')} drifts ${s.drifts} boosts ${s.boosts} rescues ${s.rescues} off ${s.off.toFixed(1)}s maxLat ${s.maxLat.toFixed(1)} air ${s.air.toFixed(1)} jumps ${s.jumps} wallHits ${s.wallHits} lanes ${[...s.lanes].join(',')} walls ${s.walls.join(' ')}`);
   });
 });

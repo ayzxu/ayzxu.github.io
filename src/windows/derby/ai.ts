@@ -1,12 +1,14 @@
 /* ai — the CPU drivers. Each follows the circuit's line at a point ahead
    of it (further ahead the faster it goes), off to the side they like to
-   run and wandering a little, cutting in toward the inside of corners. A
-   corner too tight to take flat out is braked for; one worth it is
-   drifted: a hop, the drift held while the line is trimmed with the
-   steering (as you would: steering into it to tighten, out to widen), and
-   let go as the corner opens, for the mini-turbo. They swerve round karts
-   and trees ahead, now and then make a mistake (more often the less
-   skilled), and back out if they get stuck.
+   run and wandering a little, cutting in toward the inside of corners. At
+   each fork they pick a way (afresh each lap, by their own taste for
+   risk), and they line up for the boost pads and ramps on it. A corner too
+   tight to take flat out is braked for; one worth it is drifted: a hop,
+   the drift held while the line is trimmed with the steering (as you
+   would: steering into it to tighten, out to widen), and let go as the
+   corner opens, for the mini-turbo. They swerve round karts, trees and
+   walls ahead, now and then make a mistake (more often the less skilled),
+   and back out if they get stuck.
 
    The race (sim.ts) sets each one's top speed every frame, for its kart,
    its skill and how far it is from you (rubber-banding). */
@@ -14,7 +16,7 @@
 import type { RideInput, RideState } from '../campus/drive';
 import type { Spec } from '../campus/vehicle';
 import { clearOfBuildings, postAt } from '../campus/world';
-import { leftOf, wrapAngle, type Track } from './track';
+import { leftOf, wrapAngle, type Place, type Track } from './track';
 import type { Progress } from './race';
 import type { Driving } from './racers';
 
@@ -37,6 +39,9 @@ export type AiState = {
   reverse: number;
   /** a mistake is considered once a second */
   nextMistake: number;
+  /** which way at each fork (by branch), chosen again each lap */
+  route: boolean[];
+  routeLap: number;
   rand: () => number;
 };
 
@@ -54,7 +59,7 @@ export function seeded(seed: number): () => number {
 
 export function makeAi(seed: number): AiState {
   const rand = seeded(seed);
-  return { t: 0, phase: rand() * 10, shift: 0, shiftT: 0, drifting: false, dir: 0, held: 0, cooldown: 0, lift: 0, stuck: 0, reverse: 0, nextMistake: 1 + rand(), rand };
+  return { t: 0, phase: rand() * 10, shift: 0, shiftT: 0, drifting: false, dir: 0, held: 0, cooldown: 0, lift: 0, stuck: 0, reverse: 0, nextMistake: 1 + rand(), route: [], routeLap: -1, rand };
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
@@ -80,13 +85,24 @@ export function aiInput(ai: AiState, d: Driving, r: RideState, spec: Spec, track
   if (!go) return idle;
   ai.t += dt;
   const v = r.speed;
-  const half = track.pts[p.i].half;
-  const s = p.s;
+  const here: Place = { lane: p.lane, u: p.u };
+  const half = track.lanes[p.lane].pts[p.i].half;
+
+  /* the way round this lap: each fork taken or not */
+  if (ai.routeLap !== p.laps) {
+    ai.routeLap = p.laps;
+    ai.route = track.lanes.map((_, k) => k > 0 && ai.rand() < 0.35 + 0.3 * d.skill);
+  }
+  const take = (lane: number) => ai.route[lane] ?? false;
+  const at = (dist: number) => {
+    const w = track.walk(here, dist, take);
+    return track.lanePoint(w.lane, w.u);
+  };
 
   /* backing out of trouble */
   if (ai.reverse > 0) {
     ai.reverse -= dt;
-    const aim = track.pointAt(s + 8);
+    const aim = at(8);
     const err = wrapAngle(Math.atan2(-(aim.x - r.x), -(aim.z - r.z)) - r.heading);
     return { throttle: 0, brake: 1, steer: clamp(-err * 2, -1, 1), drift: false };
   }
@@ -112,10 +128,21 @@ export function aiInput(ai: AiState, d: Driving, r: RideState, spec: Spec, track
 
   /* the point to steer at */
   const reach = 5 + Math.abs(v) * 0.55;
-  const ahead = track.pointAt(s + reach);
-  const bend = track.pts[track.index(s + reach)].curve;
+  const ahead = at(reach);
+  const bend = ahead.curve;
   const inside = clamp(bend * 95, -3.2, 3.2) * (0.5 + 0.5 * d.skill);
-  const wander = d.wobble * Math.sin(ai.t * 0.37 + ai.phase) * 0.8;
+  let wander = d.wobble * Math.sin(ai.t * 0.37 + ai.phase) * 0.8 + d.lane;
+
+  /* a pad or a ramp coming up on this way round: line up for it */
+  if (track.features.length) {
+    for (let k = 6; k <= 40; k += 4) {
+      const w = track.walk(here, k, take);
+      if (!track.features.some((f) => f.lane === w.lane && Math.abs(f.u - w.u) < 2.5)) continue;
+      const pull = clamp(1.4 - k / 40, 0, 1) * (0.5 + 0.5 * d.skill);
+      wander *= 1 - pull;
+      break;
+    }
+  }
 
   /* round karts and posts in the way */
   const fx = -Math.sin(r.heading);
@@ -169,7 +196,7 @@ export function aiInput(ai: AiState, d: Driving, r: RideState, spec: Spec, track
   if (ai.shiftT > 0) ai.shiftT -= dt;
   else ai.shift *= Math.max(0, 1 - dt * 2);
 
-  const lane = clamp(d.lane + wander + inside + ai.shift, -(half - 1.2), half - 1.2);
+  const lane = clamp(wander + inside + ai.shift, -(half - 1.2), half - 1.2);
   const left = leftOf(ahead.heading);
   const ax = ahead.x + left.x * lane;
   const az = ahead.z + left.z * lane;
@@ -177,15 +204,15 @@ export function aiInput(ai: AiState, d: Driving, r: RideState, spec: Spec, track
 
   /* how fast the next bit can be taken */
   const look = Math.max(14, Math.abs(v) * 1.4);
-  const kappa = Math.max(1e-3, track.sharpest(s, s + look));
+  const next = track.ahead(here, look + 10, take);
+  const kappa = Math.max(1e-3, next.sharpest);
   const bite = 1 - 0.32 * clamp((Math.abs(v) - 14) / 14, 0, 1);
-  const turn30 = track.turnBetween(s + 3, s + 31);
+  const turn30 = track.turnAlong(track.walk(here, 3, take), 28, take);
   const wantsDrift = ai.drifting || (Math.abs(turn30) > 0.6 && ai.cooldown <= 0);
   const grip = wantsDrift ? spec.turn * spec.driftTurn * 1.02 : spec.turn * bite * 0.82;
   const corner = grip / kappa;
   // a squeeze ahead: taken steadily, and not in a drift
-  let narrow = half;
-  for (let k = 0; k <= look + 10; k += 4) narrow = Math.min(narrow, track.pts[track.index(s + k)].half);
+  const narrow = Math.min(half, next.narrowest);
   const squeeze = narrow < 5 ? 7 + 2.6 * narrow : Infinity;
   const target = Math.min(spec.maxSpeed + (r.boost > 0 ? 7.5 : 0), corner * (0.92 + 0.08 * d.skill), squeeze);
 
@@ -216,7 +243,7 @@ export function aiInput(ai: AiState, d: Driving, r: RideState, spec: Spec, track
     } else {
       const want = err * 3.2 + bend * v;
       steer = driftSteer(want, r, spec);
-      const opening = Math.abs(track.turnBetween(s, s + 12)) < 0.1;
+      const opening = Math.abs(track.turnAlong(here, 12, take)) < 0.1;
       if ((ai.held > 0.5 && opening) || err * r.drift < -0.45 || ai.held > 3.6 || v < 6) ai.drifting = false;
     }
     if (!ai.drifting) ai.cooldown = 0.5;
