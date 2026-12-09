@@ -1,0 +1,51 @@
+import { it } from 'vitest';
+import '../../campus/venues';
+import { cars } from '../../campus/trafficSim';
+import { people } from '../../campus/crowdSim';
+import { damage } from '../../campus/world';
+import { sfxQueue } from '../../campus/sfx';
+import { aiInput, makeAi } from '../ai';
+import { DerbyRace, DT } from '../sim';
+import { CAMPUS_CIRCUIT } from '../tracks/campus';
+
+it.skipIf(!process.env.DIAG)('diagnose a race', () => {
+  cars.length = 0;
+  people.length = 0;
+  const race = new DerbyRace(CAMPUS_CIRCUIT, undefined, Number(process.env.SEED ?? 1));
+  const you = race.player;
+  const brain = makeAi(11);
+  race.start();
+  const st = race.racers.map(() => ({ walls: [] as string[], drifts: 0, boosts: 0, off: 0, rescues: 0, maxLat: 0, air: 0 }));
+  const wasDrift = race.racers.map(() => 0);
+  const wasRescue = race.racers.map(() => 0);
+  let t = 0;
+  const smashed0 = damage.version;
+  while (!race.results && t < 400) {
+    you.input = aiInput(brain, { skill: 0.92, drift: 0.7, lane: 0, wobble: 0.8 }, you.ride, you.spec, race.track, you.progress, [], DT, race.phase === 'racing');
+    const before = race.racers.map((r) => r.ride.speed);
+    race.step(DT);
+    sfxQueue.length = 0;
+    race.cues.length = 0;
+    race.racers.forEach((r, k) => {
+      const s = st[k];
+      if (r.ride.drift && !wasDrift[k]) s.drifts++;
+      if (!r.ride.drift && wasDrift[k] && r.ride.boost > 0) s.boosts++;
+      wasDrift[k] = r.ride.drift;
+      if (r.rescue > 0 && !wasRescue[k]) {
+        s.rescues++;
+        s.walls.push(`R@${r.progress.s.toFixed(0)}(${r.ride.x.toFixed(0)},${r.ride.z.toFixed(0)})`);
+      }
+      wasRescue[k] = r.rescue;
+      if (r.ride.bump > 0.9 && before[k] > 4 && s.walls.length < 12) s.walls.push(`${r.progress.s.toFixed(0)}@${before[k].toFixed(0)}`);
+      if (Math.abs(r.progress.lateral) > race.track.def.half + 1.5) s.off += DT;
+      s.maxLat = Math.max(s.maxLat, Math.abs(r.progress.lateral));
+      if (r.ride.airborne) s.air += DT;
+    });
+    t += DT;
+  }
+  console.log(`t=${t.toFixed(1)} smashed=${damage.version - smashed0}`);
+  race.results?.forEach((r) => {
+    const s = st[r.index];
+    console.log(`${r.place}. ${r.name.padEnd(15)} ${r.time?.toFixed(2)} best ${r.bestLap?.toFixed(2)} laps ${race.racers[r.index].progress.splits.map((x, k, a) => (x - (k ? a[k - 1] : 0)).toFixed(1)).join('/')} drifts ${s.drifts} boosts ${s.boosts} rescues ${s.rescues} off ${s.off.toFixed(1)}s maxLat ${s.maxLat.toFixed(1)} air ${s.air.toFixed(1)} walls ${s.walls.join(' ')}`);
+  });
+});
