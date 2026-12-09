@@ -6,7 +6,8 @@
 
    W/↑ go · S/↓ brake and reverse · A D or ←/→ steer · Shift or Space to
    hop, held through a corner to drift (let go for the mini-turbo) · R back
-   onto the track · Esc pauses. On a phone, buttons on the screen.
+   onto the track · Esc pauses · F full screen. On a phone, buttons on
+   the screen.
 
    Loaded only when opened (it brings Three.js and the campus with it). */
 
@@ -41,6 +42,26 @@ function useMedia(query: string): boolean {
 
 const sfxVolume = () => (isSfxMuted() ? 0 : getSfxVolume());
 
+/** The browser's Keyboard Lock (Chrome, Edge): in full screen, Esc comes to
+    the page (and pauses) instead of leaving full screen (held, it still
+    leaves), as in the campus */
+type KeyboardLock = { lock?: (keys: string[]) => Promise<void>; unlock?: () => void };
+const keyboardLock = () => (navigator as Navigator & { keyboard?: KeyboardLock }).keyboard;
+const canFull = typeof document !== 'undefined' && !!document.fullscreenEnabled;
+
+/** The full-screen button's mark: corners out, or (in full screen) in */
+function FullIcon({ full }: { full: boolean }) {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden>
+      {full ? (
+        <path d="M6 1v5H1M10 1v5h5M6 15v-5H1M10 15v-5h5" fill="none" stroke="currentColor" strokeWidth="1.8" />
+      ) : (
+        <path d="M1 6V1h5M15 6V1h-5M1 10v5h5M15 10v5h-5" fill="none" stroke="currentColor" strokeWidth="1.8" />
+      )}
+    </svg>
+  );
+}
+
 export default function DerbyWindow() {
   const { theme } = useSettings();
   const graphics = useCampusGraphics();
@@ -56,6 +77,34 @@ export default function DerbyWindow() {
   const [wipe, setWipe] = useState(0);
   // the lights stay up, all green, for a moment after GO
   const [green, setGreen] = useState(false);
+
+  /* --- Full screen: the race alone, filling the display --------------------- */
+  const [full, setFull] = useState(false);
+  useEffect(() => {
+    const el = root.current;
+    const onChange = () => {
+      const on = !!el && document.fullscreenElement === el;
+      setFull(on);
+      if (on) void keyboardLock()?.lock?.(['Escape']).catch(() => {});
+      else {
+        keyboardLock()?.unlock?.();
+        // thrown out of full screen mid-race (Esc, where the browser keeps it): paused
+        if (race.phase === 'racing' || race.phase === 'countdown') race.setPaused(true);
+      }
+    };
+    document.addEventListener('fullscreenchange', onChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', onChange);
+      if (el && document.fullscreenElement === el) void document.exitFullscreen().catch(() => {});
+    };
+  }, [race]);
+  const toggleFull = () => {
+    const el = root.current;
+    if (!el) return;
+    if (document.fullscreenElement === el) void document.exitFullscreen().catch(() => {});
+    else void el.requestFullscreen?.().catch(() => {});
+    el.focus();
+  };
 
   /* the campus's traffic and crowd stay off the closed circuit */
   useEffect(() => {
@@ -127,6 +176,9 @@ export default function DerbyWindow() {
       }
     } else if (e.code === 'KeyR') {
       race.rescuePlayer();
+    } else if (e.code === 'KeyF' && canFull) {
+      e.preventDefault();
+      toggleFull();
     }
   };
   const onKeyUp = (e: React.KeyboardEvent) => {
@@ -324,6 +376,19 @@ export default function DerbyWindow() {
       )}
       {wipe > 0 && !still && <Wipe key={`wipe-${wipe}`} />}
 
+      {canFull && !race.paused && (
+        <button
+          type="button"
+          className={`derby-full${touch && racing ? ' is-touch' : ''}${racing ? '' : ' is-corner'}`}
+          aria-pressed={full}
+          aria-label={full ? 'Leave full screen' : 'Full screen'}
+          title={full ? 'Leave full screen (F)' : 'Full screen (F)'}
+          onClick={toggleFull}
+        >
+          <FullIcon full={full} />
+        </button>
+      )}
+
       {phase === 'title' && <TitleCard race={race} onStart={start} touch={touch} />}
       {race.paused && (
         <div className="derby-panel derby-pause" role="dialog" aria-label="Paused">
@@ -352,6 +417,11 @@ export default function DerbyWindow() {
             >
               Quit to title
             </button>
+            {canFull && (
+              <button type="button" className="mac-button" onClick={toggleFull}>
+                {full ? 'Exit full screen' : 'Full screen'}
+              </button>
+            )}
           </div>
           <Controls touch={touch} />
         </div>
@@ -414,7 +484,12 @@ function Controls({ touch }: { touch: boolean }) {
     <p className="derby-controls">◀ ▶ steer · Go · Brake · hold Drift through a corner, let go to boost</p>
   ) : (
     <p className="derby-controls">
-      <kbd>W</kbd> go · <kbd>S</kbd> brake · <kbd>A</kbd> <kbd>D</kbd> steer · hold <kbd>Shift</kbd> through a corner to drift, let go to boost · <kbd>R</kbd> back on track · <kbd>Esc</kbd> pause
+      <kbd>W</kbd> go · <kbd>S</kbd> brake · <kbd>A</kbd> <kbd>D</kbd> steer · hold <kbd>Shift</kbd> through a corner to drift, let go to boost · <kbd>R</kbd> back on track · <kbd>Esc</kbd> pause{canFull && (
+        <>
+          {' '}
+          · <kbd>F</kbd> full screen
+        </>
+      )}
     </p>
   );
 }
