@@ -447,7 +447,7 @@ export function TrackDressing({ track, modern }: { track: Track; modern: boolean
         map: arrows,
         emissive: '#ffffff',
         emissiveMap: arrows,
-        emissiveIntensity: modern ? 1.4 : 0.6,
+        emissiveIntensity: modern ? 0.75 : 0.6,
         roughness: 0.4,
         polygonOffset: true,
         polygonOffsetFactor: -6,

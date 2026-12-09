@@ -20,8 +20,9 @@ import { cars } from '../campus/trafficSim';
 import { people } from '../campus/crowdSim';
 import DerbyScene, { type DerbyHud } from './DerbyScene';
 import { DerbyRace, PLAYER_SLOT, type Cue } from './sim';
-import { formatTime, ordinal } from './race';
-import { trackById } from './tracks';
+import { formatTime, loadRecords, ordinal } from './race';
+import { TRACKS, trackById } from './tracks';
+import { Track } from './track';
 import { setDerbySettings, useDerbySettings } from './settings';
 import './derby.css';
 
@@ -69,8 +70,9 @@ export default function DerbyWindow() {
   const still = useMedia('(prefers-reduced-motion: reduce)');
   const touch = useMedia('(pointer: coarse)');
   const volume = useSyncExternalStore(subscribeSfx, sfxVolume, sfxVolume);
-  const race = useMemo(() => new DerbyRace(trackById('campus'), undefined, Math.floor(Math.random() * 1e6)), []);
-  const { assist } = useDerbySettings();
+  const { assist, track } = useDerbySettings();
+  // a new race (and the scene round it) for each track chosen
+  const race = useMemo(() => new DerbyRace(trackById(track), undefined, Math.floor(Math.random() * 1e6)), [track]);
   useEffect(() => {
     race.assist = assist;
   }, [race, assist]);
@@ -514,6 +516,63 @@ function Controls({ touch }: { touch: boolean }) {
 }
 
 /** The title card: the derby's name, the circuit, the grid, and the go */
+/** A track's line, small, as an SVG path fitted to a box */
+function outline(def: (typeof TRACKS)[number], size: number): string {
+  const t = new Track(def);
+  const pts = t.lanes.flatMap((L) => L.pts);
+  const xs = pts.map((p) => p.x);
+  const zs = pts.map((p) => p.z);
+  const x0 = Math.min(...xs);
+  const z0 = Math.min(...zs);
+  const span = Math.max(Math.max(...xs) - x0, Math.max(...zs) - z0) || 1;
+  const k = (size - 8) / span;
+  const ox = (size - (Math.max(...xs) - x0) * k) / 2;
+  const oz = (size - (Math.max(...zs) - z0) * k) / 2;
+  return t.lanes
+    .map((L) => {
+      const d = L.pts.filter((_, i) => i % 3 === 0).map((p, i) => `${i ? 'L' : 'M'}${(ox + (p.x - x0) * k).toFixed(1)} ${(oz + (p.z - z0) * k).toFixed(1)}`);
+      return d.join('') + (L.closed ? 'Z' : '');
+    })
+    .join('');
+}
+const OUTLINES = new Map<string, string>();
+const outlineOf = (def: (typeof TRACKS)[number]) => {
+  if (!OUTLINES.has(def.id)) OUTLINES.set(def.id, outline(def, 64));
+  return OUTLINES.get(def.id)!;
+};
+const TIME_WORD: Record<string, string> = { morning: 'Morning', afternoon: 'Afternoon', golden: 'Golden hour', night: 'Night' };
+
+/** The three tracks, to pick from: each one's line, laps, time of day and your best lap there */
+function TrackPicker({ chosen }: { chosen: string }) {
+  return (
+    <div className="derby-tracks" role="radiogroup" aria-label="Track">
+      {TRACKS.map((def) => {
+        const best = loadRecords(def.id).bestLap;
+        return (
+          <button
+            key={def.id}
+            type="button"
+            role="radio"
+            aria-checked={def.id === chosen}
+            className="derby-track-pick"
+            data-time={def.time ?? 'afternoon'}
+            onClick={() => setDerbySettings({ track: def.id })}
+          >
+            <svg viewBox="0 0 64 64" aria-hidden>
+              <path d={outlineOf(def)} />
+            </svg>
+            <b>{def.name}</b>
+            <small>
+              {def.laps} laps · {TIME_WORD[def.time ?? 'afternoon']}
+            </small>
+            <small>{best !== null ? `Best lap ${formatTime(best)}` : 'No lap yet'}</small>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 function TitleCard({ race, onStart, touch }: { race: DerbyRace; onStart: () => void; touch: boolean }) {
   const def = race.track.def;
   const rec = race.records;
@@ -525,6 +584,7 @@ function TitleCard({ race, onStart, touch }: { race: DerbyRace; onStart: () => v
         <span>Desktop</span>
         <span>Derby</span>
       </h1>
+      <TrackPicker chosen={def.id} />
       <p className="derby-track">
         <b>
           {def.name} · {def.laps} laps

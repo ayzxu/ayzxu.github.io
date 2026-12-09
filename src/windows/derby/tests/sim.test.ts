@@ -11,8 +11,8 @@ import { TRACKS } from '../tracks';
 import { Track } from '../track';
 
 /** Run a whole race with the player's kart on a CPU's brain; returns the race */
-function runRace(seed: number, limit = 400) {
-  const race = new DerbyRace(CAMPUS_CIRCUIT, undefined, seed);
+function runRace(seed: number, limit = 400, def = CAMPUS_CIRCUIT) {
+  const race = new DerbyRace(def, undefined, seed);
   const you = race.player;
   const brain = makeAi(seed + 5);
   race.start();
@@ -48,9 +48,9 @@ describe('the circuits', () => {
     }
   });
 
-  it("the campus circuit's line stays clear of walls and fences, with room either side", () => {
+  it.each(TRACKS.map((d) => [d.name, d] as const))("%s: every route stays clear of walls and fences, with room either side", (_, def) => {
     // (another session may move the Carnival or add buildings: this says where)
-    const t = new Track(CAMPUS_CIRCUIT);
+    const t = new Track(def);
     const tight: string[] = [];
     for (const p of t.lanes.flatMap((L) => L.pts.map((q) => ({ ...q, lane: L.name })))) {
       const y = floorAt(p.x, p.z).y;
@@ -69,20 +69,21 @@ describe('a race', () => {
   cars.length = 0;
   people.length = 0;
 
-  it('runs from the lights to the flag, everyone finishing all three laps', () => {
-    const { race, t, rescues, lanes, jumps } = runRace(1);
+  it.each(TRACKS.map((d) => [d.name, d] as const))('%s: runs from the lights to the flag, everyone finishing every lap', (_, def) => {
+    const { race, t, rescues, lanes, jumps } = runRace(1, 400, def);
+    const laps = def.laps;
     // every way round gets driven, and the ramps get jumped
     expect([...lanes].sort()).toEqual(race.track.lanes.map((L) => L.id));
-    expect(jumps).toBeGreaterThan(10);
+    expect(jumps).toBeGreaterThan(race.track.features.filter((f) => f.kind === 'ramp').length * laps);
     expect(race.results).not.toBeNull();
     const results = race.results!;
     expect(results).toHaveLength(6);
-    const L = race.track.length * 3;
-    // a lap takes somewhere between 30 s and 80 s
+    const L = race.track.length * laps;
+    // an average of 15–30 m/s round
     for (const r of results) {
       expect(r.time).not.toBeNull();
-      expect(r.time!).toBeGreaterThan(30 * 3);
-      expect(r.time!).toBeLessThan(80 * 3);
+      expect(r.time!).toBeGreaterThan(L / 30);
+      expect(r.time!).toBeLessThan(L / 15);
     }
     // the ones who really finished ran the whole distance
     const finishers = race.racers.filter((r) => r.progress.finished !== null);

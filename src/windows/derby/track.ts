@@ -46,6 +46,8 @@ export type TrackDef = {
   start: number;
   /** what's drawn around it (the scene picks the scenery by this) */
   scenery: 'campus';
+  /** the time of day it's raced at (afternoon if not said) */
+  time?: 'morning' | 'afternoon' | 'golden' | 'night';
   /** how many times its corners are rounded off (Chaikin); default 3 */
   smooth?: number;
   branches?: BranchDef[];

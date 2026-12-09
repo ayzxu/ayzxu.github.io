@@ -66,9 +66,10 @@ const REACH = 1400;
 export default function DerbyScene({ race, theme, graphics, still, volume, hud, onCue, assist }: Props) {
   const modern = theme === 'modern';
   const quality = QUALITY[graphics.quality];
-  // the derby's own light: a summer afternoon, whatever the campus is set to
-  const look = useMemo<CampusGraphics>(() => ({ ...graphics, time: 'afternoon', season: 'summer', distance: Math.min(graphics.distance, REACH) }), [graphics]);
-  const [initial] = useState(() => lightingFor('afternoon', 'summer'));
+  // the derby's own light: summer, at the track's time of day, whatever the campus is set to
+  const time = race.track.def.time ?? 'afternoon';
+  const look = useMemo<CampusGraphics>(() => ({ ...graphics, time, season: 'summer', distance: Math.min(graphics.distance, REACH) }), [graphics, time]);
+  const [initial] = useState(() => lightingFor(time, 'summer'));
   const light = useRef<Lighting>(initial);
   // where the light and the lamps gather: a stand-in runner, riding your kart
   const [stand] = useState(() => {
@@ -104,7 +105,7 @@ export default function DerbyScene({ race, theme, graphics, still, volume, hud, 
       <EmptyTable />
       <Shatter player={focus} modern={modern} fenceColour={fence.base} />
       <TrackDressing track={race.track} modern={modern} />
-      <Karts race={race} modern={modern} assist={assist} />
+      <Karts race={race} modern={modern} assist={assist} light={light} />
       <ChaseCam race={race} fov={graphics.fov} effects={still ? 0 : graphics.fovEffects} />
       <HudFeed race={race} hud={hud} modern={modern} />
       <SoundRig race={race} audio={audio} volume={volume} />
@@ -134,6 +135,8 @@ function Stepper({
     if (!race.paused) sim.time += Math.min(dt, 0.05);
     const f = focus.current;
     const r = race.player.ride;
+    // (a new race, a new kart to follow)
+    f.ride = r;
     Object.assign(f, { x: r.x, y: r.y, z: r.z, facing: r.heading });
     for (const c of race.cues.splice(0)) {
       audio.current?.cue(c);

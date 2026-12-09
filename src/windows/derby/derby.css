@@ -435,6 +435,50 @@
   font-size: 16px;
 }
 
+.derby-tracks {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.derby-track-pick {
+  display: grid;
+  justify-items: center;
+  gap: 1px;
+  padding: 6px 4px;
+  background: #ffffff;
+  border: 1px solid #000000;
+  color: #000000;
+  font: inherit;
+  font-size: 15px;
+  line-height: 1.1;
+  cursor: pointer;
+}
+
+.derby-track-pick[aria-checked="true"] {
+  background: #000000;
+  color: #ffffff;
+}
+
+.derby-track-pick svg {
+  width: 44px;
+  height: 44px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+  stroke-linejoin: round;
+}
+
+.derby-track-pick b {
+  font-family: "Press Start 2P", monospace;
+  font-size: 8px;
+  font-weight: normal;
+}
+
+.derby-track-pick small {
+  font-size: 14px;
+}
+
 .derby-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -753,8 +797,14 @@
   }
 
   .derby-grid small,
-  .derby-tip {
+  .derby-tip,
+  .derby-track small {
     display: none;
+  }
+
+  .derby-track-pick svg {
+    width: 32px;
+    height: 32px;
   }
 }
 
@@ -1055,6 +1105,39 @@
 :root[data-theme="modern"] .derby-tip {
   font-size: 13px;
   color: var(--m-label-2);
+}
+
+:root[data-theme="modern"] .derby-track-pick {
+  border: 0;
+  border-radius: 14px;
+  background: rgba(127, 127, 127, 0.12);
+  color: var(--m-label);
+  font-family: var(--m-font);
+  font-size: 12px;
+}
+
+:root[data-theme="modern"] .derby-track-pick[aria-checked="true"] {
+  background: #c41230;
+  color: #ffffff;
+}
+
+:root[data-theme="modern"] .derby-track-pick[aria-checked="true"][data-time="golden"] {
+  background: linear-gradient(160deg, #f2a33a, #c4512a);
+}
+
+:root[data-theme="modern"] .derby-track-pick[aria-checked="true"][data-time="night"] {
+  background: linear-gradient(160deg, #2b3a73, #121735);
+}
+
+:root[data-theme="modern"] .derby-track-pick b {
+  font-family: var(--m-font);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+:root[data-theme="modern"] .derby-track-pick small {
+  font-size: 11px;
+  opacity: 0.85;
 }
 
 :root[data-theme="modern"] .derby-grid li {

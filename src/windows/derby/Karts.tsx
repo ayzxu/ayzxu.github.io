@@ -23,6 +23,7 @@ import { SkidMarks } from '../campus/skids';
 import { buildRunner, fitRig, poseFigure, poseRider, type FigureRest, type Rig, type RunnerAnim } from '../campus/runner';
 import { HumanCrowd, loadHumans } from '../campus/humans';
 import type { DerbyRace } from './sim';
+import type { Lighting } from '../campus/graphics';
 
 type Seat = { rig: Rig; anim: RunnerAnim; rest: FigureRest | null; model: number };
 
@@ -64,7 +65,7 @@ function buildAntenna() {
   };
 }
 
-export function Karts({ race, modern, assist }: { race: DerbyRace; modern: boolean; assist: boolean }) {
+export function Karts({ race, modern, assist, light }: { race: DerbyRace; modern: boolean; assist: boolean; light: React.RefObject<Lighting> }) {
   const camera = useThree((s) => s.camera);
   const rigs = useMemo(() => race.racers.map((r) => buildVehicle(r.profile.garage)), [race]);
   useEffect(() => () => rigs.forEach((r) => r.dispose()), [rigs]);
@@ -155,6 +156,22 @@ export function Karts({ race, modern, assist }: { race: DerbyRace; modern: boole
   }, [rigs, race, antenna]);
   const spring = useMemo(() => ({ back: 0, out: 0, vBack: 0, vOut: 0, speed: 0 }), []);
 
+  /* your headlights, after dark: always there, dark by day (adding a light
+     later would recompile every material) */
+  const lamp = useMemo(() => {
+    const s = new THREE.SpotLight('#fff1d6', 0, 60, 0.55, 0.45, 1.4);
+    s.position.set(0, 0.9, 0.6);
+    s.target.position.set(0, 0, 14);
+    return s;
+  }, []);
+  useEffect(() => {
+    const rig = rigs[race.player.index];
+    rig.root.add(lamp, lamp.target);
+    return () => {
+      rig.root.remove(lamp, lamp.target);
+    };
+  }, [rigs, race, lamp]);
+
   const tmp = useMemo(() => ({ v: new THREE.Vector3(), clock: { t: 0 } }), []);
 
   useFrame((_, delta) => {
@@ -204,6 +221,8 @@ export function Karts({ race, modern, assist }: { race: DerbyRace; modern: boole
     });
     crowd?.end();
     if (!paused) sparks.update(dt);
+
+    lamp.intensity = modern ? (light.current?.night ?? 0) * 90 : 0;
 
     /* the antenna springs: back when you speed up, out in a turn, a jolt in a knock */
     antenna.pivot.visible = assist;
