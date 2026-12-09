@@ -1,5 +1,6 @@
-/* Carnival — Spring Carnival on the Mall between Baker and Doherty: the
-   Ferris wheel turning slowly at the west end (its cars hanging level,
+/* Carnival — Spring Carnival where it really is: Booth in two rows on the
+   College of Fine Arts parking lot, and the Ferris wheel on the CFA Lawn
+   beside it, turning slowly (its cars hanging level,
    its bulbs chasing round the rim at night), and the two rows of Booth,
    each house built to a theme with a lit sign over the door and windows
    that glow after dark, strings of bulbs swagged across the lane between
@@ -9,7 +10,7 @@ import { useEffect, useMemo } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { BOOTHS, THEMES, WHEEL, type Booth, type Theme } from './carnival';
+import { BOOTHS, THEMES, WHEEL, boothFront, wheelPoint, type Booth, type Theme } from './carnival';
 import { groundAt } from './world';
 import type { Lighting } from './graphics';
 
@@ -228,9 +229,16 @@ export function Carnival({ light }: { light: React.RefObject<Lighting> }) {
     // each booth, built at home and set down on the slope where it stands
     for (const b of BOOTHS) {
       const parts = boothParts(b);
-      const corners = [-1, 1].flatMap((sx) => [-1, 1].map((sz) => groundAt(b.x + (sx * b.w) / 2, b.z + (sz * b.d) / 2)));
+      const [c, sn] = [Math.cos(b.yaw), Math.sin(b.yaw)];
+      const corners = [-1, 1].flatMap((sx) =>
+        [-1, 1].map((sz) => {
+          const lx = (sx * b.w) / 2;
+          const lz = (sz * b.d) / 2;
+          return groundAt(b.x + lx * c + lz * sn, b.z - lx * sn + lz * c);
+        }),
+      );
       const y = Math.min(...corners);
-      m.compose(new THREE.Vector3(b.x, y, b.z), q.setFromAxisAngle(up, b.face > 0 ? 0 : Math.PI), new THREE.Vector3(1, 1, 1));
+      m.compose(new THREE.Vector3(b.x, y, b.z), q.setFromAxisAngle(up, b.yaw), new THREE.Vector3(1, 1, 1));
       for (const g of parts.paint) paint.push(g.applyMatrix4(m));
       for (const g of parts.glow) glow.push(g.applyMatrix4(m));
       // the sign's corner of the atlas
@@ -243,12 +251,12 @@ export function Carnival({ light }: { light: React.RefObject<Lighting> }) {
     // strings of bulbs across the lane, booth to booth, sagging a metre
     const bulbs: [THREE.Vector3, THREE.Color][] = [];
     const palette = ['#ffd27a', '#ff6b6b', '#7fd0ff', '#9cff7a', '#ffb3f0'].map((c) => new THREE.Color(c));
-    const north = BOOTHS.filter((b) => b.face > 0);
-    const south = BOOTHS.filter((b) => b.face < 0);
-    north.forEach((nb, i) => {
-      const sb = south[i];
-      const a = new THREE.Vector3(nb.x, groundAt(nb.x, nb.z) + GROUND + 0.4, nb.z + nb.d / 2);
-      const b = new THREE.Vector3(sb.x, groundAt(sb.x, sb.z) + GROUND + 0.4, sb.z - sb.d / 2);
+    // (the booths come in facing pairs, one either side of the aisle)
+    for (let i = 0; i + 1 < BOOTHS.length; i += 2) {
+      const [ax, az] = boothFront(BOOTHS[i]);
+      const [bx, bz] = boothFront(BOOTHS[i + 1]);
+      const a = new THREE.Vector3(ax, groundAt(ax, az) + GROUND + 0.4, az);
+      const b = new THREE.Vector3(bx, groundAt(bx, bz) + GROUND + 0.4, bz);
       const n = Math.round(a.distanceTo(b) / 0.7);
       for (let k = 1; k < n; k++) {
         const t = k / n;
@@ -256,11 +264,14 @@ export function Carnival({ light }: { light: React.RefObject<Lighting> }) {
         p.y -= Math.sin(Math.PI * t) * 1.1;
         bulbs.push([p, palette[(k + i) % palette.length]]);
       }
-    });
+    }
 
-    /* the Ferris wheel: a frame that turns, cars that hang level, legs */
+    /* the Ferris wheel: a frame that turns, cars that hang level, legs.
+       Built in its own frame (the axle along x, the ground at its foot at
+       0) and turned to face the midway */
     const W = WHEEL;
     const gy = groundAt(W.x, W.z);
+    const footY = (lx: number, lz: number) => groundAt(...wheelPoint(lx, lz)) - gy;
     const frame: THREE.BufferGeometry[] = [];
     const wheelBulbs: [THREE.Vector3, number][] = [];
     const hw = W.width / 2;
@@ -285,16 +296,17 @@ export function Carnival({ light }: { light: React.RefObject<Lighting> }) {
 
     const legs: THREE.BufferGeometry[] = [];
     for (const sx of [-1, 1]) {
-      const top = new THREE.Vector3(W.x + sx * (hw + 0.5), gy + W.axle, W.z);
-      for (const sz of [-1, 1]) legs.push(tint(rod(new THREE.Vector3(W.x + sx * W.width, groundAt(W.x + sx * W.width, W.z + sz * W.legs), W.z + sz * W.legs), top, 0.22, 8), '#e9e9e5'));
+      const top = new THREE.Vector3(sx * (hw + 0.5), W.axle, 0);
+      for (const sz of [-1, 1]) legs.push(tint(rod(new THREE.Vector3(sx * W.width, footY(sx * W.width, sz * W.legs), sz * W.legs), top, 0.22, 8), '#e9e9e5'));
       // a brace across each A
-      legs.push(tint(rod(new THREE.Vector3(W.x + sx * (W.width - 0.2), gy + 4, W.z - W.legs * 0.66), new THREE.Vector3(W.x + sx * (W.width - 0.2), gy + 4, W.z + W.legs * 0.66), 0.12, 6), '#e9e9e5'));
+      legs.push(tint(rod(new THREE.Vector3(sx * (W.width - 0.2), 4, -W.legs * 0.66), new THREE.Vector3(sx * (W.width - 0.2), 4, W.legs * 0.66), 0.12, 6), '#e9e9e5'));
     }
     // the axle, through both A-frames
-    legs.push(tint(rod(new THREE.Vector3(W.x - W.width - 0.4, gy + W.axle, W.z), new THREE.Vector3(W.x + W.width + 0.4, gy + W.axle, W.z), 0.18, 10), '#8a8a86'));
+    legs.push(tint(rod(new THREE.Vector3(-W.width - 0.4, W.axle, 0), new THREE.Vector3(W.width + 0.4, W.axle, 0), 0.18, 10), '#8a8a86'));
     // the boarding deck
-    legs.push(tint(box(4.2, 0.5, 3.6, W.x, gy + 0.25, W.z), '#7a6a5a'));
-    paint.push(...legs);
+    legs.push(tint(box(3.6, 0.6, 4.2, 0, 0.2, 0), '#7a6a5a'));
+    const standGeo = mergeGeometries(legs);
+    for (const g of legs) g.dispose();
 
     const car = mergeGeometries([
       tint(new THREE.CylinderGeometry(0.85, 0.75, 1.1, 10).translate(0, -1.35, 0), '#ffffff'),
@@ -329,11 +341,19 @@ export function Carnival({ light }: { light: React.RefObject<Lighting> }) {
     const carColours = ['#c41230', '#f2b705', '#1f4fa3', '#2a8c4a', '#ef6c1a', '#7b3fa0'].map((c) => new THREE.Color(c));
     for (let k = 0; k < W.cars; k++) cars.setColorAt(k, carColours[k % carColours.length]);
 
+    const stand = new THREE.Group();
+    stand.position.set(W.x, gy, W.z);
+    // its own x (the axle) along WHEEL's (ax, az)
+    stand.rotation.y = Math.atan2(-W.az, W.ax);
+    const standMesh = new THREE.Mesh(standGeo, mats.paint);
+    standMesh.castShadow = true;
+    standMesh.receiveShadow = true;
     const turning = new THREE.Group();
-    turning.position.set(W.x, gy + W.axle, W.z);
+    turning.position.set(0, W.axle, 0);
     const frameMesh = new THREE.Mesh(frameGeo, mats.frame);
     frameMesh.castShadow = true;
     turning.add(frameMesh, rimBulbs);
+    stand.add(standMesh, turning, cars);
     for (const o of [cars, lane]) {
       o.castShadow = o === cars;
       o.frustumCulled = false;
@@ -345,14 +365,14 @@ export function Carnival({ light }: { light: React.RefObject<Lighting> }) {
       glowGeo,
       signGeo,
       mats,
+      stand,
       turning,
       cars,
       lane,
       rimBulbs,
       wheelBulbs,
-      axle: new THREE.Vector3(W.x, gy + W.axle, W.z),
       dispose() {
-        for (const g of [paintGeo, glowGeo, signGeo, frameGeo, car, sphere]) g?.dispose();
+        for (const g of [paintGeo, glowGeo, signGeo, frameGeo, standGeo, car, sphere]) g?.dispose();
         mats.sign.map?.dispose();
         for (const m of Object.values(mats)) m.dispose();
         for (const i of [lane, rimBulbs, cars]) i.dispose();
@@ -368,11 +388,11 @@ export function Carnival({ light }: { light: React.RefObject<Lighting> }) {
     // the wheel turns, a lap a minute; its cars hang level as it does
     const angle = t * ((Math.PI * 2) / 60);
     built.turning.rotation.x = angle;
-    const { axle } = built;
     for (let k = 0; k < WHEEL.cars; k++) {
-      // (turning about x by `angle` carries a point at a to a − angle)
+      // (turning about x by `angle` carries a point at a to a − angle; the
+      // cars are in the wheel's own frame)
       const a = (k / WHEEL.cars) * Math.PI * 2 - angle;
-      tmp.m.makeTranslation(axle.x, axle.y + Math.sin(a) * WHEEL.radius, axle.z + Math.cos(a) * WHEEL.radius);
+      tmp.m.makeTranslation(0, WHEEL.axle + Math.sin(a) * WHEEL.radius, Math.cos(a) * WHEEL.radius);
       built.cars.setMatrixAt(k, tmp.m);
     }
     built.cars.instanceMatrix.needsUpdate = true;
@@ -396,8 +416,7 @@ export function Carnival({ light }: { light: React.RefObject<Lighting> }) {
       <mesh geometry={built.paintGeo ?? undefined} material={built.mats.paint} castShadow receiveShadow />
       <mesh geometry={built.glowGeo ?? undefined} material={built.mats.glow} />
       <mesh geometry={built.signGeo ?? undefined} material={built.mats.sign} receiveShadow />
-      <primitive object={built.turning} />
-      <primitive object={built.cars} />
+      <primitive object={built.stand} />
       <primitive object={built.lane} />
     </>
   );
