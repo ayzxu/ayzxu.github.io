@@ -1,0 +1,1027 @@
+/* Desktop Derby — the race window and its HUD. Classic: 1-bit, black on
+   white, pixel type, as the rest of System 1. Modern: floating glass over
+   the view (modern-glass.css's tokens), the view running up under the
+   title bar as the campus's does. */
+
+.derby-content {
+  position: relative;
+  min-height: 0;
+  margin: calc(-1 * var(--win-pad-y)) calc(-1 * var(--win-pad-x));
+  height: calc(100% + 2 * var(--win-pad-y));
+  overflow: hidden;
+  background: #ffffff;
+  outline: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  container-type: size;
+  --derby-ink: #000000;
+  --derby-paper: #ffffff;
+  --derby-top: 10px;
+  font-family: "VT323", monospace;
+}
+
+.derby-content:focus-visible {
+  outline: 2px dotted #000000;
+  outline-offset: -5px;
+}
+
+.derby-canvas {
+  position: absolute !important;
+  inset: 0;
+}
+
+/* --- The HUD ------------------------------------------------------------------ */
+
+.derby-hud {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.derby-hud[hidden] {
+  display: none;
+}
+
+.derby-hud > *,
+.derby-lights,
+.derby-banner {
+  position: absolute;
+}
+
+.derby-place,
+.derby-lap,
+.derby-clock,
+.derby-item,
+.derby-meter,
+.derby-standings,
+.derby-map,
+.derby-wrong {
+  margin: 0;
+  background: var(--derby-paper);
+  border: 2px solid var(--derby-ink);
+  color: var(--derby-ink);
+}
+
+.derby-place {
+  top: var(--derby-top);
+  left: 10px;
+  padding: 6px 10px 4px;
+  font-family: "Press Start 2P", monospace;
+  line-height: 1;
+}
+
+.derby-place b {
+  font-size: 28px;
+}
+
+.derby-place small {
+  font-size: 11px;
+}
+
+.derby-lap {
+  top: calc(var(--derby-top) + 52px);
+  left: 10px;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 4px 8px;
+  font-family: "Press Start 2P", monospace;
+}
+
+.derby-lap small {
+  font-size: 8px;
+  text-transform: uppercase;
+}
+
+.derby-lap b {
+  font-size: 13px;
+}
+
+.derby-clock {
+  top: var(--derby-top);
+  right: 10px;
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+  padding: 6px 10px;
+}
+
+.derby-clock b {
+  font-family: "Press Start 2P", monospace;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.derby-clock small {
+  font-size: 16px;
+  line-height: 1;
+}
+
+/* the item slot: empty until items arrive */
+.derby-item {
+  top: var(--derby-top);
+  left: 50%;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  width: 58px;
+  padding: 5px 0 3px;
+  transform: translateX(-50%);
+}
+
+.derby-item span {
+  width: 36px;
+  height: 36px;
+  border: 2px dashed var(--derby-ink);
+  background: repeating-conic-gradient(#000 0 25%, #fff 0 50%) 0 0 / 4px 4px;
+  opacity: 0.25;
+}
+
+.derby-item small {
+  font-family: "Press Start 2P", monospace;
+  font-size: 7px;
+  text-transform: uppercase;
+}
+
+.derby-standings {
+  top: calc(var(--derby-top) + 92px);
+  left: 10px;
+  display: grid;
+  gap: 1px;
+  min-width: 128px;
+  padding: 4px 6px;
+  list-style: none;
+  font-size: 16px;
+  line-height: 1.05;
+}
+
+.derby-standings li {
+  white-space: nowrap;
+}
+
+.derby-standings li[data-you="yes"] {
+  background: var(--derby-ink);
+  color: var(--derby-paper);
+}
+
+.derby-meter {
+  bottom: 10px;
+  left: 10px;
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: center;
+  gap: 4px 10px;
+  width: 210px;
+  padding: 6px 10px;
+  --charge: 0;
+}
+
+.derby-meter b {
+  font-family: "Press Start 2P", monospace;
+  font-size: 8px;
+  text-transform: uppercase;
+}
+
+.derby-meter small {
+  justify-self: end;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.derby-meter-bar {
+  position: relative;
+  grid-column: 1 / -1;
+  height: 10px;
+  border: 2px solid var(--derby-ink);
+  overflow: hidden;
+}
+
+.derby-meter-bar i {
+  position: absolute;
+  inset: 0;
+  transform-origin: left;
+  transform: scaleX(var(--charge));
+  background: var(--derby-ink);
+}
+
+.derby-meter-bar em {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--derby-paper);
+  mix-blend-mode: difference;
+}
+
+/* classic: the tiers as denser and denser dither */
+.derby-meter[data-state="tier1"] .derby-meter-bar i {
+  background: repeating-conic-gradient(#000 0 25%, #fff 0 50%) 0 0 / 4px 4px;
+}
+
+.derby-meter[data-state="tier2"] .derby-meter-bar i {
+  background: repeating-linear-gradient(90deg, #000 0 3px, #fff 3px 4px);
+}
+
+.derby-meter[data-state="boost"] {
+  animation: derby-flash 0.18s steps(2) infinite;
+}
+
+.derby-map {
+  right: 10px;
+  bottom: 10px;
+  width: 150px;
+  height: 150px;
+}
+
+.derby-wrong {
+  top: 32%;
+  left: 50%;
+  padding: 8px 14px;
+  transform: translateX(-50%);
+  font-family: "Press Start 2P", monospace;
+  font-size: 18px;
+  text-transform: uppercase;
+  animation: derby-flash 0.5s steps(2) infinite;
+}
+
+.derby-wrong[hidden] {
+  display: none;
+}
+
+@keyframes derby-flash {
+  50% {
+    background: var(--derby-ink);
+    color: var(--derby-paper);
+  }
+}
+
+/* --- The lights, and what the race says ------------------------------------------- */
+
+.derby-lights {
+  top: calc(var(--derby-top) + 70px);
+  left: 50%;
+  display: flex;
+  gap: 12px;
+  padding: 10px 14px;
+  transform: translateX(-50%);
+  background: var(--derby-ink);
+  border: 2px solid var(--derby-ink);
+}
+
+.derby-lights i {
+  width: 30px;
+  height: 30px;
+  border: 3px solid var(--derby-paper);
+  border-radius: 50%;
+}
+
+.derby-lights i.on {
+  background: var(--derby-paper);
+}
+
+.derby-banner {
+  top: 42%;
+  left: 50%;
+  margin: 0;
+  padding: 10px 18px;
+  background: var(--derby-paper);
+  border: 3px solid var(--derby-ink);
+  box-shadow: 4px 4px 0 var(--derby-ink);
+  color: var(--derby-ink);
+  font-family: "Press Start 2P", monospace;
+  font-size: 22px;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  animation: derby-stamp 0.28s cubic-bezier(0.2, 1.6, 0.4, 1) both;
+}
+
+.derby-banner-count,
+.derby-banner-go {
+  padding: 8px 22px;
+  font-size: 52px;
+}
+
+.derby-banner-go,
+.derby-banner-finish {
+  background: var(--derby-ink);
+  color: var(--derby-paper);
+}
+
+@keyframes derby-stamp {
+  from {
+    transform: translate(-50%, -50%) scale(2.2);
+    opacity: 0;
+  }
+}
+
+/* into the race: checks flipping away */
+.derby-wipe {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  grid-template-rows: repeat(8, 1fr);
+  pointer-events: none;
+}
+
+.derby-wipe span {
+  animation: derby-flip 0.32s ease-in both;
+}
+
+.derby-wipe .light {
+  background: #ffffff;
+}
+
+.derby-wipe .dark {
+  background: #000000;
+}
+
+@keyframes derby-flip {
+  to {
+    transform: scaleY(0);
+  }
+}
+
+/* --- Panels: the title card, pause, results ------------------------------------------- */
+
+.derby-panel {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 2;
+  display: grid;
+  gap: 10px;
+  width: min(560px, calc(100% - 24px));
+  max-height: calc(100% - 24px);
+  overflow: auto;
+  padding: 16px 18px;
+  transform: translate(-50%, -50%);
+  background: #ffffff;
+  border: 2px solid #000000;
+  box-shadow: 4px 4px 0 #000000;
+  color: #000000;
+  font-size: 18px;
+  line-height: 1.15;
+}
+
+.derby-panel h2 {
+  margin: 0;
+  font-family: "Press Start 2P", monospace;
+  font-size: 14px;
+}
+
+.derby-logo {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 14px;
+  margin: 0;
+  padding-bottom: 10px;
+  font-family: "Press Start 2P", monospace;
+  font-size: clamp(20px, 6cqw, 34px);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background: repeating-conic-gradient(#000 0 25%, #fff 0 50%) bottom / 12px 12px no-repeat;
+  background-size: 12px 12px;
+  background-repeat: repeat-x;
+}
+
+.derby-logo span:last-child {
+  padding: 0 6px;
+  background: #000000;
+  color: #ffffff;
+}
+
+.derby-track {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  text-align: center;
+}
+
+.derby-track b {
+  font-family: "Press Start 2P", monospace;
+  font-size: 11px;
+}
+
+.derby-track small {
+  font-size: 16px;
+}
+
+.derby-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.derby-grid li {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0 6px;
+  padding: 4px 6px;
+  border: 1px solid #000000;
+}
+
+.derby-grid li[data-you="yes"] {
+  border-width: 2px;
+  padding: 3px 5px;
+}
+
+.derby-grid-slot {
+  grid-row: span 2;
+  align-self: center;
+  font-family: "Press Start 2P", monospace;
+  font-size: 9px;
+}
+
+.derby-grid b {
+  font-size: 18px;
+  font-weight: normal;
+}
+
+.derby-grid small {
+  font-size: 15px;
+  opacity: 0.8;
+}
+
+.derby-records,
+.derby-tip,
+.derby-controls,
+.derby-laps {
+  margin: 0;
+  text-align: center;
+}
+
+.derby-tip {
+  font-size: 15px;
+  opacity: 0.8;
+}
+
+.derby-controls {
+  font-size: 16px;
+}
+
+.derby-controls kbd {
+  display: inline-block;
+  min-width: 1.4em;
+  padding: 0 3px;
+  border: 1px solid currentColor;
+  font: inherit;
+  text-align: center;
+}
+
+.derby-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+
+.derby-go {
+  min-width: 160px;
+}
+
+.derby-pause {
+  width: min(420px, calc(100% - 24px));
+  text-align: center;
+}
+
+.derby-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.derby-table th,
+.derby-table td {
+  padding: 2px 6px;
+  border-bottom: 1px solid #000000;
+  text-align: left;
+}
+
+.derby-table th {
+  font-family: "Press Start 2P", monospace;
+  font-size: 8px;
+  font-weight: normal;
+  text-transform: uppercase;
+}
+
+.derby-table tr[data-you="yes"] td {
+  background: #000000;
+  color: #ffffff;
+}
+
+.derby-chip {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 6px;
+  border: 1px solid currentColor;
+  vertical-align: 1px;
+}
+
+.derby-new {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 4px;
+  background: #000000;
+  color: #ffffff;
+  font-weight: normal;
+}
+
+/* --- Touch ------------------------------------------------------------------------------ */
+
+.derby-touch {
+  position: absolute;
+  inset: auto 0 0 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  padding: 10px;
+  pointer-events: none;
+}
+
+.derby-touch > * {
+  pointer-events: auto;
+}
+
+.derby-touch-steer,
+.derby-touch-pedals {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.derby-touch-btn {
+  width: 66px;
+  height: 66px;
+  border: 2px solid #000000;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.85);
+  color: #000000;
+  font-family: "Press Start 2P", monospace;
+  font-size: 10px;
+  touch-action: none;
+}
+
+.derby-touch-btn.is-big {
+  width: 84px;
+  height: 84px;
+}
+
+@container (max-width: 420px) {
+  .derby-touch-btn {
+    width: 56px;
+    height: 56px;
+  }
+
+  .derby-touch-btn.is-big {
+    width: 72px;
+    height: 72px;
+  }
+
+  .derby-touch-steer,
+  .derby-touch-pedals {
+    gap: 6px;
+  }
+}
+
+.derby-touch-btn:active {
+  background: #000000;
+  color: #ffffff;
+}
+
+.derby-touch-pause {
+  position: absolute;
+  top: var(--derby-top);
+  left: calc(50% + 42px);
+  width: 40px;
+  height: 40px;
+  border: 2px solid #000000;
+  background: #ffffff;
+  font-family: "Press Start 2P", monospace;
+  font-size: 10px;
+}
+
+/* on a touch screen the meter and the map make way for the buttons */
+.derby-content.is-touch .derby-meter {
+  bottom: auto;
+  top: calc(var(--derby-top) + 80px);
+  left: auto;
+  right: 10px;
+  width: 150px;
+}
+
+.derby-content.is-touch .derby-map {
+  bottom: auto;
+  top: calc(var(--derby-top) + 150px);
+  width: 110px;
+  height: 110px;
+}
+
+.derby-content.is-touch .derby-standings {
+  display: none;
+}
+
+/* a small window: the HUD tightens up */
+@container (max-width: 560px) {
+  .derby-place b {
+    font-size: 20px;
+  }
+
+  .derby-standings,
+  .derby-clock small:last-child {
+    display: none;
+  }
+
+  .derby-map {
+    width: 110px;
+    height: 110px;
+  }
+
+  .derby-meter {
+    width: 150px;
+  }
+
+  .derby-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .derby-banner-count,
+  .derby-banner-go {
+    font-size: 38px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .derby-banner,
+  .derby-wrong,
+  .derby-meter[data-state="boost"] {
+    animation: none;
+  }
+}
+
+/* --- Modern: glass -------------------------------------------------------------------------- */
+
+:root[data-theme="modern"] .derby-content {
+  margin-top: calc(-1 * (var(--win-pad-y) + var(--m-titlebar-h)));
+  height: calc(100% + 2 * var(--win-pad-y) + var(--m-titlebar-h));
+  background: #c9d7e4;
+  --derby-top: calc(var(--m-titlebar-h) + 10px);
+  font-family: var(--m-font);
+}
+
+:root[data-theme="modern"] .derby-content:focus-visible {
+  outline: none;
+  box-shadow: inset var(--m-focus-ring);
+}
+
+:root[data-theme="modern"] :is(.derby-place, .derby-lap, .derby-clock, .derby-item, .derby-meter, .derby-standings, .derby-map, .derby-wrong, .derby-banner) {
+  border: 0;
+  border-radius: 16px;
+  background: var(--lg-tint-text);
+  -webkit-backdrop-filter: var(--lg-backdrop-text);
+  backdrop-filter: var(--lg-backdrop-text);
+  box-shadow: var(--lg-rim), var(--lg-edge), var(--lg-lift-small);
+  color: var(--m-label);
+  font-family: var(--m-font);
+}
+
+:root[data-theme="modern"] :is(.derby-place, .derby-lap b, .derby-clock b, .derby-wrong, .derby-banner, .derby-meter b, .derby-item small, .derby-lap small) {
+  font-family: var(--m-font);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+:root[data-theme="modern"] .derby-place b {
+  font-size: 34px;
+}
+
+:root[data-theme="modern"] .derby-place small {
+  font-size: 15px;
+  color: var(--m-label-2);
+}
+
+:root[data-theme="modern"] .derby-lap {
+  top: calc(var(--derby-top) + 56px);
+  border-radius: var(--m-radius-pill);
+  padding: 4px 12px;
+}
+
+:root[data-theme="modern"] .derby-lap small {
+  font-size: 11px;
+  color: var(--m-label-2);
+}
+
+:root[data-theme="modern"] .derby-lap b {
+  font-size: 17px;
+}
+
+:root[data-theme="modern"] .derby-clock b {
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+}
+
+:root[data-theme="modern"] .derby-clock small {
+  font-size: 12px;
+  color: var(--m-label-2);
+}
+
+:root[data-theme="modern"] .derby-item span {
+  border: 2px dashed var(--m-label-2);
+  border-radius: 10px;
+  background: none;
+  opacity: 0.6;
+}
+
+:root[data-theme="modern"] .derby-item small {
+  font-size: 10px;
+  color: var(--m-label-2);
+}
+
+:root[data-theme="modern"] .derby-standings {
+  top: calc(var(--derby-top) + 96px);
+  padding: 6px 8px;
+  font-size: 13px;
+  gap: 3px;
+}
+
+:root[data-theme="modern"] .derby-standings li {
+  padding: 1px 6px 1px 4px;
+  border-left: 4px solid var(--racer);
+  border-radius: 4px;
+}
+
+:root[data-theme="modern"] .derby-standings li[data-you="yes"] {
+  background: var(--racer);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+:root[data-theme="modern"] .derby-meter b {
+  font-size: 12px;
+}
+
+:root[data-theme="modern"] .derby-meter small {
+  font-size: 13px;
+  color: var(--m-label-2);
+}
+
+:root[data-theme="modern"] .derby-meter-bar {
+  height: 8px;
+  border: 0;
+  border-radius: 4px;
+  background: rgba(127, 127, 127, 0.25);
+}
+
+:root[data-theme="modern"] .derby-meter-bar i {
+  border-radius: 4px;
+  background: #9aa3ad;
+}
+
+:root[data-theme="modern"] .derby-meter-bar em {
+  background: rgba(255, 255, 255, 0.85);
+  mix-blend-mode: normal;
+}
+
+:root[data-theme="modern"] .derby-meter[data-state="tier1"] .derby-meter-bar i {
+  background: #3fa9ff;
+}
+
+:root[data-theme="modern"] .derby-meter[data-state="tier2"] .derby-meter-bar i {
+  background: #ff8a1f;
+}
+
+:root[data-theme="modern"] .derby-meter[data-state="tier3"] .derby-meter-bar i {
+  background: #c74bff;
+}
+
+:root[data-theme="modern"] .derby-meter[data-state="boost"] {
+  animation: none;
+}
+
+:root[data-theme="modern"] .derby-meter[data-state="boost"] .derby-meter-bar i {
+  background: linear-gradient(90deg, #ff3b30, #ffcc00);
+}
+
+:root[data-theme="modern"] .derby-map {
+  border-radius: 20px;
+}
+
+:root[data-theme="modern"] .derby-wrong {
+  background: #e0344f;
+  color: #ffffff;
+  animation: derby-pulse 0.6s ease-in-out infinite alternate;
+}
+
+@keyframes derby-pulse {
+  to {
+    transform: translateX(-50%) scale(1.08);
+  }
+}
+
+:root[data-theme="modern"] .derby-lights {
+  border: 0;
+  border-radius: 999px;
+  background: rgba(20, 22, 28, 0.82);
+  box-shadow: var(--lg-lift-small);
+}
+
+:root[data-theme="modern"] .derby-lights i {
+  border: 0;
+  background: #3a3d44;
+}
+
+:root[data-theme="modern"] .derby-lights i.on {
+  background: #ff3b30;
+  box-shadow: 0 0 16px #ff3b30;
+}
+
+:root[data-theme="modern"] .derby-banner {
+  border-radius: 22px;
+  font-size: 28px;
+}
+
+:root[data-theme="modern"] :is(.derby-banner-count, .derby-banner-go) {
+  font-size: 64px;
+  border-radius: 30px;
+}
+
+:root[data-theme="modern"] .derby-banner-go {
+  background: #34c759;
+  color: #ffffff;
+}
+
+:root[data-theme="modern"] .derby-banner-final {
+  background: #ffcc00;
+}
+
+:root[data-theme="modern"] .derby-banner-finish {
+  background: #c41230;
+  color: #ffffff;
+}
+
+:root[data-theme="modern"] .derby-banner-good {
+  color: #2fa55a;
+}
+
+:root[data-theme="modern"] .derby-banner-bad {
+  color: #e0344f;
+}
+
+:root[data-theme="modern"] .derby-wipe .light {
+  background: #f4f1ea;
+}
+
+:root[data-theme="modern"] .derby-wipe .dark {
+  background: #1c1d21;
+}
+
+:root[data-theme="modern"] .derby-panel {
+  /* clear of the title bar the view runs up under */
+  top: calc(50% + var(--m-titlebar-h) / 2);
+  max-height: calc(100% - var(--m-titlebar-h) - 24px);
+  border: 0;
+  border-radius: 22px;
+  background: var(--lg-tint-text);
+  -webkit-backdrop-filter: var(--lg-backdrop-text);
+  backdrop-filter: var(--lg-backdrop-text);
+  box-shadow: var(--lg-rim), var(--lg-edge), var(--lg-lift);
+  color: var(--m-label);
+  font-family: var(--m-font);
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+:root[data-theme="modern"] .derby-panel h2 {
+  font-family: var(--m-font);
+  font-size: 20px;
+  font-weight: 700;
+}
+
+:root[data-theme="modern"] .derby-logo {
+  font-family: var(--m-font);
+  font-size: clamp(28px, 8cqw, 46px);
+  font-weight: 800;
+  font-style: italic;
+  letter-spacing: -0.03em;
+  background: repeating-conic-gradient(#1c1d21 0 25%, #f4f1ea 0 50%) bottom / 10px 10px repeat-x;
+  padding-bottom: 14px;
+}
+
+:root[data-theme="modern"] .derby-logo span:last-child {
+  border-radius: 8px;
+  background: #c41230;
+}
+
+:root[data-theme="modern"] .derby-track b {
+  font-family: var(--m-font);
+  font-size: 16px;
+}
+
+:root[data-theme="modern"] .derby-track small,
+:root[data-theme="modern"] .derby-tip {
+  font-size: 13px;
+  color: var(--m-label-2);
+}
+
+:root[data-theme="modern"] .derby-grid li {
+  border: 0;
+  border-left: 5px solid var(--racer);
+  border-radius: 10px;
+  background: rgba(127, 127, 127, 0.12);
+}
+
+:root[data-theme="modern"] .derby-grid li[data-you="yes"] {
+  padding: 4px 6px;
+  background: rgba(196, 18, 48, 0.14);
+}
+
+:root[data-theme="modern"] .derby-grid-slot {
+  font-family: var(--m-font);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--m-label-2);
+}
+
+:root[data-theme="modern"] .derby-grid b {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+:root[data-theme="modern"] .derby-grid small {
+  font-size: 12px;
+  color: var(--m-label-2);
+  opacity: 1;
+}
+
+:root[data-theme="modern"] .derby-controls {
+  font-size: 12px;
+  color: var(--m-label-2);
+}
+
+:root[data-theme="modern"] .derby-controls kbd {
+  border-radius: 5px;
+  background: rgba(127, 127, 127, 0.15);
+  border-color: transparent;
+  font-weight: 600;
+}
+
+:root[data-theme="modern"] .derby-table th {
+  font-family: var(--m-font);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--m-label-2);
+}
+
+:root[data-theme="modern"] .derby-table th,
+:root[data-theme="modern"] .derby-table td {
+  padding: 5px 8px;
+  border-bottom: 1px solid rgba(127, 127, 127, 0.2);
+}
+
+:root[data-theme="modern"] .derby-table tr[data-you="yes"] td {
+  background: rgba(196, 18, 48, 0.12);
+  color: inherit;
+  font-weight: 600;
+}
+
+:root[data-theme="modern"] .derby-chip {
+  border: 0;
+  border-radius: 50%;
+  background: var(--racer);
+}
+
+:root[data-theme="modern"] .derby-new {
+  border-radius: 6px;
+  background: #c41230;
+  font-weight: 600;
+}
+
+:root[data-theme="modern"] .derby-touch-btn {
+  border: 0;
+  background: var(--lg-shine), var(--lg-tint);
+  -webkit-backdrop-filter: var(--lg-backdrop);
+  backdrop-filter: var(--lg-backdrop);
+  box-shadow: var(--lg-rim), var(--lg-body), var(--lg-edge), var(--lg-lift);
+  color: var(--m-label);
+  font-family: var(--m-font);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+:root[data-theme="modern"] .derby-touch-btn:active {
+  background: var(--lg-glass-on-sheet-hover);
+}
+
+:root[data-theme="modern"] .derby-touch-pause {
+  border: 0;
+  border-radius: 50%;
+  background: var(--lg-tint-text);
+  box-shadow: var(--lg-rim), var(--lg-edge);
+}
