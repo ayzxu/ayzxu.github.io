@@ -87,6 +87,12 @@ export default function DerbyWindow() {
 
   /* --- Full screen: the race alone, filling the display --------------------- */
   const [full, setFull] = useState(false);
+  // the race now (a new one for each track chosen), for the listener below,
+  // which lives as long as the window: choosing a track mustn't leave full screen
+  const current = useRef(race);
+  useEffect(() => {
+    current.current = race;
+  }, [race]);
   useEffect(() => {
     const el = root.current;
     const onChange = () => {
@@ -96,15 +102,17 @@ export default function DerbyWindow() {
       else {
         keyboardLock()?.unlock?.();
         // thrown out of full screen mid-race (Esc, where the browser keeps it): paused
-        if (race.phase === 'racing' || race.phase === 'countdown') race.setPaused(true);
+        const r = current.current;
+        if (r.phase === 'racing' || r.phase === 'countdown') r.setPaused(true);
       }
     };
     document.addEventListener('fullscreenchange', onChange);
     return () => {
       document.removeEventListener('fullscreenchange', onChange);
+      // only when the window closes
       if (el && document.fullscreenElement === el) void document.exitFullscreen().catch(() => {});
     };
-  }, [race]);
+  }, []);
   const toggleFull = () => {
     const el = root.current;
     if (!el) return;
