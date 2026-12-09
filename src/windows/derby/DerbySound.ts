@@ -200,6 +200,9 @@ export class DerbyAudio {
       case 'stall':
         this.note(98, 0, 0.5, 0.18, 'sawtooth');
         break;
+      case 'stunt':
+        [784, 988, 1175, 1568].forEach((f, k) => this.note(f, k * 0.05, 0.08, 0.08));
+        break;
       case 'rescue':
         this.note(1568, 0, 0.05, 0.08);
         this.note(2093, 0.07, 0.08, 0.08);

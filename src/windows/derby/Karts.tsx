@@ -131,7 +131,8 @@ export function Karts({ race, modern }: { race: DerbyRace; modern: boolean }) {
       // lifted: up on the pointer, and back down
       const lift = r.rescue > 0 ? Math.sin(Math.min(1, (1.4 - r.rescue) / 1.4) * Math.PI) * 3.2 : 0;
       rig.root.position.set(g.x, g.y + lift, g.z);
-      rig.root.rotation.set(-g.pitch, g.heading + g.slide + Math.PI, -g.lean, 'YXZ');
+      // (the slide drawn a little short of the physics', so a drift reads as a slide, not a spin)
+      rig.root.rotation.set(-g.pitch, g.heading + g.slide * 0.8 + Math.PI, -g.lean, 'YXZ');
       const angle = g.drift ? -g.drift * spec.steerAngle * 0.65 + g.steer * 0.12 : g.steer * spec.steerAngle;
       for (const s of rig.steer) s.rotation.y += (angle - s.rotation.y) * Math.min(1, dt * 14);
       if (rig.steeringWheel) rig.steeringWheel.rotation.y = rig.steer[0].rotation.y * 2.6;
