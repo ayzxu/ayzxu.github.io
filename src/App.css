@@ -4210,6 +4210,11 @@
   display: none !important;
 }
 
+/* gliding, with the fuel gauge under it */
+.campus-hop-jet {
+  bottom: 78px;
+}
+
 /* The jetpack's fuel */
 .campus-fuel {
   --fuel: 1;
@@ -4514,6 +4519,10 @@
   .campus-fuel {
     bottom: auto;
     top: 10px;
+  }
+
+  .campus-hop-jet {
+    top: 44px;
   }
 
   .campus-speedo {

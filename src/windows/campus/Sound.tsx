@@ -726,6 +726,26 @@ class Soundscape {
         [880, 1319].forEach((f, i) => sy.tone(o, t + 0.12 + i * 0.09, { type: 'triangle', f, gain: 0.06, decay: 0.3 }));
         length = 0.8;
         break;
+      case 'wings':
+        // fabric catching the air: a snap, and a rush
+        sy.burst(o, t, { type: 'bandpass', f: 2400, q: 1.6, gain: 0.2, decay: 0.03 });
+        sy.burst(o, t + 0.05, { type: 'bandpass', f: 1300, q: 1.2, gain: 0.12, decay: 0.04 });
+        sy.burst(o, t, { type: 'bandpass', f: 500, f2: 1400, q: 0.8, gain: 0.1, attack: 0.05, decay: 0.35 });
+        length = 0.6;
+        break;
+      case 'buzzer':
+        [196, 247].forEach((f) => sy.tone(o, t, { type: 'square', f, gain: 0.05, attack: 0.01, decay: 0.9 }));
+        length = 1.2;
+        break;
+      case 'cheer': {
+        const g = clamp(k, 0.3, 1.5);
+        // a crowd: a swell of noise in the voice band, and a couple of whoops
+        sy.burst(o, t, { type: 'bandpass', f: 900, f2: 1300, q: 0.7, gain: 0.12 * g, attack: 0.15, decay: 0.9 });
+        sy.burst(o, t + 0.1, { type: 'bandpass', f: 2200, f2: 1600, q: 2, gain: 0.05 * g, attack: 0.08, decay: 0.5 });
+        [620, 760].forEach((f, i) => sy.tone(o, t + 0.1 + i * 0.22, { type: 'sine', f, f2: f * 1.4, gain: 0.025 * g, attack: 0.04, decay: 0.25 }));
+        length = 1.4;
+        break;
+      }
       case 'doink':
         sy.clang(o, t, 620, 0.3, 1.1);
         sy.clang(o, t, 931, 0.12, 0.7);

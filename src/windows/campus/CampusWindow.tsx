@@ -870,6 +870,7 @@ export default function CampusWindow() {
     }
     if (!MOVE_KEYS.has(e.code)) return;
     e.preventDefault();
+    if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && !e.repeat) s.glideAsk = true;
     s.keys.add(e.code);
   };
   const onKeyUp = (e: React.KeyboardEvent) => player.current.keys.delete(e.code);
@@ -965,7 +966,7 @@ export default function CampusWindow() {
       ? `${locked ? 'Move the mouse' : 'Click, then move the mouse'} to turn and climb · scroll to zoom`
       : mode === 'ride'
         ? `${locked ? '' : 'Click to look around · '}W go · S brake · A D steer · hold Shift to drift, let go to boost · E get off${locked ? (full ? ' · Esc pauses' : ' · Esc frees the cursor') : ''}`
-        : `${locked ? '' : 'Click to look around · '}WASD run · Shift sprint · Space ${jetOn ? 'jump, hold to fly' : 'jump (hold it and swap A/D in the air to bhop)'} · F throw · E ride · J jetpack · V view · P photo · M ${muted ? 'unmute' : 'mute'}${locked ? (full ? ' · Esc pauses' : ' · Esc frees the cursor') : ''}`;
+        : `${locked ? '' : 'Click to look around · '}WASD run · Shift sprint · Space ${jetOn ? 'jump, hold to fly, Shift in the air to glide' : 'jump (hold it and swap A/D in the air to bhop)'} · F throw · E ride · J jetpack · V view · P photo · M ${muted ? 'unmute' : 'mute'}${locked ? (full ? ' · Esc pauses' : ' · Esc frees the cursor') : ''}`;
 
   return (
     <div
@@ -976,7 +977,7 @@ export default function CampusWindow() {
       aria-roledescription="3D campus"
       aria-label={
         mode === 'walk'
-          ? 'Carnegie Mellon campus. Click to look around with the mouse; Escape gives the cursor back. Run with W A S D or the arrow keys, hold Shift to sprint, Space to jump (hold it and swap between A and D in the air to bunny hop, faster with every hop), F to throw a snowball, E to ride, J for the jetpack, G for the garage, V to switch between the view from behind and first person, P for photo mode, M to mute.'
+          ? 'Carnegie Mellon campus. Click to look around with the mouse; Escape gives the cursor back. Run with W A S D or the arrow keys, hold Shift to sprint, Space to jump (hold it and swap between A and D in the air to bunny hop, faster with every hop), F to throw a snowball, E to ride, J for the jetpack (in the air with it on, Shift opens its wings to glide: look down to dive, up to climb, Space to boost), G for the garage, V to switch between the view from behind and first person, P for photo mode, M to mute.'
           : mode === 'ride'
             ? 'Carnegie Mellon campus, riding. W to go, S to brake, A and D to steer; hold Shift while steering to drift and let go to boost. E to get off.'
             : 'Carnegie Mellon campus, flyover. Move the mouse to turn and climb; scroll to come closer.'
@@ -1468,7 +1469,7 @@ export default function CampusWindow() {
 
         {mode === 'walk' && !panel && !shooting && (
           <div
-            className="campus-speedo campus-hop"
+            className={`campus-speedo campus-hop${jetOn ? ' campus-hop-jet' : ''}`}
             aria-hidden
             hidden
             ref={(el) => {
@@ -1617,6 +1618,18 @@ export default function CampusWindow() {
                   <button type="button" className="mac-button" {...holdKey('Space', () => (player.current.jump = true))}>
                     {jetOn ? 'Jump / fly' : 'Jump'}
                   </button>
+                  {jetOn && (
+                    <button
+                      type="button"
+                      className="mac-button"
+                      onPointerDown={(e) => {
+                        e.preventDefault();
+                        player.current.glideAsk = true;
+                      }}
+                    >
+                      Glide
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="mac-button"

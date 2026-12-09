@@ -53,10 +53,12 @@ import { Sound } from './Sound';
 import { sfx } from './sfx';
 import { sim } from './sim';
 import { PHOTO_FOV, photo } from './photo';
-import { animateRunner, buildRunner, fitRig, poseFigure, poseRider, poseSeated, poseThrow, SEAT_HIPS, type FigureRest, type PlayerState, type RunnerAnim } from './runner';
+import { animateRunner, buildRunner, fitRig, poseFigure, poseRider, poseSeated, poseGlider, poseThrow, SEAT_HIPS, type FigureRest, type PlayerState, type RunnerAnim } from './runner';
 import { chessLive, lastMover } from '../../lib/chessLive';
 import { HumanCrowd, loadHumans } from './humans';
 import { airSteer, HOP_WINDOW, strafeGain } from './hop';
+import { flightPitch, foldWings, GLIDE_MIN_HEIGHT, openWings, stepGlide } from './glide';
+import { Contrail } from './contrail';
 import { SkidMarks } from './skids';
 import { paintCanvas, type FencePaint } from './fencePaint';
 import { ChessTable } from './ChessTable';
@@ -238,6 +240,8 @@ export default function CampusScene({
 
 /* --- The HUD's live numbers ------------------------------------------------------- */
 
+/** a touch screen: the HUD names its buttons rather than keys */
+const COARSE = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
 const DRIFT_LABEL = ['Drift', 'Mini-turbo', 'Super mini-turbo', 'Ultra mini-turbo'];
 
 function HudFeed({ player, hud }: { player: React.RefObject<PlayerState>; hud: React.RefObject<HudEls> }) {
@@ -262,9 +266,24 @@ function HudFeed({ player, hud }: { player: React.RefObject<PlayerState>; hud: R
     }
     if (h.hop) {
       // shown while a chain's going, or while it's still carrying you
-      const shown = s.mode === 'walk' && !s.jet.equipped && (s.hop.chain > 0 || s.speed > 13.5);
+      // or gliding (its air speed and height), or up on the jetpack with room
+      // to open the wings
+      const g = s.glide;
+      const up = s.y - groundAt(s.x, s.z);
+      const wings = s.mode === 'walk' && s.jet.equipped && (g.on || (s.airborne && up > GLIDE_MIN_HEIGHT + 1));
+      const shown = wings || (s.mode === 'walk' && !s.jet.equipped && (s.hop.chain > 0 || s.speed > 13.5));
       if (shown !== l.hopShown) h.hop.hidden = !(l.hopShown = shown);
-      if (shown) {
+      if (wings) {
+        const speed = String(Math.round((g.on ? g.speed : Math.hypot(s.vx, s.vy, s.vz)) * 3.6));
+        if (h.hopSpeed && speed !== l.hopSpeed) h.hopSpeed.textContent = l.hopSpeed = speed;
+        const chain = g.on ? `Gliding · ${Math.max(0, Math.round(up))} m` : COARSE ? 'Tap Glide: open wings' : 'Shift: open wings';
+        const state = g.on ? (g.boost > 0.3 ? 'boost' : g.climb < -0.5 ? 'tier2' : 'tier1') : '';
+        if (h.hopChain && chain + state !== l.hop) {
+          l.hop = chain + state;
+          h.hopChain.textContent = chain;
+          h.hopChain.dataset.state = state;
+        }
+      } else if (shown) {
         const speed = String(Math.round(s.speed * 3.6));
         if (h.hopSpeed && speed !== l.hopSpeed) h.hopSpeed.textContent = l.hopSpeed = speed;
         // lit up while strafing is speeding you up
@@ -1320,6 +1339,10 @@ function Runner({
   const prints = useMemo(() => new SkidMarks({ colour: SNOW_MARK, lit: true, count: 600 }), []);
   useEffect(() => () => prints.dispose(), [prints]);
   const printClock = useRef(0);
+  // vapour off the wingtips, gliding fast
+  const trails = useMemo(() => [new Contrail(), new Contrail()], []);
+  useEffect(() => () => trails.forEach((t) => t.dispose()), [trails]);
+  const { camera } = useThree();
   // a move of yours at the chess table: the reach out to the board
   const chessSeen = useRef(chessLive.version);
   const chessReach = useRef(1);
@@ -1393,6 +1416,26 @@ function Runner({
     const before = anim.current.phase;
     animateRunner(rig, anim.current, s.mode === 'walk' ? s.speed : 0, s.airborne, s.turnRate, dt, (x, z) => standAt(x, z, feet).y);
     poseThrow(rig, s.throwT);
+    // gliding: laid out flat along the flight, banked into turns, turned
+    // about the hips rather than the feet
+    const g = s.glide;
+    poseGlider(rig, g.open, g.boost, anim.current.time);
+    if (g.open > 0.001) {
+      const tilt = g.open * (Math.PI / 2 - 0.1 - g.climb * 0.85);
+      const roll = -g.open * THREE.MathUtils.clamp(g.turn * 0.5, -0.95, 0.95);
+      rig.root.rotation.set(tilt, s.facing + Math.PI, roll, 'YZX');
+      hipsAt.set(0, 0.95, 0).applyEuler(rig.root.rotation);
+      rig.root.position.set(s.x, s.y + 0.95 - hipsAt.y, s.z);
+      rig.root.position.x -= hipsAt.x;
+      rig.root.position.z -= hipsAt.z;
+    }
+    const fast = g.on ? THREE.MathUtils.smoothstep(g.speed, 14, 30) : 0;
+    if (fast > 0 || trails[0].mesh.visible || trails[1].mesh.visible) rig.root.updateMatrixWorld(true);
+    for (let i = 0; i < 2; i++) {
+      rig.tips[i].getWorldPosition(hipsAt);
+      trails[i].push(hipsAt.x, hipsAt.y, hipsAt.z, fast * g.open);
+      trails[i].update(camera.position, 0.07 + 0.05 * fast);
+    }
     // a footstep as each heel comes down (a quarter and three quarters round the stride)
     const after = anim.current.phase;
     if (s.mode === 'walk' && !s.airborne && s.speed > 0.3 && after !== before) {
@@ -1428,6 +1471,8 @@ function Runner({
     <>
       <primitive object={rig.root} />
       <primitive object={prints.mesh} />
+      <primitive object={trails[0].mesh} />
+      <primitive object={trails[1].mesh} />
       {figure && <primitive object={figure.human.meshes[figure.model][0]} />}
     </>
   );
@@ -1436,6 +1481,7 @@ function Runner({
 /* --- Photo mode's free camera ----------------------------------------------------- */
 
 const photoAim = new THREE.Euler(0, 0, 0, 'YXZ');
+const hipsAt = new THREE.Vector3();
 const seatCam = new THREE.Vector3();
 
 /** Fly the loose camera: WASD along the view, Space or E up, Q or C down,
@@ -1629,6 +1675,10 @@ function Walker({ player, graphics, spec, reducedMotion, onPlace, onNearFence, o
     s.throwT += dt;
     /** degrees to widen the view by, for speed */
     let kick = 0;
+    // the wings fold away off your feet, or with the jetpack off
+    const gl = s.glide;
+    if (gl.on && (s.mode !== 'walk' || !s.jet.equipped || s.seat || fieldGoal.phase !== 'off')) foldWings(gl);
+    gl.open += ((gl.on ? 1 : 0) - gl.open) * Math.min(1, dt * (gl.on ? 6 : 9));
 
     // the ride runs whether or not it's ridden: left at speed, it coasts to a stop
     const riding = s.mode === 'ride';
@@ -1693,6 +1743,29 @@ function Walker({ player, graphics, spec, reducedMotion, onPlace, onNearFence, o
       }
       const jet = s.jet;
       const sprint = held(s, 'ShiftLeft', 'ShiftRight') || Math.hypot(s.joy.x, s.joy.y) > 0.94;
+      // a tap of Shift in the air, the jetpack on and high enough: the wings
+      // open (and another tap folds them)
+      const tapped = s.glideAsk;
+      s.glideAsk = false;
+      if (tapped && gl.on) foldWings(gl);
+      else if (tapped && jet.equipped && s.airborne && s.y - standAt(s.x, s.z, s.y).y > GLIDE_MIN_HEIGHT) {
+        openWings(gl, s.vx, s.vy, s.vz, s.yaw);
+        sfx('wings', s.x, s.y, s.z, 1);
+      }
+      const gliding = gl.on;
+      if (gliding) {
+        // the keys steer too: A/D turn, W/S dive and climb
+        s.yaw -= side * 1.9 * dt;
+        s.pitch = THREE.MathUtils.clamp(s.pitch - fwd * 1.1 * dt, eyes ? -1.25 : -1.1, eyes ? 1.25 : 0.5);
+        const boosting = held(s, 'Space') && jet.fuel > 0;
+        if (boosting) jet.fuel = Math.max(0, jet.fuel - (dt / JET_FUEL) * 1.3);
+        const v = stepGlide(gl, s.yaw, flightPitch(s.pitch, eyes), boosting, dt);
+        s.vx = v.vx;
+        s.vy = v.vy;
+        s.vz = v.vz;
+        // no higher than the jetpack's ceiling, and a good bit over it
+        if (s.y > groundAt(s.x, s.z) + JET_CEILING * 2 && s.vy > 0) s.vy = 0;
+      }
       // on the jetpack you can steer in the air, and a bit faster
       const flying = jet.equipped && s.airborne;
       const top = (sprint ? SPRINT : RUN) * (flying ? 1.25 : 1);
@@ -1701,7 +1774,9 @@ function Walker({ player, graphics, spec, reducedMotion, onPlace, onNearFence, o
       // bunny hopping (not with the jetpack on: Space fires it)
       const hop = s.hop;
       const hopping = !jet.equipped;
-      if (s.airborne && !flying && hopping && Math.hypot(s.vx, s.vz) > top) {
+      if (gliding) {
+        // the wings have it
+      } else if (s.airborne && !flying && hopping && Math.hypot(s.vx, s.vz) > top) {
         // faster than legs go: the keys and the mouse steer it, and keep it
         if (mag > 0) [s.vx, s.vz] = airSteer(s.vx, s.vz, tx / (top * mag), tz / (top * mag), Math.min(1, mag), dt);
       } else if (!s.airborne && hopping && hop.landed <= HOP_WINDOW) {
@@ -1745,11 +1820,22 @@ function Walker({ player, graphics, spec, reducedMotion, onPlace, onNearFence, o
       // in steps of under half a metre, so nothing's passed through at speed
       const steps = Math.max(1, Math.ceil((Math.hypot(s.vx, s.vz) * dt) / 0.4));
       const h = dt / steps;
+      const flew = Math.hypot(s.vx, s.vz);
       for (let i = 0; i < steps; i++) {
         if (canStand(s.x + s.vx * h, s.z)) s.x += s.vx * h;
         else s.vx = 0;
         if (canStand(s.x, s.z + s.vz * h)) s.z += s.vz * h;
         else s.vz = 0;
+      }
+      // gliding into a wall: what's left of the speed is what's left, and
+      // flat out, it knocks the wings shut
+      if (gliding && Math.hypot(s.vx, s.vz) < flew - 0.01) {
+        const lost = flew - Math.hypot(s.vx, s.vz);
+        gl.speed = Math.max(2, Math.hypot(s.vx, s.vy, s.vz));
+        if (lost > 14) {
+          foldWings(gl);
+          sfx('land', s.x, s.y, s.z, Math.min(1.5, lost / 16));
+        }
       }
       // barging into someone running knocks them aside (flat out, over),
       // and slows you
@@ -1792,7 +1878,7 @@ function Walker({ player, graphics, spec, reducedMotion, onPlace, onNearFence, o
       // pressed in the air: held for the landing, if it comes soon enough
       else if (s.jump) hop.pressed = 0;
       s.jump = false;
-      const thrust = jet.equipped && held(s, 'Space') && jet.fuel > 0 && s.y < groundAt(s.x, s.z) + JET_CEILING;
+      const thrust = !gliding && jet.equipped && held(s, 'Space') && jet.fuel > 0 && s.y < groundAt(s.x, s.z) + JET_CEILING;
       if (thrust) {
         if (!s.airborne) {
           s.airborne = true;
@@ -1802,15 +1888,21 @@ function Walker({ player, graphics, spec, reducedMotion, onPlace, onNearFence, o
         jet.fuel = Math.max(0, jet.fuel - dt / JET_FUEL);
       } else {
         // a full tank in about 2½ s on the ground, and a trickle while coasting
-        jet.fuel = Math.min(1, jet.fuel + dt * (s.airborne ? 0.04 : 0.4));
+        if (!gliding || !held(s, 'Space')) jet.fuel = Math.min(1, jet.fuel + dt * (s.airborne ? 0.04 : 0.4));
       }
-      jet.thrust += ((thrust ? 1 : 0) - jet.thrust) * Math.min(1, dt * 12);
+      jet.thrust += ((thrust ? 1 : gliding ? gl.boost : 0) - jet.thrust) * Math.min(1, dt * 12);
       if (s.airborne) {
-        s.vy -= GRAVITY * dt;
-        if (jet.equipped) s.vy = Math.max(s.vy, -20);
+        if (!gliding) {
+          s.vy -= GRAVITY * dt;
+          if (jet.equipped) s.vy = Math.max(s.vy, -20);
+        }
         s.y += s.vy * dt;
         if (s.y <= floor.y) {
-          if (s.vy < -3) sfx('land', s.x, floor.y, s.z, -s.vy / 12);
+          // touching down on the wings: they fold, and you run out the speed
+          if (gliding) {
+            foldWings(gl);
+            sfx('land', s.x, floor.y, s.z, Math.min(1.4, 0.4 + Math.hypot(s.vx, s.vz) / 40 - s.vy / 12));
+          } else if (s.vy < -3) sfx('land', s.x, floor.y, s.z, -s.vy / 12);
           s.y = floor.y;
           s.vy = 0;
           s.airborne = false;
@@ -1849,11 +1941,16 @@ function Walker({ player, graphics, spec, reducedMotion, onPlace, onNearFence, o
         camera.rotation.set(s.pitch + dip * 0.012, s.yaw, sway * 0.012, 'YXZ');
       } else {
         // aim over the runner's head and back off along the view
-        chase(camera, s, s.y + 1.75 - dip * 0.03, s.zoom + Math.min(s.speed, 24) * 0.1, dt, s.airborne ? 4 : 10);
+        if (gl.on) chase(camera, s, s.y + 1.2, s.zoom + 1.2 + Math.min(gl.speed, 60) * 0.075, dt, 9);
+        else chase(camera, s, s.y + 1.75 - dip * 0.03, s.zoom + Math.min(s.speed, 24) * 0.1, dt, s.airborne ? 4 : 10);
         if (b.amount > 0.001) camera.rotateZ(sway * 0.005);
       }
-      // and wider still the faster a bunny-hop chain goes
-      kick = THREE.MathUtils.smoothstep(s.speed, RUN, SPRINT) * 9 + jet.thrust * 4 + THREE.MathUtils.clamp((s.speed - SPRINT) * 0.45, 0, 20);
+      // banking into a glide's turns
+      if (gl.open > 0.01 && !reducedMotion) camera.rotateZ(THREE.MathUtils.clamp(-gl.turn * 0.14, -0.3, 0.3) * gl.open * (eyes ? 1 : 0.6));
+      // and wider still the faster a bunny-hop chain goes, or a dive
+      kick = gl.on
+        ? THREE.MathUtils.clamp((gl.speed - 12) * 0.42, 0, 22) + gl.boost * 6
+        : THREE.MathUtils.smoothstep(s.speed, RUN, SPRINT) * 9 + jet.thrust * 4 + THREE.MathUtils.clamp((s.speed - SPRINT) * 0.45, 0, 20);
     } else if (riding) {
       syncRider(s);
       const r = s.ride;
