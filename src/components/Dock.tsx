@@ -22,6 +22,7 @@ type DockItem = { id: WindowId & ModernIconId; label: string };
 const KEPT_APPS: DockItem[] = [
   { id: 'chess', label: 'Andy Chess' },
   { id: 'campus', label: 'Carnegie Mellon' },
+  { id: 'derby', label: 'Desktop Derby' },
   { id: 'music', label: 'AndyMusic' },
   { id: 'andywrite', label: 'AndyWrite' },
   { id: 'paint', label: 'Paint' },

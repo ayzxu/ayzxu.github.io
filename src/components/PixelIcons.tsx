@@ -266,6 +266,35 @@ export function CampusIcon({ className }: IconProps) {
   );
 }
 
+/* Desktop Derby — a kart side on, a chequered flag over it */
+export function DerbyIcon({ className }: IconProps) {
+  return (
+    <svg viewBox="0 0 32 32" className={className} shapeRendering="crispEdges">
+      {/* the flag */}
+      <rect x="20" y="2" width="1" height="13" fill="#000000" />
+      <rect x="21" y="2" width="9" height="6" fill="#ffffff" stroke="#000000" strokeWidth="1" />
+      <g fill="#000000">
+        <rect x="21" y="2" width="3" height="3" />
+        <rect x="27" y="2" width="3" height="3" />
+        <rect x="24" y="5" width="3" height="3" />
+      </g>
+      {/* the driver's helmet */}
+      <rect x="11" y="12" width="6" height="5" fill="#ffffff" stroke="#000000" strokeWidth="2" />
+      <rect x="13" y="14" width="4" height="1" fill="#000000" />
+      {/* the kart */}
+      <path d="M3 22 V19 H8 L10 17 H22 L27 19 H29 V23 H3 Z" fill="#ffffff" stroke="#000000" strokeWidth="2" />
+      <rect x="6" y="20" width="20" height="1" fill="#000000" />
+      {/* wheels */}
+      <rect x="4" y="23" width="7" height="6" fill="#000000" />
+      <rect x="21" y="23" width="7" height="6" fill="#000000" />
+      <rect x="6" y="25" width="3" height="2" fill="#ffffff" />
+      <rect x="23" y="25" width="3" height="2" fill="#ffffff" />
+      {/* the road */}
+      <rect x="0" y="30" width="32" height="2" fill="#000000" />
+    </svg>
+  );
+}
+
 /* Control Panel — the System 1 desk accessory: a panel of slider controls */
 export function SettingsIcon({ className }: IconProps) {
   return (

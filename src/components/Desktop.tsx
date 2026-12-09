@@ -16,6 +16,7 @@ import {
   TrashIcon,
   ChessIcon,
   CampusIcon,
+  DerbyIcon,
 } from './PixelIcons';
 import Dock from './Dock';
 import { ModernIcon } from './ModernIcons';
@@ -105,6 +106,9 @@ const TrashWindow = lazy(LOADERS.TrashWindow);
 const SettingsWindow = lazy(LOADERS.SettingsWindow);
 const loadCampus = () => import('../windows/campus/CampusWindow');
 const CampusWindow = lazy(loadCampus);
+/* the derby races on the campus, so it's as big and waits the same way */
+const loadDerby = () => import('../windows/derby/DerbyWindow');
+const DerbyWindow = lazy(loadDerby);
 
 /** Fetch every window's code (not the campus) while the browser is idle */
 function warmWindows() {
@@ -171,6 +175,7 @@ const DESKTOP_ICONS: {
   { id: 'resume', label: 'Résumé', icon: <DocumentIcon className="w-full h-full" /> },
   { id: 'chess', label: 'Andy Chess', icon: <ChessIcon className="w-full h-full" /> },
   { id: 'campus', label: 'Campus', icon: <CampusIcon className="w-full h-full" /> },
+  { id: 'derby', label: 'Desktop Derby', icon: <DerbyIcon className="w-full h-full" /> },
   { id: 'writings', label: 'Writings', icon: <FolderIcon className="w-full h-full" /> },
   { id: 'settings', label: 'Control Panel', icon: <SettingsIcon className="w-full h-full" /> },
   { id: 'apps', label: 'Apps', icon: <FolderIcon className="w-full h-full" /> },
@@ -259,11 +264,18 @@ export default function Desktop({
     [],
   );
   /* the campus's code (and three.js) starts coming the moment the pointer or
-     keyboard reaches its icon or Dock item, a beat before the click */
+     keyboard reaches its icon or Dock item, a beat before the click; the
+     derby's likewise */
   useEffect(() => {
+    const wanted = { campus: loadCampus, derby: loadDerby };
     const reach = (e: Event) => {
-      if (!(e.target instanceof Element) || !e.target.closest('[data-window="campus"]')) return;
-      void loadCampus();
+      if (!(e.target instanceof Element)) return;
+      for (const [id, load] of Object.entries(wanted) as [keyof typeof wanted, () => Promise<unknown>][]) {
+        if (!e.target.closest(`[data-window="${id}"]`)) continue;
+        void load();
+        delete wanted[id];
+      }
+      if (Object.keys(wanted).length) return;
       document.removeEventListener('pointerover', reach);
       document.removeEventListener('focusin', reach);
     };
@@ -799,6 +811,12 @@ function renderWindow(
       return (
         <Suspense fallback={<p className="campus-loading">Opening the campus…</p>}>
           <CampusWindow />
+        </Suspense>
+      );
+    case 'derby':
+      return (
+        <Suspense fallback={<p className="campus-loading">Rolling out the karts…</p>}>
+          <DerbyWindow />
         </Suspense>
       );
     case 'aboutmac':

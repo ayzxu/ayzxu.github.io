@@ -24,6 +24,7 @@ export type ModernIconId =
   | 'resume'
   | 'chess'
   | 'campus'
+  | 'derby'
   | 'writings'
   | 'apps'
   | 'trash'
@@ -564,6 +565,58 @@ const ART: Record<ModernIconId, (props: ArtProps) => ReactNode> = {
         <circle cx="10.3" cy="38.6" r="5.2" fill={ref(p, 'leaf')} />
         <rect x="53" y="41.6" width="1.4" height="5.6" fill="#6b4a2f" />
         <circle cx="53.7" cy="39.4" r="4.6" fill={ref(p, 'leaf')} />
+      </g>
+    </Tile>
+  ),
+
+  /* Desktop Derby: a red kart on a kerbed corner, the chequered flag behind */
+  derby: ({ p }) => (
+    <Tile p={p} from="#62b3f2" to="#d8ecfb">
+      <defs>
+        <Grad id={`${p}-road`} stops={[[0, '#6b6f76'], [1, '#3b3e44']]} />
+        <Grad id={`${p}-body`} stops={[[0, '#ff4a5e'], [0.55, '#c41230'], [1, '#86091f']]} />
+        <Grad id={`${p}-grass`} stops={[[0, '#7ec653'], [1, '#3e8a31']]} />
+      </defs>
+      {/* the lawn and the track sweeping across it */}
+      <path d="M0 38C16 34 44 34 64 38V64H0Z" fill={ref(p, 'grass')} />
+      <path d="M0 50C18 42 46 41 64 45V60C44 55 20 56 0 64Z" fill={ref(p, 'road')} />
+      <g>
+        {[0, 1, 2, 3, 4, 5, 6, 7].map((k) => (
+          <path key={k} d={`M${k * 8} ${49.6 - k * 0.7}l8 -0.7v2.2l-8 0.7z`} fill={k % 2 ? '#ffffff' : '#d0202f'} />
+        ))}
+      </g>
+      {/* the flag on its pole */}
+      <rect x="45" y="9" width="1.2" height="26" fill="#3d4047" />
+      <g>
+        {[0, 1, 2].map((r) =>
+          [0, 1, 2, 3].map((c) => (
+            <rect key={`${r}${c}`} x={46.2 + c * 3.2} y={9.6 + r * 3.2} width="3.2" height="3.2" fill={(r + c) % 2 ? '#111111' : '#ffffff'} />
+          )),
+        )}
+      </g>
+      {/* the kart, side on, nose left */}
+      <g filter={ref(p, 'lift')}>
+        <ellipse cx="31" cy="55.6" rx="17" ry="2.2" fill="#000" opacity="0.35" />
+        <path d="M13 50.5C13 46.5 17 45 22 45H40L47 47.5C49 48.3 49.6 50.4 48.6 51.6H14C13.4 51.6 13 51.2 13 50.5Z" fill={ref(p, 'body')} />
+        <path d="M44 41H50.5V43H44Z" fill="#1e1f23" />
+        <path d="M46 43L44.6 47" stroke="#1e1f23" strokeWidth="1.2" />
+        {/* the driver: helmet and shoulders */}
+        <path d="M28 45C28 41.5 30.5 40 33 40H35.5L37 45Z" fill="#26324a" />
+        <circle cx="32.6" cy="36.4" r="4.4" fill="#f4f1ea" />
+        <path d="M29.2 36.4H35.6V38.4H29.2Z" fill="#2f3a52" opacity="0.85" />
+        <path d="M27.8 45L23 41.4" stroke="#1e1f23" strokeWidth="1.3" strokeLinecap="round" />
+        {/* wheels */}
+        {[19, 43].map((x) => (
+          <g key={x}>
+            <circle cx={x} cy="52.2" r="4.4" fill="#141414" />
+            <circle cx={x} cy="52.2" r="1.9" fill="#c5c9ce" />
+          </g>
+        ))}
+        {/* speed lines */}
+        <g stroke="#ffffff" strokeWidth="1.3" strokeLinecap="round" opacity="0.85">
+          <path d="M52 45H59" />
+          <path d="M53 49H61" />
+        </g>
       </g>
     </Tile>
   ),
