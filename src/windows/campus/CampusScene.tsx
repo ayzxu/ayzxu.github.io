@@ -391,7 +391,7 @@ type AtmosphereProps = {
   light: React.RefObject<Lighting>;
 };
 
-function Atmosphere({ modern, still, graphics, season, quality, player, light }: AtmosphereProps) {
+export function Atmosphere({ modern, still, graphics, season, quality, player, light }: AtmosphereProps) {
   const { scene, gl, camera } = useThree();
   const sun = useRef<THREE.DirectionalLight>(null);
   const hemi = useRef<THREE.HemisphereLight>(null);
@@ -556,7 +556,7 @@ function Atmosphere({ modern, still, graphics, season, quality, player, light }:
 
 /* --- The ground: terrain, car parks and plazas, roads, paths and bridges ------------- */
 
-function Ground({ modern }: { modern: boolean }) {
+export function Ground({ modern }: { modern: boolean }) {
   const pal = useMemo(() => palettes(modern), [modern]);
   const terrain = useMemo(() => terrainGeometry(), []);
   const bridges = useMemo(() => bridgeGeometry(), []);
@@ -601,7 +601,7 @@ function Ground({ modern }: { modern: boolean }) {
 
 /* --- Buildings: brick and stone by day, glass that reflects, windows lit at night ---- */
 
-function Buildings({ modern, light }: { modern: boolean; light: React.RefObject<Lighting> }) {
+export function Buildings({ modern, light }: { modern: boolean; light: React.RefObject<Lighting> }) {
   const { gl } = useThree();
   const geometry = useMemo(() => buildingGeometry(), []);
   useEffect(
@@ -682,7 +682,7 @@ function tipOver(q: THREE.Quaternion, axis: THREE.Vector3, f: Fall) {
   return q.setFromAxisAngle(axis.set(f.uz, 0, -f.ux), f.angle);
 }
 
-function Trees({ modern, still, season }: { modern: boolean; still: boolean; season: Season }) {
+export function Trees({ modern, still, season }: { modern: boolean; still: boolean; season: Season }) {
   const crownRefs = useRef<(THREE.InstancedMesh | null)[]>([]);
   const trunks = useRef<THREE.InstancedMesh>(null);
   // the ones toppling: the trunk above the stump, and the crown
@@ -995,7 +995,7 @@ function poolTexture(): THREE.CanvasTexture {
   return t;
 }
 
-function Lamps({ modern, light, player }: { modern: boolean; light: React.RefObject<Lighting>; player: React.RefObject<PlayerState> }) {
+export function Lamps({ modern, light, player }: { modern: boolean; light: React.RefObject<Lighting>; player: React.RefObject<PlayerState> }) {
   const posts = useRef<THREE.InstancedMesh>(null);
   const glass = useRef<THREE.InstancedMesh>(null);
   const pools = useRef<THREE.InstancedMesh>(null);
@@ -1136,7 +1136,7 @@ function Lamps({ modern, light, player }: { modern: boolean; light: React.RefObj
 
 /* --- Landmarks --------------------------------------------------------------------- */
 
-function Landmarks({ fencePaint }: { fencePaint: FencePaint }) {
+export function Landmarks({ fencePaint }: { fencePaint: FencePaint }) {
   const sky = LANDMARKS.find((l) => l.n === 'Walking to the Sky');
   const scotty = LANDMARKS.find((l) => l.n === 'Scotty');
   return (
