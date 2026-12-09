@@ -105,7 +105,7 @@ describe('wrong way', () => {
 });
 
 describe('standings', () => {
-  const at = (run: number, finished: number | null = null): Progress => ({ i: 0, s: 0, run, lateral: 0, laps: 0, splits: [], finished, backwards: 0 });
+  const at = (run: number, finished: number | null = null): Progress => ({ lane: 0, i: 0, u: 0, s: 0, run, lateral: 0, laps: 0, splits: [], finished, backwards: 0 });
 
   it('orders by distance run, finishers first by time', () => {
     const order = standings([at(150), at(310, 61.2), at(240), at(305, 60.1), at(-3)]);
@@ -122,3 +122,61 @@ describe('standings', () => {
     expect(formatTime(9.5)).toBe('0:09.50');
   });
 });
+
+describe('routes off the loop', () => {
+  /* the square again, with a short cut across its middle from the first side to the third */
+  const FORKED: TrackDef = {
+    ...SQUARE,
+    branches: [{ name: 'Across', line: [0, 10, 12.5, 12.5, 25, 15] }],
+  };
+  const t = new Track(FORKED);
+  const lane = t.lanes[1];
+
+  it('maps a branch onto the stretch of loop it replaces', () => {
+    expect(lane.from).toBeGreaterThan(5);
+    expect(lane.from).toBeLessThan(15);
+    // it rejoins on the third side, running back north: 25 m along it is 50 + 10
+    expect(lane.to).toBeGreaterThan(55);
+    expect(lane.to).toBeLessThan(65);
+    for (const p of lane.pts) expect(t.gap(lane.from, p.s)).toBeGreaterThanOrEqual(-0.01);
+  });
+
+  it('walks onto a branch only when asked, and back onto the loop at its end', () => {
+    const start = { lane: 0, u: 2 };
+    expect(t.walk(start, 20, () => false)).toEqual({ lane: 0, u: 22 });
+    const onto = t.walk(start, 15, () => true);
+    expect(onto.lane).toBe(1);
+    const through = t.walk(start, (lane.from - 2) + lane.length + 3, () => true);
+    expect(through.lane).toBe(0);
+    expect(through.u).toBeCloseTo(lane.to + 3, 0);
+  });
+
+  it('counts a racer on the branch as that far round the loop', () => {
+    const p = startProgress(t, 0, 2, 2);
+    const clock = { t: 0 };
+    // down the first side to the fork, then across
+    for (let d = 2; d <= lane.from; d += 1) {
+      const at = t.pointAt(d);
+      advance(p, t, at.x, at.z, at.heading, 8, (clock.t += 0.1), 0.1, 2);
+    }
+    for (let u = 0; u <= lane.length; u += 1) {
+      const at = t.lanePoint(1, u);
+      advance(p, t, at.x, at.z, at.heading, 8, (clock.t += 0.1), 0.1, 2);
+    }
+    expect(p.lane === 0 || p.lane === 1).toBe(true);
+    // credited with the loop's distance at the rejoin, near enough
+    expect(Math.abs(t.gap(p.s, lane.to))).toBeLessThan(4);
+    expect(wrongWay(p)).toBe(false);
+  });
+
+  it('puts barriers along the sides, but not across the mouths of the fork', () => {
+    const w = t.walls[0];
+    // the outside of the square, away from the cross route, is walled nearly all round
+    const share = (a: boolean[]) => a.filter(Boolean).length / a.length;
+    expect(Math.max(share(w.left), share(w.right))).toBeGreaterThan(0.8);
+    // where the branch leaves, the side it leaves by is open
+    const mouth = t.index(lane.from + 2);
+    expect(w.left[mouth] && w.right[mouth]).toBe(false);
+  });
+});
+

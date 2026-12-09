@@ -280,6 +280,31 @@
   background: var(--derby-paper);
 }
 
+/* GO: every lamp lit, and (in colour) green */
+.derby-lights.is-go i.on {
+  background: repeating-conic-gradient(#000 0 25%, #fff 0 50%) 0 0 / 4px 4px;
+  border-color: var(--derby-paper);
+}
+
+/* speed lines round the edge of the view, in a boost */
+.derby-rush {
+  position: absolute;
+  inset: -10%;
+  pointer-events: none;
+  opacity: 0;
+  background: repeating-conic-gradient(from 0deg at 50% 55%, rgba(255, 255, 255, 0.85) 0deg 0.6deg, transparent 0.6deg 7deg);
+  -webkit-mask-image: radial-gradient(ellipse at 50% 55%, transparent 38%, #000 75%);
+  mask-image: radial-gradient(ellipse at 50% 55%, transparent 38%, #000 75%);
+  transition: opacity 0.18s linear;
+  animation: derby-rush 0.25s steps(3) infinite;
+}
+
+@keyframes derby-rush {
+  to {
+    transform: rotate(2deg);
+  }
+}
+
 .derby-banner {
   top: 42%;
   left: 50%;
@@ -840,6 +865,11 @@
 :root[data-theme="modern"] .derby-lights i.on {
   background: #ff3b30;
   box-shadow: 0 0 16px #ff3b30;
+}
+
+:root[data-theme="modern"] .derby-lights.is-go i.on {
+  background: #34c759;
+  box-shadow: 0 0 18px #34c759;
 }
 
 :root[data-theme="modern"] .derby-banner {

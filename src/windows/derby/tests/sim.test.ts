@@ -19,14 +19,22 @@ function runRace(seed: number, limit = 400) {
   let t = 0;
   let wrongWays = 0;
   let rescues = 0;
+  const lanes = new Set<number>();
+  let jumps = 0;
+  const flying = race.racers.map(() => false);
   while (!race.results && t < limit) {
     you.input = aiInput(brain, { skill: 0.92, drift: 0.7, lane: 0, wobble: 0.8 }, you.ride, you.spec, race.track, you.progress, [], DT, race.phase === 'racing');
     race.step(DT);
     if (race.wrongWay()) wrongWays++;
+    race.racers.forEach((r, k) => {
+      lanes.add(r.progress.lane);
+      if (r.ride.airborne && !flying[k] && r.jumped) jumps++;
+      flying[k] = r.ride.airborne;
+    });
     for (const c of race.cues.splice(0)) if (c.kind === 'rescue') rescues++;
     t += DT;
   }
-  return { race, t, wrongWays, rescues };
+  return { race, t, wrongWays, rescues, lanes, jumps };
 }
 
 describe('the circuits', () => {
@@ -44,9 +52,9 @@ describe('the circuits', () => {
     // (another session may move the Carnival or add buildings: this says where)
     const t = new Track(CAMPUS_CIRCUIT);
     const tight: string[] = [];
-    for (const p of t.pts) {
+    for (const p of t.lanes.flatMap((L) => L.pts.map((q) => ({ ...q, lane: L.name })))) {
       const y = floorAt(p.x, p.z).y;
-      const where = `${p.d.toFixed(0)} m (${p.x.toFixed(0)}, ${p.z.toFixed(0)})`;
+      const where = `${p.lane} ${p.d.toFixed(0)} m (${p.x.toFixed(0)}, ${p.z.toFixed(0)})`;
       if (!clearOfBuildings(p.x, p.z, Math.min(3, p.half - 0.8), y)) tight.push(`wall at ${where}`);
       // trees and lamps may stand near the line (they can be dodged, or knocked down); fences, stands and statues can't
       const post = postAt(p.x, p.z, Math.min(3.5, p.half - 1), y);
@@ -62,7 +70,10 @@ describe('a race', () => {
   people.length = 0;
 
   it('runs from the lights to the flag, everyone finishing all three laps', () => {
-    const { race, t, rescues } = runRace(1);
+    const { race, t, rescues, lanes, jumps } = runRace(1);
+    // every way round gets driven, and the ramps get jumped
+    expect([...lanes].sort()).toEqual(race.track.lanes.map((L) => L.id));
+    expect(jumps).toBeGreaterThan(10);
     expect(race.results).not.toBeNull();
     const results = race.results!;
     expect(results).toHaveLength(6);

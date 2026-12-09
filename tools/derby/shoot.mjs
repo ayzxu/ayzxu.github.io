@@ -6,7 +6,7 @@
    countdown, the pack after the start, mid-race behind your kart with the
    player on a CPU's brain, and the results.
 
-     node tools/derby/shoot.mjs [--out shots] [--theme modern|classic] [--size 1280x800] [--phone]
+     node tools/derby/shoot.mjs [--out shots] [--theme modern|classic] [--size 1280x800] [--phone] [--series 9]
 
    Needs the dev server: `npx vite --port 5173`. */
 
@@ -98,8 +98,12 @@ const run = (seconds) =>
   }, seconds);
 console.log(await run(5.5));
 await shot('3-start');
-console.log(await run(14));
-await shot('4-racing');
+// a lap in pictures: every few seconds, behind your kart
+const series = Number(opt('series', 1));
+for (let k = 1; k <= series; k++) {
+  console.log(await run(series > 1 ? 4.5 : 14));
+  await shot(series > 1 ? `4-racing-${String(k).padStart(2, '0')}` : '4-racing');
+}
 console.log(await run(400));
 await shot('5-results');
 if (errors.length) console.error('page errors:\n  ' + errors.slice(0, 10).join('\n  '));

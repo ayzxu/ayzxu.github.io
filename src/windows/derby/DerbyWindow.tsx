@@ -50,10 +50,12 @@ export default function DerbyWindow() {
   const race = useMemo(() => new DerbyRace(trackById('campus'), undefined, Math.floor(Math.random() * 1e6)), []);
   useSyncExternalStore(race.subscribe, race.getVersion, race.getVersion);
   const root = useRef<HTMLDivElement>(null);
-  const hud = useRef<DerbyHud>({ place: null, lap: null, time: null, lapTime: null, speed: null, meter: null, map: null, standings: null, wrong: null });
+  const hud = useRef<DerbyHud>({ place: null, lap: null, time: null, lapTime: null, speed: null, meter: null, map: null, standings: null, wrong: null, rush: null });
   const keys = useRef(new Set<string>());
   const [banner, setBanner] = useState<Banner | null>(null);
   const [wipe, setWipe] = useState(0);
+  // the lights stay up, all green, for a moment after GO
+  const [green, setGreen] = useState(false);
 
   /* the campus's traffic and crowd stay off the closed circuit */
   useEffect(() => {
@@ -117,6 +119,8 @@ export default function DerbyWindow() {
       if (race.paused) pause(false);
       else pause(true);
     } else if (e.code === 'Enter') {
+      // (a focused button takes Enter itself, as a click)
+      if (e.target instanceof HTMLButtonElement) return;
       if (race.phase === 'title' || race.results) {
         e.preventDefault();
         start();
@@ -148,12 +152,20 @@ export default function DerbyWindow() {
   const onCue = useCallback((c: Cue) => {
     const show = (text: string, kind: Banner['kind']) => setBanner({ text, kind, id: ++bannerId.current });
     if (c.kind === 'count') show(String(c.n), 'count');
-    else if (c.kind === 'go') show('GO!', 'go');
+    else if (c.kind === 'go') {
+      show('GO!', 'go');
+      setGreen(true);
+    } else if (c.kind === 'stunt') show('Big air! Boost', 'good');
     else if (c.kind === 'lap') show(c.final ? 'Final lap!' : `Lap ${c.lap}`, c.final ? 'final' : 'lap');
     else if (c.kind === 'rocket') show('Rocket start!', 'good');
     else if (c.kind === 'stall') show('Flooded it!', 'bad');
     else if (c.kind === 'finish') show(`Finish! ${ordinal(c.place)}`, 'finish');
   }, []);
+  useEffect(() => {
+    if (!green) return;
+    const t = window.setTimeout(() => setGreen(false), 1000);
+    return () => window.clearTimeout(t);
+  }, [green]);
   useEffect(() => {
     if (!banner) return;
     const t = window.setTimeout(() => setBanner((b) => (b?.id === banner.id ? null : b)), banner.kind === 'count' ? 950 : banner.kind === 'finish' ? 2600 : 1500);
@@ -166,7 +178,7 @@ export default function DerbyWindow() {
   const racing = phase === 'countdown' || phase === 'racing' || (phase === 'finished' && !race.results);
   const laps = race.track.def.laps;
   // the countdown's lamps: how many lit, and green on GO
-  const lit = phase === 'countdown' ? Math.max(0, Math.min(3, Math.floor(race.clock + 4))) : 0;
+  const lit = phase === 'countdown' ? Math.max(0, Math.min(3, Math.floor(race.clock + 4))) : 3;
 
   return (
     <div
@@ -191,6 +203,15 @@ export default function DerbyWindow() {
       </Canvas>
 
       {/* --- the HUD while racing --- */}
+      {!still && (
+        <div
+          className="derby-rush"
+          aria-hidden
+          ref={(el) => {
+            hud.current.rush = el;
+          }}
+        />
+      )}
       <div className="derby-hud" hidden={!racing} aria-hidden={!racing}>
         <div className="derby-place">
           <b
@@ -289,19 +310,19 @@ export default function DerbyWindow() {
         </p>
       </div>
 
-      {phase === 'countdown' && (
-        <div className={`derby-lights${lit >= 3 ? ' is-set' : ''}`} aria-hidden>
+      {(phase === 'countdown' || (green && phase === 'racing')) && (
+        <div className={`derby-lights${phase !== 'countdown' ? ' is-go' : ''}`} aria-hidden>
           {[0, 1, 2].map((k) => (
             <i key={k} className={k < lit ? 'on' : ''} />
           ))}
         </div>
       )}
       {banner && (
-        <p key={banner.id} className={`derby-banner derby-banner-${banner.kind}`} role="status">
+        <p key={`banner-${banner.id}`} className={`derby-banner derby-banner-${banner.kind}`} role="status">
           {banner.text}
         </p>
       )}
-      {wipe > 0 && !still && <Wipe key={wipe} />}
+      {wipe > 0 && !still && <Wipe key={`wipe-${wipe}`} />}
 
       {phase === 'title' && <TitleCard race={race} onStart={start} touch={touch} />}
       {race.paused && (

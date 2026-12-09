@@ -43,6 +43,8 @@ export type DerbyHud = {
   map: HTMLCanvasElement | null;
   standings: HTMLOListElement | null;
   wrong: HTMLElement | null;
+  /** speed lines round the edge, in a boost */
+  rush: HTMLElement | null;
 };
 
 type Props = {
@@ -77,7 +79,11 @@ export default function DerbyScene({ race, theme, graphics, still, volume, hud, 
   const fence = useMemo(() => loadPaint(), []);
   const audio = useRef<DerbyAudio | null>(null);
   useLayoutEffect(() => {
+    const was = SEASON.now;
     SEASON.now = 'summer';
+    return () => {
+      SEASON.now = was;
+    };
   }, []);
   const finish = { vignette: graphics.vignette, sharpness: graphics.sharpness };
 
@@ -95,7 +101,7 @@ export default function DerbyScene({ race, theme, graphics, still, volume, hud, 
       <Carnival light={light} />
       <EmptyTable />
       <Shatter player={focus} modern={modern} fenceColour={fence.base} />
-      <TrackDressing track={race.track} />
+      <TrackDressing track={race.track} modern={modern} />
       <Karts race={race} modern={modern} />
       <ChaseCam race={race} fov={graphics.fov} effects={still ? 0 : graphics.fovEffects} />
       <HudFeed race={race} hud={hud} modern={modern} />
@@ -144,7 +150,7 @@ const smooth = THREE.MathUtils.smoothstep;
 
 function ChaseCam({ race, fov, effects }: { race: DerbyRace; fov: number; effects: number }) {
   const camera = useThree((s) => s.camera) as THREE.PerspectiveCamera;
-  const state = useMemo(() => ({ heading: race.player.ride.heading, pos: new THREE.Vector3(), aim: new THREE.Vector3(), orbit: 0, settled: false, shake: 0 }), [race]);
+  const state = useMemo(() => ({ heading: race.player.ride.heading, pos: new THREE.Vector3(), aim: new THREE.Vector3(), orbit: 0, settled: false, shake: 0, air: false, airTime: 0 }), [race]);
   const want = useMemo(() => ({ pos: new THREE.Vector3(), aim: new THREE.Vector3(), a: new THREE.Vector3(), b: new THREE.Vector3() }), []);
 
   useEffect(() => {
@@ -161,7 +167,7 @@ function ChaseCam({ race, fov, effects }: { race: DerbyRace; fov: number; effect
     /* behind the kart, swinging round after it a little late (so a drift shows) */
     let dh = r.heading - state.heading;
     dh -= Math.round(dh / (Math.PI * 2)) * Math.PI * 2;
-    state.heading += dh * Math.min(1, dt * (r.drift ? 3.2 : 5));
+    state.heading += dh * Math.min(1, dt * (r.drift ? 2.4 : 4));
     const back = along(state.heading);
     const v = Math.abs(r.speed);
     let dist = 5.6 + v * 0.05;
@@ -212,7 +218,10 @@ function ChaseCam({ race, fov, effects }: { race: DerbyRace; fov: number; effect
     state.pos.lerp(want.pos, ease);
     state.aim.lerp(want.aim, snap ? 1 : 1 - Math.exp(-dt * 14));
     state.settled = true;
-    // a knock jolts it
+    // a knock jolts it, and so does coming down off a jump
+    if (state.air && !r.airborne && state.airTime > 0.4) state.shake = Math.max(state.shake, Math.min(0.9, state.airTime * 0.6));
+    state.airTime = r.airborne ? state.airTime + dt : 0;
+    state.air = r.airborne;
     state.shake = Math.max(state.shake * Math.exp(-dt * 8), r.bump);
     camera.position.copy(state.pos);
     if (state.shake > 0.05) camera.position.add(want.a.set((Math.random() - 0.5) * state.shake * 0.25, (Math.random() - 0.5) * state.shake * 0.2, 0));
@@ -258,10 +267,10 @@ function EmptyTable() {
 const TIER_LABEL = ['Drift', 'Mini-turbo', 'Super mini-turbo', 'Ultra mini-turbo'];
 
 function HudFeed({ race, hud, modern }: { race: DerbyRace; hud: React.RefObject<DerbyHud>; modern: boolean }) {
-  const last = useRef({ place: '', lap: '', time: '', lapTime: '', speed: '', meter: '', standings: '', wrong: false, mapAt: 0 });
+  const last = useRef({ place: '', lap: '', time: '', lapTime: '', speed: '', meter: '', standings: '', wrong: false, rush: '', mapAt: 0 });
   /* the circuit drawn once, for the mini-map; the dots over it every few frames */
   const map = useMemo(() => {
-    const pts = race.track.pts;
+    const pts = race.track.lanes.flatMap((L) => L.pts);
     let x0 = Infinity;
     let x1 = -Infinity;
     let z0 = Infinity;
@@ -307,6 +316,12 @@ function HudFeed({ race, hud, modern }: { race: DerbyRace; hud: React.RefObject<
 
     const wrong = race.wrongWay();
     if (h.wrong && wrong !== l.wrong) h.wrong.hidden = !(l.wrong = wrong);
+    if (h.rush) {
+      const r = you.ride;
+      const rush = race.phase === 'racing' && r.boost > 0 ? Math.min(1, 0.4 + r.boost) : 0;
+      const key = rush.toFixed(2);
+      if (key !== l.rush) h.rush.style.opacity = l.rush = key;
+    }
 
     /* the standings down the side */
     if (h.standings) {
@@ -342,15 +357,23 @@ function HudFeed({ race, hud, modern }: { race: DerbyRace; hud: React.RefObject<
       const pz = (z: number) => oz + (z - map.z0) * k;
       g.clearRect(0, 0, W, H);
       g.lineJoin = 'round';
-      g.beginPath();
-      race.track.pts.forEach((p, i) => (i ? g.lineTo(px(p.x), pz(p.z)) : g.moveTo(px(p.x), pz(p.z))));
-      g.closePath();
-      g.strokeStyle = modern ? 'rgba(20,22,28,0.55)' : '#000000';
-      g.lineWidth = 7;
-      g.stroke();
-      g.strokeStyle = modern ? 'rgba(255,255,255,0.92)' : '#ffffff';
-      g.lineWidth = 3.5;
-      g.stroke();
+      g.lineCap = 'round';
+      // every route: the outlines first, then the fills over them
+      for (const pass of [0, 1]) {
+        for (const L of race.track.lanes) {
+          g.beginPath();
+          L.pts.forEach((p, i) => (i ? g.lineTo(px(p.x), pz(p.z)) : g.moveTo(px(p.x), pz(p.z))));
+          if (L.closed) g.closePath();
+          g.strokeStyle = pass ? (modern ? 'rgba(255,255,255,0.92)' : '#ffffff') : modern ? 'rgba(20,22,28,0.55)' : '#000000';
+          g.lineWidth = (pass ? 3.5 : 7) * (L.id ? 0.8 : 1);
+          g.stroke();
+        }
+      }
+      // the ramps and pads
+      for (const f of race.track.features) {
+        g.fillStyle = modern ? (f.kind === 'ramp' ? '#ffc21a' : '#ff6a00') : '#000000';
+        g.fillRect(px(f.x) - 2, pz(f.z) - 2, 4, 4);
+      }
       // the start line
       const s = race.track.pointAt(race.track.def.start);
       g.fillStyle = modern ? '#111111' : '#000000';

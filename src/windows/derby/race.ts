@@ -14,9 +14,11 @@
 import { wrapAngle, type Track } from './track';
 
 export type Progress = {
-  /** the nearest sample of the line, where to start looking next frame */
+  /** the route they're on (0 the main loop), its nearest sample, and how far along it */
+  lane: number;
   i: number;
-  /** metres along the line (0…length), as last seen */
+  u: number;
+  /** the main loop's distance that counts as (0…length), as last seen */
   s: number;
   /** metres run since the start line (negative on the grid) */
   run: number;
@@ -38,9 +40,12 @@ export const WRONG_WAY_AFTER = 0.9;
 const MAX_STEP = 6;
 
 export function startProgress(track: Track, x: number, z: number, startRun: number): Progress {
-  const p = track.project(x, z);
-  return { i: p.i, s: p.s, run: startRun, lateral: p.lateral, laps: 0, splits: [], finished: null, backwards: 0 };
+  const p = track.locate(x, z);
+  return { lane: p.lane, i: p.i, u: p.u, s: p.s, run: startRun, lateral: p.lateral, laps: 0, splits: [], finished: null, backwards: 0 };
 }
+
+/** The sample a racer is nearest, on their route */
+export const sampleOf = (track: Track, p: Progress) => track.lanes[p.lane].pts[p.i];
 
 export type ProgressEvent = { lap?: number; finished?: boolean };
 
@@ -61,19 +66,18 @@ export function advance(
   laps: number,
 ): ProgressEvent {
   const L = track.length;
-  const at = track.project(x, z, p.i);
+  const at = track.locate(x, z, { lane: p.lane, s: p.s });
   // the shorter way round from where they were
-  let ds = at.s - p.s;
-  if (ds > L / 2) ds -= L;
-  if (ds < -L / 2) ds += L;
-  ds = Math.max(-MAX_STEP, Math.min(MAX_STEP, ds));
+  const ds = Math.max(-MAX_STEP, Math.min(MAX_STEP, track.gap(p.s, at.s)));
+  p.lane = at.lane;
   p.i = at.i;
+  p.u = at.u;
   p.s = at.s;
   p.lateral = at.lateral;
   p.run += ds;
 
   // pointing against the line while moving
-  const along = Math.cos(wrapAngle(heading - track.pts[at.i].heading));
+  const along = Math.cos(wrapAngle(heading - sampleOf(track, p).heading));
   const wrong = (speed > 2 && along < -0.3) || (speed < -2 && along > 0.3);
   p.backwards = wrong ? p.backwards + dt : Math.max(0, p.backwards - dt * 2);
 
