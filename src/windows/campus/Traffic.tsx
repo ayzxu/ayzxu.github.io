@@ -16,6 +16,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { network, spotAround } from './routes';
 import { BUS, CAR_TYPES, PAINTS, cars, driveCars, newCar, placeCar, recycleCar, type Hazard } from './trafficSim';
 import { onCourse, trial } from './trialState';
+import { inMidway } from './carnival';
 import { hazardsFromPeople } from './crowdSim';
 import type { PlayerState } from './runner';
 import type { Lighting } from './graphics';
@@ -300,14 +301,15 @@ export function Traffic({ player, light, count, modern }: Props) {
       const unseen = (x: number, z: number) => {
         const dx = x - camera.position.x;
         const dz = z - camera.position.z;
-        return (dx * tmp.fwd.x + dz * tmp.fwd.z < 0 || Math.hypot(dx, dz) > 420) && !(racing && onCourse(x, z));
+        return (dx * tmp.fwd.x + dz * tmp.fwd.z < 0 || Math.hypot(dx, dz) > 420) && !(racing && onCourse(x, z)) && !inMidway(x, z);
       };
       if (s.mode !== 'fly') {
         // a few far-off cars a frame; any on a closed road all at once, so
         // none is left parked in the buggy's way
         let budget = 2;
         for (const c of cars) {
-          const closed = racing && onCourse(c.x, c.z);
+          // (and the Carnival midway's aisle is closed all the time)
+          const closed = (racing && onCourse(c.x, c.z)) || inMidway(c.x, c.z);
           if ((closed || (budget > 0 && c.far > RECYCLE)) && recycleCar(c, px, pz, unseen) && !closed) budget--;
         }
       }
