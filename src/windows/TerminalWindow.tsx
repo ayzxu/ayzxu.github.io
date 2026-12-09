@@ -51,6 +51,7 @@ const OPENABLE: Partial<Record<string, StaticWindowId>> = {
   settings: 'settings',
   campus: 'campus',
   cmu: 'campus',
+  derby: 'derby',
   trash: 'trash',
 };
 
@@ -79,6 +80,7 @@ const DESKTOP_LISTING = [
 const FOLDER_LISTINGS: Record<string, () => string[]> = {
   apps: () => [
     'AndyMusic      AndyWrite      Asteroids      Campus',
+    'Desktop Derby',
     'MacTerminal    Paint          Settings',
   ],
   fun: () => funItems.map((f) => f.title),

@@ -26,6 +26,7 @@ const ROUTES = {
   writings: 'Writings — Andy Xu',
   chess: 'Andy Chess Bot — Andy Xu',
   cmu: 'Carnegie Mellon, open world — Andy Xu',
+  derby: 'Desktop Derby — Andy Xu',
   orbit: "Orbit — Andy Xu",
   desktop: "Andy Xu's Portfolio", // shareable, but intentionally not in the sitemap
 };

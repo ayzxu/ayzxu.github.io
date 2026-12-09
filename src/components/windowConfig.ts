@@ -31,6 +31,7 @@ export type StaticWindowId =
   | 'trash'
   | 'settings'
   | 'campus'
+  | 'derby'
   | 'dropguard';
 
 export type WindowId =
@@ -74,6 +75,8 @@ export const WINDOW_META: Record<StaticWindowId, WindowMeta> = {
   settings: { title: 'Control Panel', w: 640, h: 620 },
   // Big: it's a 3D world you walk around in
   campus: { title: 'Carnegie Mellon', w: 960, h: 640 },
+  // a kart race on the campus: as big as the campus
+  derby: { title: 'Desktop Derby', w: 960, h: 640 },
   dropguard: { title: 'System Notice', w: 440, h: 200 },
 };
 
@@ -137,6 +140,7 @@ const ROUTE_FOR_STATIC_WINDOW: Partial<Record<StaticWindowId, string>> = {
   terminal: '/terminal',
   settings: '/settings',
   campus: '/cmu',
+  derby: '/derby',
 };
 
 /** Deep-link route for a window, if it has one. */

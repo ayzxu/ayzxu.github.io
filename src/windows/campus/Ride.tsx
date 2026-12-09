@@ -9,8 +9,8 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { buildVehicle, specFor, type Garage } from './vehicle';
-import { along } from './drive';
+import { buildVehicle, specFor, type Body, type Garage, type VehicleRig } from './vehicle';
+import { along, type RideState } from './drive';
 import { Particles } from './particles';
 import { SkidMarks } from './skids';
 import { onSnow, SNOW_MARK } from './snowy';
@@ -44,9 +44,8 @@ export function Ride({
   // and the tracks pressed into snow, wherever it rolls
   const tracks = useMemo(() => new SkidMarks({ colour: SNOW_MARK, lit: true, count: 4000 }), []);
   useEffect(() => () => tracks.dispose(), [tracks]);
+  const trail = useMemo(() => new RideTrail(sparks, skids, tracks), [sparks, skids, tracks]);
   const clock = useRef(0);
-  const owed = useRef(0);
-  const at = useMemo(() => new THREE.Vector3(), []);
 
   useFrame((_, delta) => {
     const s = player.current;
@@ -65,33 +64,73 @@ export function Ride({
     for (const w of rig.wheels) w.group.rotation.x = r.rolled / w.r;
     rig.tail.emissiveIntensity = r.braking ? 7 : 1.4;
 
-    // rubber: a hard stop from speed, or any drift, on the ground; in snow,
-    // a track pressed by every turn of the wheels instead
     clock.current += dt;
     skids.tick(clock.current);
     tracks.tick(clock.current);
+    trail.emit(rig, r, garage.body, dt, modern ? 1 : 0.4, s.mode === 'ride');
+    sparks.update(dt);
+  }, -1);
+
+  return (
+    <>
+      <primitive object={rig.root} />
+      <primitive object={sparks.points} />
+      <primitive object={skids.mesh} />
+      <primitive object={tracks.mesh} />
+    </>
+  );
+}
+
+/**
+ * What a ride leaves behind it: rubber on the ground (or tracks in snow)
+ * from its back tyres, sparks off them in a drift in the colour of the
+ * mini-turbo charged, and flames from the exhaust in a boost. The sparks
+ * and marks can be shared by several rides (the derby's karts): each
+ * trail's tyres are numbered from `tyreBase`. Whoever owns them ticks
+ * them (`skids.tick`, `sparks.update`) once a frame.
+ */
+export class RideTrail {
+  private owed = 0;
+  private readonly at = new THREE.Vector3();
+  readonly sparks: Particles;
+  readonly skids: SkidMarks;
+  readonly tracks: SkidMarks | null;
+  private readonly tyreBase: number;
+
+  constructor(sparks: Particles, skids: SkidMarks, tracks: SkidMarks | null, tyreBase = 0) {
+    this.sparks = sparks;
+    this.skids = skids;
+    this.tracks = tracks;
+    this.tyreBase = tyreBase;
+  }
+
+  /** One frame: `glow` scales how bright the sparks are; `riding` is
+      false for a ride left standing (it lays no rubber) */
+  emit(rig: VehicleRig, r: RideState, body: Body, dt: number, glow: number, riding: boolean) {
+    const { at, sparks, skids, tracks } = this;
+    // rubber: a hard stop from speed, or any drift, on the ground; in snow,
+    // a track pressed by every turn of the wheels instead
     const v = Math.abs(r.speed);
-    const snowy = !r.airborne && v > 0.3 && onSnow(r.x, r.z, r.y);
-    const dark = r.airborne || s.mode !== 'ride' || snowy ? 0 : r.drift ? 0.34 + 0.08 * r.tier : r.braking && v > 4 ? 0.55 * Math.min(1, (v - 3) / 7) : 0;
+    const snowy = !!tracks && !r.airborne && v > 0.3 && onSnow(r.x, r.z, r.y);
+    const dark = r.airborne || !riding || snowy ? 0 : r.drift ? 0.34 + 0.08 * r.tier : r.braking && v > 4 ? 0.55 * Math.min(1, (v - 3) / 7) : 0;
     const press = snowy ? (r.drift ? 0.75 : 0.55) : 0;
     if (dark > 0 || press > 0) rig.root.updateMatrixWorld(true);
     const ahead = along(r.heading + r.slide);
     rig.rear.forEach((p, k) => {
       if (dark > 0 || press > 0) p.getWorldPosition(at);
-      skids.tyre(k, at.x, at.y - 0.01, at.z, ahead.x, ahead.z, TYRE[garage.body], dark);
-      tracks.tyre(k, at.x, at.y - 0.01, at.z, ahead.x, ahead.z, TYRE[garage.body] * 1.4, press);
+      skids.tyre(this.tyreBase + k, at.x, at.y - 0.01, at.z, ahead.x, ahead.z, TYRE[body], dark);
+      tracks?.tyre(this.tyreBase + k, at.x, at.y - 0.01, at.z, ahead.x, ahead.z, TYRE[body] * 1.4, press);
     });
 
     // sparks and flames
-    const glow = modern ? 1 : 0.4;
     const drifting = r.drift !== 0 && !r.airborne;
     const boosting = r.boost > 0;
     if (drifting || boosting) {
       rig.root.updateMatrixWorld(true);
       const fwd = along(r.heading);
-      owed.current += dt * (drifting ? (r.tier ? 110 : 40) : 0);
-      while (owed.current >= 1) {
-        owed.current -= 1;
+      this.owed += dt * (drifting ? (r.tier ? 110 : 40) : 0);
+      while (this.owed >= 1) {
+        this.owed -= 1;
         const p = rig.rear[(Math.random() * rig.rear.length) | 0];
         p.getWorldPosition(at);
         const out = (1.4 + Math.random() * 2.2) * r.drift;
@@ -119,15 +158,5 @@ export function Ride({
         }
       }
     }
-    sparks.update(dt);
-  }, -1);
-
-  return (
-    <>
-      <primitive object={rig.root} />
-      <primitive object={sparks.points} />
-      <primitive object={skids.mesh} />
-      <primitive object={tracks.mesh} />
-    </>
-  );
+  }
 }
