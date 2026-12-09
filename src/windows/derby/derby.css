@@ -435,6 +435,50 @@
   font-size: 16px;
 }
 
+.derby-tracks {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.derby-track-pick {
+  display: grid;
+  justify-items: center;
+  gap: 1px;
+  padding: 6px 4px;
+  background: #ffffff;
+  border: 1px solid #000000;
+  color: #000000;
+  font: inherit;
+  font-size: 15px;
+  line-height: 1.1;
+  cursor: pointer;
+}
+
+.derby-track-pick[aria-checked="true"] {
+  background: #000000;
+  color: #ffffff;
+}
+
+.derby-track-pick svg {
+  width: 44px;
+  height: 44px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+  stroke-linejoin: round;
+}
+
+.derby-track-pick b {
+  font-family: "Press Start 2P", monospace;
+  font-size: 8px;
+  font-weight: normal;
+}
+
+.derby-track-pick small {
+  font-size: 14px;
+}
+
 .derby-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -511,6 +555,27 @@
   min-width: 160px;
 }
 
+.derby-assist {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.derby-assist input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: #000000;
+}
+
+.derby-assist b {
+  font-weight: normal;
+  text-decoration: underline;
+}
+
 .derby-pause {
   width: min(420px, calc(100% - 24px));
   text-align: center;
@@ -557,6 +622,47 @@
   background: #000000;
   color: #ffffff;
   font-weight: normal;
+}
+
+/* --- Full screen ------------------------------------------------------------------ */
+
+.derby-content:fullscreen {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+}
+
+/* the button: beside the item slot (on a phone, the other side of it from pause) */
+.derby-full {
+  position: absolute;
+  top: var(--derby-top);
+  left: calc(50% - 76px);
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  background: #ffffff;
+  border: 2px solid #000000;
+  color: #000000;
+  cursor: pointer;
+}
+
+.derby-full:active {
+  background: #000000;
+  color: #ffffff;
+}
+
+.derby-full.is-corner {
+  left: auto;
+  right: 10px;
+}
+
+.derby-full.is-touch {
+  left: calc(50% - 86px);
+  width: 40px;
+  height: 40px;
 }
 
 /* --- Touch ------------------------------------------------------------------------------ */
@@ -683,6 +789,25 @@
   }
 }
 
+/* a short window: the title card drops its small print to fit without scrolling */
+@container (max-height: 600px) {
+  .derby-panel {
+    gap: 6px;
+    padding-block: 10px;
+  }
+
+  .derby-grid small,
+  .derby-tip,
+  .derby-track small {
+    display: none;
+  }
+
+  .derby-track-pick svg {
+    width: 32px;
+    height: 32px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .derby-banner,
   .derby-wrong,
@@ -699,6 +824,28 @@
   background: #c9d7e4;
   --derby-top: calc(var(--m-titlebar-h) + 10px);
   font-family: var(--m-font);
+}
+
+:root[data-theme="modern"] .derby-content:fullscreen {
+  margin: 0;
+  height: 100%;
+  /* no title bar to clear */
+  --derby-top: 10px;
+}
+
+:root[data-theme="modern"] .derby-content:fullscreen .derby-panel {
+  top: 50%;
+  max-height: calc(100% - 24px);
+}
+
+:root[data-theme="modern"] .derby-full {
+  border: 0;
+  border-radius: 50%;
+  background: var(--lg-tint-text);
+  -webkit-backdrop-filter: var(--lg-backdrop-text);
+  backdrop-filter: var(--lg-backdrop-text);
+  box-shadow: var(--lg-rim), var(--lg-edge), var(--lg-lift-small);
+  color: var(--m-label);
 }
 
 :root[data-theme="modern"] .derby-content:focus-visible {
@@ -960,6 +1107,39 @@
   color: var(--m-label-2);
 }
 
+:root[data-theme="modern"] .derby-track-pick {
+  border: 0;
+  border-radius: 14px;
+  background: rgba(127, 127, 127, 0.12);
+  color: var(--m-label);
+  font-family: var(--m-font);
+  font-size: 12px;
+}
+
+:root[data-theme="modern"] .derby-track-pick[aria-checked="true"] {
+  background: #c41230;
+  color: #ffffff;
+}
+
+:root[data-theme="modern"] .derby-track-pick[aria-checked="true"][data-time="golden"] {
+  background: linear-gradient(160deg, #f2a33a, #c4512a);
+}
+
+:root[data-theme="modern"] .derby-track-pick[aria-checked="true"][data-time="night"] {
+  background: linear-gradient(160deg, #2b3a73, #121735);
+}
+
+:root[data-theme="modern"] .derby-track-pick b {
+  font-family: var(--m-font);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+:root[data-theme="modern"] .derby-track-pick small {
+  font-size: 11px;
+  opacity: 0.85;
+}
+
 :root[data-theme="modern"] .derby-grid li {
   border: 0;
   border-left: 5px solid var(--racer);
@@ -988,6 +1168,23 @@
   font-size: 12px;
   color: var(--m-label-2);
   opacity: 1;
+}
+
+:root[data-theme="modern"] .derby-assist {
+  font-size: 13px;
+}
+
+:root[data-theme="modern"] .derby-assist input {
+  accent-color: #34c759;
+}
+
+:root[data-theme="modern"] .derby-assist b {
+  font-weight: 600;
+  text-decoration: none;
+}
+
+:root[data-theme="modern"] .derby-assist small {
+  color: var(--m-label-2);
 }
 
 :root[data-theme="modern"] .derby-controls {

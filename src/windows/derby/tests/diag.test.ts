@@ -6,12 +6,12 @@ import { damage } from '../../campus/world';
 import { sfxQueue } from '../../campus/sfx';
 import { aiInput, makeAi } from '../ai';
 import { DerbyRace, DT } from '../sim';
-import { CAMPUS_CIRCUIT } from '../tracks/campus';
+import { trackById } from '../tracks';
 
 it.skipIf(!process.env.DIAG)('diagnose a race', () => {
   cars.length = 0;
   people.length = 0;
-  const race = new DerbyRace(CAMPUS_CIRCUIT, undefined, Number(process.env.SEED ?? 1));
+  const race = new DerbyRace(trackById(process.env.TRACK ?? 'campus'), undefined, Number(process.env.SEED ?? 1));
   const you = race.player;
   const brain = makeAi(11);
   race.start();
@@ -21,7 +21,7 @@ it.skipIf(!process.env.DIAG)('diagnose a race', () => {
   const wasRescue = race.racers.map(() => 0);
   let t = 0;
   const smashed0 = damage.version;
-  while (!race.results && t < 400) {
+  while (!race.results && t < 600) {
     you.input = aiInput(brain, { skill: 0.92, drift: 0.7, lane: 0, wobble: 0.8 }, you.ride, you.spec, race.track, you.progress, [], DT, race.phase === 'racing');
     const before = race.racers.map((r) => r.ride.speed);
     race.step(DT);

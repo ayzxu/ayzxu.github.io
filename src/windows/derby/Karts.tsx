@@ -8,7 +8,10 @@
    at the level of detail its distance from the camera calls for.
 
    A kart being lifted back onto the circuit rises on the end of a giant
-   Mac arrow pointer, and is set down where it belongs. */
+   Mac arrow pointer, and is set down where it belongs. With the steering
+   assist on, your kart carries an antenna off its tail, a whip with a
+   light on top that springs back as you accelerate and leans out in the
+   turns. */
 
 import { useEffect, useMemo, useState } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
@@ -20,6 +23,7 @@ import { SkidMarks } from '../campus/skids';
 import { buildRunner, fitRig, poseFigure, poseRider, type FigureRest, type Rig, type RunnerAnim } from '../campus/runner';
 import { HumanCrowd, loadHumans } from '../campus/humans';
 import type { DerbyRace } from './sim';
+import type { Lighting } from '../campus/graphics';
 
 type Seat = { rig: Rig; anim: RunnerAnim; rest: FigureRest | null; model: number };
 
@@ -39,7 +43,29 @@ function arrowGeometry(): THREE.BufferGeometry {
   return new THREE.ShapeGeometry(s);
 }
 
-export function Karts({ race, modern }: { race: DerbyRace; modern: boolean }) {
+/** The assist's antenna: a whip with a light on the end, its pivot at the foot */
+function buildAntenna() {
+  const pivot = new THREE.Group();
+  const whipGeo = new THREE.CylinderGeometry(0.008, 0.016, 1.05, 6).translate(0, 0.525, 0);
+  const tipGeo = new THREE.SphereGeometry(0.055, 12, 8).translate(0, 1.08, 0);
+  const footGeo = new THREE.CylinderGeometry(0.035, 0.045, 0.06, 8).translate(0, 0.03, 0);
+  const metal = new THREE.MeshStandardMaterial({ color: '#2b2d31', metalness: 0.7, roughness: 0.35 });
+  const light = new THREE.MeshStandardMaterial({ color: '#7dffb0', emissive: '#3dff8a', emissiveIntensity: 3, roughness: 0.3 });
+  const whip = new THREE.Mesh(whipGeo, metal);
+  whip.castShadow = true;
+  pivot.add(new THREE.Mesh(footGeo, metal), whip, new THREE.Mesh(tipGeo, light));
+  return {
+    pivot,
+    light,
+    dispose() {
+      for (const g of [whipGeo, tipGeo, footGeo]) g.dispose();
+      metal.dispose();
+      light.dispose();
+    },
+  };
+}
+
+export function Karts({ race, modern, assist, light }: { race: DerbyRace; modern: boolean; assist: boolean; light: React.RefObject<Lighting> }) {
   const camera = useThree((s) => s.camera);
   const rigs = useMemo(() => race.racers.map((r) => buildVehicle(r.profile.garage)), [race]);
   useEffect(() => () => rigs.forEach((r) => r.dispose()), [rigs]);
@@ -116,6 +142,36 @@ export function Karts({ race, modern }: { race: DerbyRace; modern: boolean }) {
     [arrow],
   );
 
+  /* the antenna, on your kart: its spring (tilt back, tilt out, and how fast each moves) */
+  const antenna = useMemo(() => buildAntenna(), []);
+  useEffect(() => () => antenna.dispose(), [antenna]);
+  useEffect(() => {
+    const rig = rigs[race.player.index];
+    // off the right of the tail, behind the seat
+    antenna.pivot.position.set(0.36, 0.42, -0.78);
+    rig.root.add(antenna.pivot);
+    return () => {
+      rig.root.remove(antenna.pivot);
+    };
+  }, [rigs, race, antenna]);
+  const spring = useMemo(() => ({ back: 0, out: 0, vBack: 0, vOut: 0, speed: 0 }), []);
+
+  /* your headlights, after dark: always there, dark by day (adding a light
+     later would recompile every material) */
+  const lamp = useMemo(() => {
+    const s = new THREE.SpotLight('#fff1d6', 0, 60, 0.55, 0.45, 1.4);
+    s.position.set(0, 0.9, 0.6);
+    s.target.position.set(0, 0, 14);
+    return s;
+  }, []);
+  useEffect(() => {
+    const rig = rigs[race.player.index];
+    rig.root.add(lamp, lamp.target);
+    return () => {
+      rig.root.remove(lamp, lamp.target);
+    };
+  }, [rigs, race, lamp]);
+
   const tmp = useMemo(() => ({ v: new THREE.Vector3(), clock: { t: 0 } }), []);
 
   useFrame((_, delta) => {
@@ -130,7 +186,8 @@ export function Karts({ race, modern }: { race: DerbyRace; modern: boolean }) {
       const spec = r.spec;
       // lifted: up on the pointer, and back down
       const lift = r.rescue > 0 ? Math.sin(Math.min(1, (1.4 - r.rescue) / 1.4) * Math.PI) * 3.2 : 0;
-      rig.root.position.set(g.x, g.y + lift, g.z);
+      // (a hair up, onto the tarmac laid over the floor the physics drives on)
+      rig.root.position.set(g.x, g.y + lift + 0.035, g.z);
       // (the slide drawn a little short of the physics', so a drift reads as a slide, not a spin)
       rig.root.rotation.set(-g.pitch, g.heading + g.slide * 0.8 + Math.PI, -g.lean, 'YXZ');
       const angle = g.drift ? -g.drift * spec.steerAngle * 0.65 + g.steer * 0.12 : g.steer * spec.steerAngle;
@@ -164,6 +221,29 @@ export function Karts({ race, modern }: { race: DerbyRace; modern: boolean }) {
     });
     crowd?.end();
     if (!paused) sparks.update(dt);
+
+    lamp.intensity = modern ? (light.current?.night ?? 0) * 90 : 0;
+
+    /* the antenna springs: back when you speed up, out in a turn, a jolt in a knock */
+    antenna.pivot.visible = assist;
+    if (assist && !paused && dt > 0) {
+      const g = race.player.ride;
+      const accel = (g.speed - spring.speed) / dt;
+      spring.speed = g.speed;
+      const wantBack = THREE.MathUtils.clamp(accel * 0.02 + g.speed * 0.006, -0.35, 0.5);
+      const wantOut = THREE.MathUtils.clamp(g.yawRate * g.speed * 0.012, -0.45, 0.45);
+      for (const [k, want] of [
+        ['back', wantBack],
+        ['out', wantOut],
+      ] as const) {
+        const v = k === 'back' ? 'vBack' : 'vOut';
+        spring[v] += ((want - spring[k]) * 90 - spring[v] * 7) * dt;
+        spring[k] += spring[v] * dt;
+      }
+      spring.vBack += (Math.random() - 0.5) * g.bump * 30 * dt;
+      antenna.pivot.rotation.set(-spring.back, 0, spring.out);
+      antenna.light.emissiveIntensity = modern ? 3 : 1.2;
+    }
   }, -1);
 
   return (

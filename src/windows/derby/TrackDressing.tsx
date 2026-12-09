@@ -10,23 +10,32 @@
 import { useEffect, useMemo } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { floorAt } from '../campus/world';
+import { floorAt, groundAt } from '../campus/world';
 import { leftOf, WALL_OUT, type Lane, type Track } from './track';
 
 /** A bend sharper than this (radians a metre) gets kerbs */
 const KERB_BEND = 0.011;
 const LIFT = 0.05;
+/** How far over the floor the tarmac and the paint on it lie */
+const TARMAC = 0.035;
+const PAINT = 0.05;
 const WALL_H = 0.85;
 
 type Builder = { pos: number[]; col: number[]; uv: number[] };
 const builder = (): Builder => ({ pos: [], col: [], uv: [] });
 
-function toGeometry(b: Builder, uv = false): THREE.BufferGeometry {
+/** `up`: lit as if flat, whatever the small rises and falls of what it's laid
+    on (which, faceted, read as a patchwork) */
+function toGeometry(b: Builder, uv = false, up = false): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(b.pos, 3));
   if (b.col.length) g.setAttribute('color', new THREE.Float32BufferAttribute(b.col, 3));
   if (uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(b.uv, 2));
-  g.computeVertexNormals();
+  if (up) {
+    const n = new Float32Array(b.pos.length);
+    for (let i = 1; i < n.length; i += 3) n[i] = 1;
+    g.setAttribute('normal', new THREE.BufferAttribute(n, 3));
+  } else g.computeVertexNormals();
   return g;
 }
 
@@ -46,45 +55,64 @@ function beside(L: Lane, i: number, lateral: number, lift = LIFT): number[] {
   const l = leftOf(p.heading);
   const x = p.x + l.x * lateral;
   const z = p.z + l.z * lateral;
-  return [x, deck(x, z, p.y) + lift, z];
+  return [x, floorAt(x, z, p.y + 1).y + lift, z];
 }
 
-/** The floor at a point, or the highest of it round about, so a kerb or a
-    raised path between samples doesn't poke through what's laid on it */
-function deck(x: number, z: number, near: number): number {
-  let y = -Infinity;
-  for (const [a, c] of [
-    [0, 0],
-    [1, 0],
-    [-1, 0],
-    [0, 1],
-    [0, -1],
-  ])
-    y = Math.max(y, floorAt(x + a, z + c, near + 1).y);
-  return y;
+/** The same, `u` metres along a route (between its samples): what's laid
+    on the ground is built a metre at a time, close enough to follow the
+    ground's own creases */
+function along(track: Track, lane: number, u: number, lateral: number, lift: number): number[] {
+  const p = track.lanePoint(lane, u);
+  const l = leftOf(p.heading);
+  const x = p.x + l.x * lateral;
+  const z = p.z + l.z * lateral;
+  return [x, floorAt(x, z, p.y + 1).y + lift + raised(x, z, p.y), z];
 }
 
-/** The tarmac: the racing surface, a strip across every route */
+/** How far a path, car park or plaza close by stands proud of the ground
+    here (the campus draws them a little over the terrain): the tarmac is
+    lifted that much more, so their edges can't poke up through it between
+    its points. Measured against the ground, not the slope, so a hill
+    doesn't lift it. */
+function raised(x: number, z: number, near: number): number {
+  const proud = (px: number, pz: number) => floorAt(px, pz, near + 1).y - groundAt(px, pz);
+  const here = proud(x, z);
+  let most = 0;
+  for (let k = 0; k < 8; k++) {
+    const t = (k / 8) * Math.PI * 2;
+    most = Math.max(most, proud(x + Math.cos(t), z + Math.sin(t)) - here);
+  }
+  return Math.min(0.3, most);
+}
+
+/** Metres between the cross-sections of what's laid on the ground */
+const LAY = 1;
+
+/** The tarmac: the racing surface, a strip across every route, a metre at
+    a time and every 0.75 m across, just over the floor */
 function tarmac(track: Track, modern: boolean): THREE.BufferGeometry {
   const b = builder();
   const base = new THREE.Color(modern ? '#45484e' : '#5c5c5c');
   const worn = new THREE.Color(modern ? '#4d5056' : '#666666');
-  const across = 8;
   for (const L of track.lanes) {
-    const n = L.closed ? L.pts.length : L.pts.length - 1;
-    for (let i = 0; i < n; i++) {
-      const h0 = L.pts[i].half;
-      const h1 = L.pts[(i + 1) % L.pts.length].half;
-      for (let k = 0; k < across; k++) {
-        const t0 = -1 + (2 * k) / across;
-        const t1 = -1 + (2 * (k + 1)) / across;
+    const steps = Math.ceil(L.length / LAY);
+    const du = L.length / steps;
+    for (let k = 0; k < steps; k++) {
+      const u0 = k * du;
+      const u1 = (k + 1) * du;
+      const h0 = track.lanePoint(L.id, u0).half;
+      const h1 = track.lanePoint(L.id, u1).half;
+      const across = Math.max(8, Math.ceil((2 * Math.max(h0, h1)) / 0.75));
+      for (let j = 0; j < across; j++) {
+        const t0 = -1 + (2 * j) / across;
+        const t1 = -1 + (2 * (j + 1)) / across;
         // the racing line, down the middle, worn a shade lighter
-        const c = k === across / 2 - 1 || k === across / 2 ? worn : base;
-        quad(b, beside(L, i, h0 * t1, 0.03), beside(L, i, h0 * t0, 0.03), beside(L, i + 1, h1 * t0, 0.03), beside(L, i + 1, h1 * t1, 0.03), c);
+        const c = Math.abs(t0 + t1) < 0.3 ? worn : base;
+        quad(b, along(track, L.id, u0, h0 * t1, TARMAC), along(track, L.id, u0, h0 * t0, TARMAC), along(track, L.id, u1, h1 * t0, TARMAC), along(track, L.id, u1, h1 * t1, TARMAC), c);
       }
     }
   }
-  return toGeometry(b);
+  return toGeometry(b, false, true);
 }
 
 /** Kerbs on the corners, edge lines on the straights */
@@ -101,15 +129,20 @@ function paint(track: Track): THREE.BufferGeometry {
       }
       return false;
     });
-    const segs = L.closed ? n : n - 1;
-    for (let i = 0; i < segs; i++) {
+    const steps = Math.ceil(L.length / LAY);
+    const du = L.length / steps;
+    const step = L.length / (L.closed ? n : n - 1);
+    for (let k = 0; k < steps; k++) {
+      const u0 = k * du;
+      const u1 = (k + 1) * du;
+      const i = Math.min(n - 1, Math.floor(u0 / step));
+      const kerbed = kerb[i] || kerb[(i + 1) % n];
+      const h0 = track.lanePoint(L.id, u0).half;
+      const h1 = track.lanePoint(L.id, u1).half;
+      const w = kerbed ? 0.9 : 0.22;
+      const colour = kerbed ? (Math.floor(u0 / 2.4) % 2 ? red : white) : white;
       for (const side of [1, -1]) {
-        const kerbed = kerb[i] || kerb[(i + 1) % n];
-        const h0 = L.pts[i].half;
-        const h1 = L.pts[(i + 1) % n].half;
-        const w = kerbed ? 0.9 : 0.22;
-        const colour = kerbed ? (Math.floor(L.pts[i].d / 2.4) % 2 ? red : white) : white;
-        quad(b, beside(L, i, h0 * side), beside(L, i, (h0 + w) * side), beside(L, i + 1, (h1 + w) * side), beside(L, i + 1, h1 * side), colour, side < 0);
+        quad(b, along(track, L.id, u0, h0 * side, PAINT), along(track, L.id, u0, (h0 + w) * side, PAINT), along(track, L.id, u1, (h1 + w) * side, PAINT), along(track, L.id, u1, h1 * side, PAINT), colour, side < 0);
       }
     }
   }
@@ -136,7 +169,7 @@ function paint(track: Track): THREE.BufferGeometry {
         const fx = -Math.sin(h);
         const fz = -Math.cos(h);
         const ax = leftOf(h);
-        const y = (dx: number, dz: number) => deck(dx, dz, at.y) + 0.06;
+        const y = (dx: number, dz: number) => floorAt(dx, dz, at.y + 1).y + PAINT + 0.01;
         const v = (a: number, c: number) => {
           const x = cx + fx * a + ax.x * c;
           const z = cz + fz * a + ax.z * c;
@@ -148,7 +181,7 @@ function paint(track: Track): THREE.BufferGeometry {
       }
     }
   }
-  return toGeometry(b);
+  return toGeometry(b, false, true);
 }
 
 /** The barriers: low blocks down both sides, red and white by turns */
@@ -197,11 +230,12 @@ function rampGeometry(track: Track): THREE.BufferGeometry {
     const fwd = { x: -Math.sin(f.heading), z: -Math.cos(f.heading) };
     const l = leftOf(f.heading);
     const bands = 8;
+    // on the ground all the way up (the ground under a ramp isn't level)
     const pt = (t: number, lat: number, up: number) => {
-      const along = -f.length / 2 + t * f.length;
-      const x = f.x + fwd.x * along + l.x * lat;
-      const z = f.z + fwd.z * along + l.z * lat;
-      return [x, f.y + up + 0.02, z];
+      const ahead = -f.length / 2 + t * f.length;
+      const x = f.x + fwd.x * ahead + l.x * lat;
+      const z = f.z + fwd.z * ahead + l.z * lat;
+      return [x, floorAt(x, z, f.y + 1).y + up + PAINT, z];
     };
     const w = f.width / 2;
     for (let k = 0; k < bands; k++) {
@@ -226,7 +260,7 @@ function padGeometry(track: Track): THREE.BufferGeometry {
     const corner = (along: number, lat: number) => {
       const x = f.x + fwd.x * along + l.x * lat;
       const z = f.z + fwd.z * along + l.z * lat;
-      return [x, floorAt(x, z, f.y + 1).y + 0.07, z];
+      return [x, floorAt(x, z, f.y + 1).y + PAINT + 0.02, z];
     };
     const w = f.width / 2;
     const L = f.length / 2;
@@ -242,7 +276,7 @@ function padGeometry(track: Track): THREE.BufferGeometry {
       b.uv.push(...uvs[k]);
     }
   }
-  return toGeometry(b, true);
+  return toGeometry(b, true, true);
 }
 
 function arrowTexture(): THREE.CanvasTexture {
@@ -400,9 +434,9 @@ export function TrackDressing({ track, modern }: { track: Track; modern: boolean
     const arrows = arrowTexture();
     return {
       tarmac: tarmac(track, modern),
-      tarmacMat: flat(-3),
+      tarmacMat: flat(-4),
       paint: paint(track),
-      paintMat: flat(-5),
+      paintMat: flat(-6),
       walls: barriers(track),
       wallMat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }),
       ramps: rampGeometry(track),
@@ -413,7 +447,7 @@ export function TrackDressing({ track, modern }: { track: Track; modern: boolean
         map: arrows,
         emissive: '#ffffff',
         emissiveMap: arrows,
-        emissiveIntensity: modern ? 1.4 : 0.6,
+        emissiveIntensity: modern ? 0.75 : 0.6,
         roughness: 0.4,
         polygonOffset: true,
         polygonOffsetFactor: -6,

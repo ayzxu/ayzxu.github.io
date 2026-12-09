@@ -6,7 +6,8 @@
 
    W/↑ go · S/↓ brake and reverse · A D or ←/→ steer · Shift or Space to
    hop, held through a corner to drift (let go for the mini-turbo) · R back
-   onto the track · Esc pauses. On a phone, buttons on the screen.
+   onto the track · Esc pauses · F full screen. On a phone, buttons on
+   the screen.
 
    Loaded only when opened (it brings Three.js and the campus with it). */
 
@@ -19,8 +20,10 @@ import { cars } from '../campus/trafficSim';
 import { people } from '../campus/crowdSim';
 import DerbyScene, { type DerbyHud } from './DerbyScene';
 import { DerbyRace, PLAYER_SLOT, type Cue } from './sim';
-import { formatTime, ordinal } from './race';
-import { trackById } from './tracks';
+import { formatTime, loadRecords, ordinal } from './race';
+import { TRACKS, trackById } from './tracks';
+import { Track } from './track';
+import { setDerbySettings, useDerbySettings } from './settings';
 import './derby.css';
 
 /** Keys that drive, so they're kept from the page (no scrolling) */
@@ -41,13 +44,38 @@ function useMedia(query: string): boolean {
 
 const sfxVolume = () => (isSfxMuted() ? 0 : getSfxVolume());
 
+/** The browser's Keyboard Lock (Chrome, Edge): in full screen, Esc comes to
+    the page (and pauses) instead of leaving full screen (held, it still
+    leaves), as in the campus */
+type KeyboardLock = { lock?: (keys: string[]) => Promise<void>; unlock?: () => void };
+const keyboardLock = () => (navigator as Navigator & { keyboard?: KeyboardLock }).keyboard;
+const canFull = typeof document !== 'undefined' && !!document.fullscreenEnabled;
+
+/** The full-screen button's mark: corners out, or (in full screen) in */
+function FullIcon({ full }: { full: boolean }) {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden>
+      {full ? (
+        <path d="M6 1v5H1M10 1v5h5M6 15v-5H1M10 15v-5h5" fill="none" stroke="currentColor" strokeWidth="1.8" />
+      ) : (
+        <path d="M1 6V1h5M15 6V1h-5M1 10v5h5M15 10v5h-5" fill="none" stroke="currentColor" strokeWidth="1.8" />
+      )}
+    </svg>
+  );
+}
+
 export default function DerbyWindow() {
   const { theme } = useSettings();
   const graphics = useCampusGraphics();
   const still = useMedia('(prefers-reduced-motion: reduce)');
   const touch = useMedia('(pointer: coarse)');
   const volume = useSyncExternalStore(subscribeSfx, sfxVolume, sfxVolume);
-  const race = useMemo(() => new DerbyRace(trackById('campus'), undefined, Math.floor(Math.random() * 1e6)), []);
+  const { assist, track } = useDerbySettings();
+  // a new race (and the scene round it) for each track chosen
+  const race = useMemo(() => new DerbyRace(trackById(track), undefined, Math.floor(Math.random() * 1e6)), [track]);
+  useEffect(() => {
+    race.assist = assist;
+  }, [race, assist]);
   useSyncExternalStore(race.subscribe, race.getVersion, race.getVersion);
   const root = useRef<HTMLDivElement>(null);
   const hud = useRef<DerbyHud>({ place: null, lap: null, time: null, lapTime: null, speed: null, meter: null, map: null, standings: null, wrong: null, rush: null });
@@ -56,6 +84,34 @@ export default function DerbyWindow() {
   const [wipe, setWipe] = useState(0);
   // the lights stay up, all green, for a moment after GO
   const [green, setGreen] = useState(false);
+
+  /* --- Full screen: the race alone, filling the display --------------------- */
+  const [full, setFull] = useState(false);
+  useEffect(() => {
+    const el = root.current;
+    const onChange = () => {
+      const on = !!el && document.fullscreenElement === el;
+      setFull(on);
+      if (on) void keyboardLock()?.lock?.(['Escape']).catch(() => {});
+      else {
+        keyboardLock()?.unlock?.();
+        // thrown out of full screen mid-race (Esc, where the browser keeps it): paused
+        if (race.phase === 'racing' || race.phase === 'countdown') race.setPaused(true);
+      }
+    };
+    document.addEventListener('fullscreenchange', onChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', onChange);
+      if (el && document.fullscreenElement === el) void document.exitFullscreen().catch(() => {});
+    };
+  }, [race]);
+  const toggleFull = () => {
+    const el = root.current;
+    if (!el) return;
+    if (document.fullscreenElement === el) void document.exitFullscreen().catch(() => {});
+    else void el.requestFullscreen?.().catch(() => {});
+    el.focus();
+  };
 
   /* the campus's traffic and crowd stay off the closed circuit */
   useEffect(() => {
@@ -127,6 +183,9 @@ export default function DerbyWindow() {
       }
     } else if (e.code === 'KeyR') {
       race.rescuePlayer();
+    } else if (e.code === 'KeyF' && canFull) {
+      e.preventDefault();
+      toggleFull();
     }
   };
   const onKeyUp = (e: React.KeyboardEvent) => {
@@ -199,7 +258,7 @@ export default function DerbyWindow() {
         gl={{ antialias: false, powerPreference: 'high-performance', stencil: false }}
         camera={{ fov: graphics.fov, near: 0.2, far: 1500, position: [0, 80, 0] }}
       >
-        <DerbyScene race={race} theme={theme} graphics={graphics} still={still} volume={volume} hud={hud} onCue={onCue} />
+        <DerbyScene race={race} theme={theme} graphics={graphics} still={still} volume={volume} hud={hud} onCue={onCue} assist={assist} />
       </Canvas>
 
       {/* --- the HUD while racing --- */}
@@ -324,6 +383,19 @@ export default function DerbyWindow() {
       )}
       {wipe > 0 && !still && <Wipe key={`wipe-${wipe}`} />}
 
+      {canFull && !race.paused && (
+        <button
+          type="button"
+          className={`derby-full${touch && racing ? ' is-touch' : ''}${racing ? '' : ' is-corner'}`}
+          aria-pressed={full}
+          aria-label={full ? 'Leave full screen' : 'Full screen'}
+          title={full ? 'Leave full screen (F)' : 'Full screen (F)'}
+          onClick={toggleFull}
+        >
+          <FullIcon full={full} />
+        </button>
+      )}
+
       {phase === 'title' && <TitleCard race={race} onStart={start} touch={touch} />}
       {race.paused && (
         <div className="derby-panel derby-pause" role="dialog" aria-label="Paused">
@@ -352,7 +424,13 @@ export default function DerbyWindow() {
             >
               Quit to title
             </button>
+            {canFull && (
+              <button type="button" className="mac-button" onClick={toggleFull}>
+                {full ? 'Exit full screen' : 'Full screen'}
+              </button>
+            )}
           </div>
+          <AssistToggle />
           <Controls touch={touch} />
         </div>
       )}
@@ -409,17 +487,92 @@ function TouchButton({ code, label, press, big, children }: { code: string; labe
   );
 }
 
+/** The steering assist, on or off (a switch, kept between visits) */
+function AssistToggle() {
+  const { assist } = useDerbySettings();
+  return (
+    <label className="derby-assist">
+      <input type="checkbox" checked={assist} onChange={(e) => setDerbySettings({ assist: e.target.checked })} />
+      <span>
+        <b>Steering assist</b> <small>{assist ? 'on: an antenna on your kart steers you off the barriers' : 'off'}</small>
+      </span>
+    </label>
+  );
+}
+
 function Controls({ touch }: { touch: boolean }) {
   return touch ? (
     <p className="derby-controls">◀ ▶ steer · Go · Brake · hold Drift through a corner, let go to boost</p>
   ) : (
     <p className="derby-controls">
-      <kbd>W</kbd> go · <kbd>S</kbd> brake · <kbd>A</kbd> <kbd>D</kbd> steer · hold <kbd>Shift</kbd> through a corner to drift, let go to boost · <kbd>R</kbd> back on track · <kbd>Esc</kbd> pause
+      <kbd>W</kbd> go · <kbd>S</kbd> brake · <kbd>A</kbd> <kbd>D</kbd> steer · hold <kbd>Shift</kbd> through a corner to drift, let go to boost · <kbd>R</kbd> back on track · <kbd>Esc</kbd> pause{canFull && (
+        <>
+          {' '}
+          · <kbd>F</kbd> full screen
+        </>
+      )}
     </p>
   );
 }
 
 /** The title card: the derby's name, the circuit, the grid, and the go */
+/** A track's line, small, as an SVG path fitted to a box */
+function outline(def: (typeof TRACKS)[number], size: number): string {
+  const t = new Track(def);
+  const pts = t.lanes.flatMap((L) => L.pts);
+  const xs = pts.map((p) => p.x);
+  const zs = pts.map((p) => p.z);
+  const x0 = Math.min(...xs);
+  const z0 = Math.min(...zs);
+  const span = Math.max(Math.max(...xs) - x0, Math.max(...zs) - z0) || 1;
+  const k = (size - 8) / span;
+  const ox = (size - (Math.max(...xs) - x0) * k) / 2;
+  const oz = (size - (Math.max(...zs) - z0) * k) / 2;
+  return t.lanes
+    .map((L) => {
+      const d = L.pts.filter((_, i) => i % 3 === 0).map((p, i) => `${i ? 'L' : 'M'}${(ox + (p.x - x0) * k).toFixed(1)} ${(oz + (p.z - z0) * k).toFixed(1)}`);
+      return d.join('') + (L.closed ? 'Z' : '');
+    })
+    .join('');
+}
+const OUTLINES = new Map<string, string>();
+const outlineOf = (def: (typeof TRACKS)[number]) => {
+  if (!OUTLINES.has(def.id)) OUTLINES.set(def.id, outline(def, 64));
+  return OUTLINES.get(def.id)!;
+};
+const TIME_WORD: Record<string, string> = { morning: 'Morning', afternoon: 'Afternoon', golden: 'Golden hour', night: 'Night' };
+
+/** The three tracks, to pick from: each one's line, laps, time of day and your best lap there */
+function TrackPicker({ chosen }: { chosen: string }) {
+  return (
+    <div className="derby-tracks" role="radiogroup" aria-label="Track">
+      {TRACKS.map((def) => {
+        const best = loadRecords(def.id).bestLap;
+        return (
+          <button
+            key={def.id}
+            type="button"
+            role="radio"
+            aria-checked={def.id === chosen}
+            className="derby-track-pick"
+            data-time={def.time ?? 'afternoon'}
+            onClick={() => setDerbySettings({ track: def.id })}
+          >
+            <svg viewBox="0 0 64 64" aria-hidden>
+              <path d={outlineOf(def)} />
+            </svg>
+            <b>{def.name}</b>
+            <small>
+              {def.laps} laps · {TIME_WORD[def.time ?? 'afternoon']}
+            </small>
+            <small>{best !== null ? `Best lap ${formatTime(best)}` : 'No lap yet'}</small>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 function TitleCard({ race, onStart, touch }: { race: DerbyRace; onStart: () => void; touch: boolean }) {
   const def = race.track.def;
   const rec = race.records;
@@ -431,6 +584,7 @@ function TitleCard({ race, onStart, touch }: { race: DerbyRace; onStart: () => v
         <span>Desktop</span>
         <span>Derby</span>
       </h1>
+      <TrackPicker chosen={def.id} />
       <p className="derby-track">
         <b>
           {def.name} · {def.laps} laps
@@ -454,6 +608,7 @@ function TitleCard({ race, onStart, touch }: { race: DerbyRace; onStart: () => v
           Start race
         </button>
       </div>
+      <AssistToggle />
       <Controls touch={touch} />
       <p className="derby-tip">Hold the throttle just before GO for a rocket start.</p>
     </div>
