@@ -29,8 +29,10 @@ export const COUNTDOWN = 3;
 export const DT = 1 / 60;
 /** Which grid slot you start from (0 is pole) */
 export const PLAYER_SLOT = 4;
-/** Once you've finished, how long the others get to come in */
-const RUN_IN = 20;
+/** Once you've crossed the line, seconds before the results come up (the
+    flag's moment): the others still out there are given a time guessed
+    from their pace, and their real one as each comes in */
+const RESULTS_AFTER = 2.5;
 /* The derby's karts turn more gently than the campus's (whose turn is for
    weaving round people): a wider arc, and a wider drift */
 const TURN = 0.74;
@@ -91,7 +93,17 @@ export type Cue =
   | { kind: 'wall'; power: number }
   | { kind: 'bump'; x: number; y: number; z: number; power: number };
 
-export type Result = { index: number; name: string; colour: string; place: number; time: number | null; bestLap: number | null; you: boolean };
+export type Result = {
+  index: number;
+  name: string;
+  colour: string;
+  place: number;
+  time: number | null;
+  /** false while their time is still a guess (they're still racing) */
+  done: boolean;
+  bestLap: number | null;
+  you: boolean;
+};
 
 const NO_INPUT: RideInput = { throttle: 0, brake: 0, steer: 0, drift: false };
 
@@ -119,6 +131,8 @@ export class DerbyRace {
   newRecord = { lap: false, race: false };
   /** when you crossed the line */
   private doneAt = 0;
+  /** how many had finished when the results were last made */
+  private resultsDone = 0;
   private owed = 0;
   private listeners = new Set<() => void>();
   private readonly seed: number;
@@ -312,9 +326,14 @@ export class DerbyRace {
     this.order = order;
     if (moved) this.changed();
 
-    if (this.phase === 'finished' && !this.results && (this.racers.every((r) => r.progress.finished !== null) || this.clock - this.doneAt > RUN_IN)) {
-      this.results = this.makeResults();
-      this.changed();
+    if (this.phase === 'finished' && this.clock - this.doneAt > RESULTS_AFTER) {
+      // up after a moment; brought up to date as each of the others comes in
+      const done = this.racers.filter((r) => r.progress.finished !== null).length;
+      if (!this.results || done !== this.resultsDone) {
+        this.resultsDone = done;
+        this.results = this.makeResults();
+        this.changed();
+      }
     }
   }
 
@@ -634,7 +653,7 @@ export class DerbyRace {
         time = this.clock + Math.max(0, L - p.run) / pace;
       }
       const laps = lapTimes(p);
-      return { index: k, name: r.profile.name, colour: r.profile.colour, place: n + 1, time, bestLap: laps.length ? Math.min(...laps) : null, you: r === this.player };
+      return { index: k, name: r.profile.name, colour: r.profile.colour, place: n + 1, time, done: p.finished !== null, bestLap: laps.length ? Math.min(...laps) : null, you: r === this.player };
     }).sort((a, b) => (a.time ?? Infinity) - (b.time ?? Infinity)).map((x, n) => ({ ...x, place: n + 1 }));
   }
 

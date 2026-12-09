@@ -647,7 +647,7 @@ function Results({ race, onAgain, onTitle }: { race: DerbyRace; onAgain: () => v
                 <i className="derby-chip" aria-hidden />
                 {r.name}
               </td>
-              <td>{r.time !== null ? formatTime(r.time) : '—'}</td>
+              <td>{r.time === null ? '—' : r.done ? formatTime(r.time) : <span title="Still racing: a guess from their pace">≈ {formatTime(r.time)}</span>}</td>
               <td>{r.bestLap !== null ? formatTime(r.bestLap) : '—'}</td>
             </tr>
           ))}

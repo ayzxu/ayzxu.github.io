@@ -6,6 +6,10 @@ import { cars } from '../../campus/trafficSim';
 import { people } from '../../campus/crowdSim';
 import { aiInput, makeAi } from '../ai';
 import { DerbyRace, DT } from '../sim';
+
+/** Everyone in, or the results up and 20 s gone since you finished */
+const finished = (race: DerbyRace) =>
+  !!race.results && (race.racers.every((r) => r.progress.finished !== null) || race.clock - (race.player.progress.finished ?? Infinity) > 20);
 import { CAMPUS_CIRCUIT } from '../tracks/campus';
 import { TRACKS } from '../tracks';
 import { Track } from '../track';
@@ -20,11 +24,14 @@ function runRace(seed: number, limit = 400, def = CAMPUS_CIRCUIT) {
   let wrongWays = 0;
   let rescues = 0;
   const lanes = new Set<number>();
+  /** seconds from your crossing the line to the results coming up */
+  let wait: number | null = null;
   let jumps = 0;
   const flying = race.racers.map(() => false);
-  while (!race.results && t < limit) {
+  while (!finished(race) && t < limit) {
     you.input = aiInput(brain, { skill: 0.92, drift: 0.7, lane: 0, wobble: 0.8 }, you.ride, you.spec, race.track, you.progress, [], DT, race.phase === 'racing');
     race.step(DT);
+    if (wait === null && race.results && race.player.progress.finished !== null) wait = race.clock - race.player.progress.finished;
     if (race.wrongWay()) wrongWays++;
     race.racers.forEach((r, k) => {
       lanes.add(r.progress.lane);
@@ -34,7 +41,7 @@ function runRace(seed: number, limit = 400, def = CAMPUS_CIRCUIT) {
     for (const c of race.cues.splice(0)) if (c.kind === 'rescue') rescues++;
     t += DT;
   }
-  return { race, t, wrongWays, rescues, lanes, jumps };
+  return { race, t, wrongWays, rescues, lanes, jumps, wait };
 }
 
 describe('the circuits', () => {
@@ -70,8 +77,11 @@ describe('a race', () => {
   people.length = 0;
 
   it.each(TRACKS.map((d) => [d.name, d] as const))('%s: runs from the lights to the flag, everyone finishing every lap', (_, def) => {
-    const { race, t, rescues, lanes, jumps } = runRace(1, 400, def);
+    const { race, t, rescues, lanes, jumps, wait } = runRace(1, 400, def);
     const laps = def.laps;
+    // the results come up a moment after you cross the line, not when the last kart does
+    expect(wait).not.toBeNull();
+    expect(wait!).toBeLessThan(3);
     // every way round gets driven, and the ramps get jumped
     expect([...lanes].sort()).toEqual(race.track.lanes.map((L) => L.id));
     expect(jumps).toBeGreaterThan(race.track.features.filter((f) => f.kind === 'ramp').length * laps);
