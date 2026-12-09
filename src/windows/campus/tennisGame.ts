@@ -1,0 +1,854 @@
+/* tennisGame — arcade singles on one of the campus courts, first to 3
+   games, against a player who reads the ball and makes you run.
+
+   Two shot buttons: F hits topspin (fast, dips and kicks up off the
+   bounce), Q slice (floats, stays low and skids). F then Q quickly is a
+   lob, Q then F a drop shot, both together a flat drive. Press early, as
+   the ball's on its way, and the shot charges while you wait for it
+   (you're slower while it does): a charged shot is harder and truer, and
+   fills your power meter. Full, both buttons together hit a comet: a shot
+   so heavy that getting a racket on it knocks them back. The keys you're
+   holding when you hit aim it: left and right, deep and short. Serve with
+   F to toss and F again near the top of the toss.
+
+   The ball here is the game's own (gravity, spin, bounces off the court and
+   the net), drawn by Ballgames.tsx as one of the balls; the opponent is a
+   crowd person moved by fieldPlay.ts's helpers; the camera, your speed and
+   your arms go out through arena.ts. Whoever was rallying on the court
+   watches from beside it. */
+
+import { knockPerson, people, SHIRTS, type Person } from './crowdSim';
+import { floorAt, PITCHES } from './world';
+import { pitchLocal, pitchWorld, type Pitch } from './pitches';
+import { balls, makeBall, type Ball } from './ballPhysics';
+import { benched, cheerBench, free, player, setMove, steer, unbench, yawTo } from './fieldPlay';
+import { arena, leaveArena, setPose } from './arena';
+import { sfx } from './sfx';
+
+export const GAMES = 3;
+export const JOIN_RANGE_TENNIS = 12;
+
+export type Shot = 'topspin' | 'slice' | 'flat' | 'lob' | 'drop' | 'comet' | 'smash' | 'serve';
+type Side = 'you' | 'them';
+
+/** You, as the game sees you */
+export type TennisYou = {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vz: number;
+  /** F and Q just pressed; the aim held (−1…1: right, and deep) */
+  f: boolean;
+  q: boolean;
+  aimX: number;
+  aimY: number;
+};
+
+/** Q pressed, from the keys or a button */
+export const tennisInput = { q: false };
+
+/* --- The court, in its own frame: u toward their end, v to your right --------------------- */
+
+const NET_MID = 0.914;
+const NET_POST = 1.07;
+const HALF_W = 4.115;
+const SERVICE = 6.4;
+const R = 0.05;
+/** how hard spin bends the flight, m/s² per unit */
+const SPIN_PULL = 5.5;
+const REACH = 1.55;
+
+const court = { c: null as Pitch | null, end: 1 as 1 | -1, L: 11.885, floor: 0 };
+
+function toWorld(u: number, v: number): [number, number] {
+  return pitchWorld(court.c!, u * court.end, v * court.end);
+}
+/** A point in the court's frame (u toward their end, v to your right), in the world */
+export const tennisToWorld = (u: number, v: number) => toWorld(u, v);
+function toLocal(x: number, z: number): [number, number] {
+  const [u, v] = pitchLocal(court.c!, x, z);
+  return [u * court.end, v * court.end];
+}
+const netAt = (v: number) => NET_MID + (NET_POST - NET_MID) * Math.min(1, Math.abs(v) / (HALF_W + 0.9));
+
+/* --- The game ---------------------------------------------------------------------------- */
+
+type Flight = {
+  /** in the court's frame: u, v, height above the court; and velocities */
+  u: number;
+  v: number;
+  h: number;
+  vu: number;
+  vv: number;
+  vh: number;
+  spin: number;
+  shot: Shot;
+  by: Side;
+  charge: number;
+  bounces: number;
+  /** a serve, and which box it has to land in (the sign of v) */
+  serve: boolean;
+  box: number;
+};
+
+type Pending = { shot: 'topspin' | 'slice'; t: number; second: 'topspin' | 'slice' | null; secondT: number };
+
+type Tennis = {
+  on: boolean;
+  opp: Person | null;
+  name: string;
+  ball: Ball | null;
+  phase: 'intro' | 'serve' | 'rally' | 'point' | 'over';
+  t: number;
+  server: Side;
+  faults: number;
+  points: { you: number; them: number };
+  games: { you: number; them: number };
+  flight: Flight | null;
+  /** the toss: going up, and how long */
+  toss: { t: number; h: number; vh: number } | null;
+  /** your shot asked for, charging */
+  pending: Pending | null;
+  charge: number;
+  power: { you: number; them: number };
+  /** the opponent's plan: where to meet the ball, and with what */
+  plan: { u: number; v: number; at: number; shot: Shot; charge: number } | null;
+  swing: number;
+  /** where the ball's going to land (for the marker) */
+  landing: { u: number; v: number } | null;
+  /** a knock you took from a comet */
+  shoved: { vx: number; vz: number } | null;
+  /** where you're put for the next point (Ballgames moves you) */
+  placeYou: { x: number; z: number } | null;
+  /** the last shot's hitter and kind, for the trail */
+  lastShot: Shot | null;
+  banner: { text: string; tone: 'good' | 'bad' | 'info' | 'big'; id: number } | null;
+  winner: Side | null;
+  version: number;
+};
+
+export const tennis: Tennis = {
+  on: false,
+  opp: null,
+  name: '',
+  ball: null,
+  phase: 'intro',
+  t: 0,
+  server: 'you',
+  faults: 0,
+  points: { you: 0, them: 0 },
+  games: { you: 0, them: 0 },
+  flight: null,
+  toss: null,
+  pending: null,
+  charge: 0,
+  power: { you: 0, them: 0 },
+  plan: null,
+  swing: 9,
+  landing: null,
+  shoved: null,
+  placeYou: null,
+  lastShot: null,
+  banner: null,
+  winner: null,
+  version: 0,
+};
+
+const listeners = new Set<() => void>();
+export function subscribeTennis(f: () => void) {
+  listeners.add(f);
+  return () => listeners.delete(f);
+}
+export const tennisVersion = () => tennis.version;
+function changed() {
+  tennis.version++;
+  listeners.forEach((f) => f());
+}
+let bannerId = 0;
+function say(text: string, tone: 'good' | 'bad' | 'info' | 'big' = 'info') {
+  tennis.banner = { text, tone, id: ++bannerId };
+  changed();
+}
+const rand = (a: number, b: number) => a + Math.random() * (b - a);
+const clamp = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x));
+const NAMES = ['Ines', 'Bram', 'Yuki', 'Tomas', 'Freya', 'Arjun', 'Leila', 'Otto', 'Mira', 'Caspar', 'Noor', 'Felix'];
+
+/* --- Score ------------------------------------------------------------------------------- */
+
+const CALL = ['Love', '15', '30', '40'];
+/** The score as a line: "30–15", "Deuce", "Advantage you" */
+export function pointsText(): string {
+  const { you, them } = tennis.points;
+  if (you >= 3 && them >= 3) {
+    if (you === them) return 'Deuce';
+    return you > them ? 'Advantage you' : `Advantage ${tennis.name}`;
+  }
+  // the server's score first
+  const a = tennis.server === 'you' ? you : them;
+  const b = tennis.server === 'you' ? them : you;
+  if (a === b && a > 0) return `${CALL[a]}-all`;
+  return `${CALL[Math.min(a, 3)]}–${CALL[Math.min(b, 3)]}`;
+}
+
+/* --- Starting and stopping ------------------------------------------------------------------- */
+
+export function tennisCourtNear(x: number, z: number): Pitch | null {
+  let best: Pitch | null = null;
+  let bd = JOIN_RANGE_TENNIS;
+  for (const c of PITCHES) {
+    if (c.kind !== 'tennis') continue;
+    const [u, v] = pitchLocal(c, x, z);
+    const d = Math.max(0, Math.abs(u) - c.len / 2, Math.abs(v) - c.wid / 2);
+    if (d < bd) {
+      bd = d;
+      best = c;
+    }
+  }
+  return best;
+}
+
+export function startTennis(c: Pitch, x: number, z: number) {
+  if (tennis.on) endTennis();
+  court.c = c;
+  court.L = c.len / 2;
+  // your end: the one you're nearer
+  const [u] = pitchLocal(c, x, z);
+  court.end = u <= 0 ? 1 : -1;
+  court.floor = floorAt(c.x, c.z).y;
+  benched.add(c);
+  const [ox, oz] = toWorld(court.L + 1, 0);
+  const opp = player(ox, oz, 0);
+  opp.look.shirt = SHIRTS.indexOf('#f1efe9');
+  opp.look.shorts = true;
+  opp.look.sleeves = false;
+  opp.look.pack = -1;
+  if (opp.look.style === 3) opp.look.style = 0;
+  const ball = makeBall('tennis', ox, court.floor + 1, oz, false);
+  ball.r = R;
+  ball.held = 'script';
+  balls.push(ball);
+  Object.assign(tennis, {
+    on: true,
+    opp,
+    name: NAMES[Math.floor(Math.random() * NAMES.length)],
+    ball,
+    server: 'you' as Side,
+    faults: 0,
+    points: { you: 0, them: 0 },
+    games: { you: 0, them: 0 },
+    power: { you: 0, them: 0 },
+    winner: null,
+    flight: null,
+    toss: null,
+    pending: null,
+    plan: null,
+    landing: null,
+  });
+  arena.on = true;
+  arena.racket = true;
+  arena.run = 7;
+  arena.sprint = 8.2;
+  arena.jump = 5;
+  arena.cam.fov = 50;
+  const [fx, fz] = toWorld(1, 0);
+  const [bx, bz] = toWorld(-1, 0);
+  arena.yaw = Math.atan2(-(fx - bx), -(fz - bz));
+  enter('intro');
+  say(`Tennis · first to ${GAMES} games`, 'big');
+}
+
+export function endTennis() {
+  if (!tennis.on) return;
+  const w = tennis.opp;
+  if (w) {
+    const i = people.indexOf(w);
+    if (i >= 0) people.splice(i, 1);
+  }
+  const b = tennis.ball;
+  if (b) {
+    const i = balls.indexOf(b);
+    if (i >= 0) balls.splice(i, 1);
+  }
+  if (court.c) unbench(court.c);
+  leaveArena();
+  tennis.on = false;
+  tennis.opp = null;
+  tennis.ball = null;
+  tennis.flight = null;
+  tennis.banner = null;
+  changed();
+}
+
+export function rematchTennis() {
+  if (!tennis.on) return;
+  Object.assign(tennis, { points: { you: 0, them: 0 }, games: { you: 0, them: 0 }, power: { you: 0, them: 0 }, server: 'you', winner: null, faults: 0 });
+  enter('serve');
+  say('New match', 'big');
+}
+
+function enter(phase: Tennis['phase']) {
+  tennis.phase = phase;
+  tennis.t = 0;
+  if (phase === 'serve' || phase === 'intro') {
+    // you to your spot: on your mark to serve, or across from the server to receive
+    const side = serveSide();
+    const [x, z] = toWorld(-court.L - 0.5, tennis.server === 'you' ? side * 1.3 : side * 2.4);
+    tennis.placeYou = { x, z };
+    tennis.flight = null;
+    tennis.toss = null;
+    tennis.pending = null;
+    tennis.plan = null;
+    tennis.landing = null;
+    tennis.charge = 0;
+  }
+  changed();
+}
+
+/** Which side the server stands: right of the centre mark on even points */
+const serveSide = () => ((tennis.points.you + tennis.points.them) % 2 === 0 ? 1 : -1);
+
+/* --- One frame --------------------------------------------------------------------------- */
+
+export function stepTennis(dt: number, you: TennisYou) {
+  if (!tennis.on || dt <= 0) return;
+  const w = tennis.opp!;
+  if (!people.includes(w)) {
+    endTennis();
+    return;
+  }
+  tennis.t += dt;
+  tennis.swing += dt;
+  w.play!.t += dt;
+  const [yu, yv] = toLocal(you.x, you.z);
+  if (yu < -court.L - 30 || Math.abs(yv) > 40 || yu > court.L + 30) {
+    endTennis();
+    return;
+  }
+  placeCamera(yu, yv);
+
+  // your speed: slowed while a shot charges
+  arena.run = tennis.pending ? 3.6 : 7;
+  arena.sprint = tennis.pending ? 3.6 : 8.2;
+
+  switch (tennis.phase) {
+    case 'intro':
+      oppTo(court.L + 0.6, 0, 4, dt);
+      holdBallAt(w);
+      if (tennis.t > 2) enter('serve');
+      break;
+    case 'serve':
+      stepServe(dt, you);
+      break;
+    case 'rally':
+      stepFlight(dt);
+      if (tennis.phase !== 'rally') break;
+      stepYou(dt, you, yu, yv);
+      stepOpp(dt, yu, yv);
+      break;
+    case 'point':
+      oppTo(court.L + 0.6, 0, 3, dt);
+      if (tennis.flight) stepFlight(dt, true);
+      if (tennis.t > 1.8) {
+        if (tennis.winner) {
+          tennis.phase = 'over';
+          tennis.t = 0;
+          sfx('buzzer', you.x, you.y + 2, you.z);
+          sfx('cheer', you.x, you.y + 2, you.z, 1.4);
+          cheerBench(court.c!, 1);
+          say(tennis.winner === 'you' ? 'Game, set, match: you!' : `${tennis.name} takes the match`, tennis.winner === 'you' ? 'big' : 'bad');
+        } else enter('serve');
+      }
+      break;
+    case 'over':
+      oppTo(court.L + 0.6, 0, 2, dt);
+      if (tennis.winner === 'them' && w.play!.move !== 'cheer' && Math.random() < dt * 0.5 && free(w)) {
+        setMove(w, 'cheer');
+        w.vy = 2.5;
+        w.hop = 0.01;
+      }
+      break;
+  }
+  if (w.play!.move === 'swing' && w.play!.t > 0.6) setMove(w, 'none');
+  if (w.play!.move === 'serve' && w.play!.t > 1.2) setMove(w, 'none');
+  if (w.play!.move === 'cheer' && w.play!.t > 1.3) setMove(w, 'ready');
+  if (w.play!.move === 'none' && w.play!.pace < 0.3) setMove(w, 'ready');
+}
+
+function placeCamera(yu: number, yv: number) {
+  const b = tennis.ball!;
+  const [, bv] = toLocal(b.x, b.z);
+  // behind you and a little above, the whole court ahead
+  const [cx, cz] = toWorld(Math.max(-court.L - 4.6, Math.min(-court.L - 3, yu - 5.8)), clamp(yv * 0.8 + bv * 0.1, -4.5, 4.5));
+  const [lx, lz] = toWorld(Math.max(-1, yu + 10), clamp(yv * 0.45 + bv * 0.2, -3.5, 3.5));
+  const c = arena.cam;
+  c.x = cx;
+  c.z = cz;
+  c.y = court.floor + 4.8;
+  c.lx = lx;
+  c.lz = lz;
+  c.ly = court.floor;
+}
+
+/** Walk the opponent to a spot (court frame) */
+function oppTo(u: number, v: number, speed: number, dt: number, faceBall = true) {
+  const w = tennis.opp!;
+  const p = w.play!;
+  const [x, z] = toWorld(u, v);
+  p.tx = x;
+  p.tz = z;
+  p.speed = speed;
+  const b = tennis.ball!;
+  const [nx, nz] = toWorld(-court.L, 0);
+  p.face = faceBall && tennis.flight ? yawTo(w.x, w.z, b.x, b.z) : yawTo(w.x, w.z, nx, nz);
+  steer(w, dt);
+}
+
+function holdBallAt(w: Person) {
+  const b = tennis.ball!;
+  b.held = 'script';
+  const fx = Math.sin(w.yaw);
+  const fz = Math.cos(w.yaw);
+  b.x = w.x + fx * 0.3 - fz * 0.25;
+  b.z = w.z + fz * 0.3 + fx * 0.25;
+  b.y = w.y + 1.0;
+}
+
+/* --- Serving --------------------------------------------------------------------------------- */
+
+function stepServe(dt: number, you: TennisYou) {
+  const b = tennis.ball!;
+  const side = serveSide();
+  if (tennis.server === 'you') {
+    // you: behind the baseline on your side of the mark (A/D move you along it)
+    oppTo(court.L + 0.5, side * -2.2, 4, dt);
+    setPose(tennis.toss ? arena.pose : 'none');
+    arena.face = arena.yaw;
+    if (!tennis.toss) {
+      const fx = -Math.sin(arena.yaw);
+      const fz = -Math.cos(arena.yaw);
+      b.held = 'script';
+      b.x = you.x + fx * 0.35 + fz * 0.3;
+      b.z = you.z + fz * 0.35 - fx * 0.3;
+      b.y = you.y + 1.0;
+      if (tennis.t > 0.2 && (you.f || tennis.t > 12)) {
+        tennis.toss = { t: 0, h: 1.6, vh: 5.6 };
+        setPose('toss');
+      }
+      return;
+    }
+    const toss = tennis.toss;
+    toss.t += dt;
+    toss.vh -= 9.81 * dt;
+    toss.h += toss.vh * dt;
+    const fx = -Math.sin(arena.yaw);
+    const fz = -Math.cos(arena.yaw);
+    b.x = you.x + fx * 0.35 + fz * 0.1;
+    b.z = you.z + fz * 0.35 - fx * 0.1;
+    b.y = you.y + toss.h;
+    if (you.f && toss.t > 0.15) {
+      // hit at the top of the toss for the fastest, truest serve
+      const top = 1.6 + (5.6 * 5.6) / (2 * 9.81);
+      const quality = clamp(1 - Math.abs(toss.h - top) / 1.1, 0, 1);
+      setPose('serve');
+      serve('you', quality, you.aimX, you.aimY);
+      return;
+    }
+    if (toss.h < 1.0) {
+      // let it drop: toss again
+      tennis.toss = null;
+      setPose('none');
+    }
+  } else {
+    // them: to their mark, toss, serve
+    const w = tennis.opp!;
+    oppTo(court.L + 0.5, -side * 1.6, 4, dt, false);
+    if (!tennis.toss) {
+      holdBallAt(w);
+      if (tennis.t > 1.6 && w.play!.pace < 0.4) {
+        tennis.toss = { t: 0, h: 1.6, vh: 5.6 };
+        setMove(w, 'serve');
+      }
+      return;
+    }
+    const toss = tennis.toss;
+    toss.t += dt;
+    toss.vh -= 9.81 * dt;
+    toss.h += toss.vh * dt;
+    b.x = w.x + Math.sin(w.yaw) * 0.3;
+    b.z = w.z + Math.cos(w.yaw) * 0.3;
+    b.y = w.y + toss.h;
+    if (toss.vh < 0.3) serve('them', rand(0.55, 1), rand(-1, 1), rand(-0.5, 1));
+  }
+}
+
+function serve(by: Side, quality: number, aimX: number, aimY: number) {
+  const b = tennis.ball!;
+  const [u, v] = toLocal(b.x, b.z);
+  const dir = by === 'you' ? 1 : -1;
+  const box = -Math.sign(v || 1);
+  // into the diagonal box: wide or down the middle, deep or short
+  const tu = dir * clamp(SERVICE - 1.1 + aimY * 0.8, 3.4, SERVICE - 0.3);
+  const tv = box * clamp(2.1 + aimX * box * 1.6 * dir, 0.4, HALF_W - 0.3);
+  const err = (1 - quality) * 0.9 + 0.2 + (tennis.faults ? -0.1 : 0);
+  const speed = (tennis.faults ? 20 : 25) + quality * 13;
+  launchTo(by, 'serve', u, v, b.y - court.floor, tu + rand(-err, err), tv + rand(-err, err), speed, 0.4, quality, true, box);
+  tennis.toss = null;
+  tennis.phase = 'rally';
+  tennis.t = 0;
+  tennis.plan = null;
+  sfx('racket', b.x, b.y, b.z, 1.2 + quality * 0.4);
+  if (by === 'them') setMove(tennis.opp!, 'serve');
+  changed();
+}
+
+/* --- The ball's flight ----------------------------------------------------------------------- */
+
+/** Off a racket at (u, v, h) to land at (tu, tv), going `speed` along the
+    ground, clearing the net */
+function launchTo(by: Side, shot: Shot, u: number, v: number, h: number, tu: number, tv: number, speed: number, spin: number, charge: number, serveShot = false, box = 0) {
+  const du = tu - u;
+  const dv = tv - v;
+  const d = Math.hypot(du, dv) || 1;
+  const ay = -9.81 - spin * SPIN_PULL;
+  let T = d / speed;
+  let vh = 0;
+  for (let k = 0; k < 14; k++) {
+    vh = (R - h - 0.5 * ay * T * T) / T;
+    // the net: where it's crossed, how high it is
+    const tn = (0 - u) / (du / T);
+    if (!(tn > 0 && tn < T)) break;
+    const hn = h + vh * tn + 0.5 * ay * tn * tn;
+    const vn = v + (dv / T) * tn;
+    if (hn > netAt(vn) + 0.18) break;
+    T *= 1.1;
+  }
+  tennis.flight = { u, v, h, vu: du / T, vv: dv / T, vh, spin, shot, by, charge, bounces: 0, serve: serveShot, box };
+  tennis.lastShot = shot;
+  tennis.landing = { u: tu, v: tv };
+}
+
+/** Move the ball on; bounces, the net, and where points end */
+function stepFlight(dt: number, dead = false) {
+  const f = tennis.flight;
+  if (!f) return;
+  const b = tennis.ball!;
+  const n = 4;
+  const h = dt / n;
+  for (let k = 0; k < n; k++) {
+    const u0 = f.u;
+    const ay = f.bounces > 0 ? -9.81 - f.spin * SPIN_PULL * 0.4 : -9.81 - f.spin * SPIN_PULL;
+    f.vh += ay * h;
+    f.u += f.vu * h;
+    f.v += f.vv * h;
+    f.h += f.vh * h;
+    // the net
+    if (!dead && Math.sign(u0) !== Math.sign(f.u) && u0 !== 0 && f.h < netAt(f.v) && Math.abs(f.v) < court.c!.wid / 2 + 0.9) {
+      f.u = u0 > 0 ? 0.06 : -0.06;
+      f.vu *= -0.08;
+      f.vv *= 0.3;
+      f.vh = Math.min(f.vh, 0);
+      sfx('bounce', b.x, b.y, b.z, 0.4);
+      if (f.serve) fault('Net');
+      else pointTo(f.by === 'you' ? 'them' : 'you', 'Into the net');
+      dead = true;
+    }
+    if (f.h <= R && f.vh < 0) {
+      f.h = R;
+      bounce(f, dead);
+      if (tennis.phase !== 'rally') dead = true;
+    }
+  }
+  const [x, z] = toWorld(f.u, f.v);
+  b.held = 'script';
+  b.x = x;
+  b.z = z;
+  b.y = court.floor + f.h;
+  // spun as it goes
+  b.wx = f.vv * 3;
+  b.wz = -f.vu * 3 * Math.sign(f.spin || 1);
+  // long gone: if it's still live, the point's over
+  if (!dead && (Math.abs(f.u) > court.L + 12 || Math.abs(f.v) > 14) && tennis.phase === 'rally') {
+    pointTo(f.bounces > 0 ? f.by : f.by === 'you' ? 'them' : 'you', f.bounces > 0 ? 'Winner!' : 'Out');
+  }
+  // a dead ball slows, and stops at the fence
+  if (dead || tennis.phase !== 'rally') {
+    const k = Math.exp(-dt * (f.h <= R + 0.01 ? 3 : 0.6));
+    f.vu *= k;
+    f.vv *= k;
+    const lu = court.L + 5.5;
+    const lv = court.c!.wid / 2 + 3;
+    if (Math.abs(f.u) > lu) {
+      f.u = Math.sign(f.u) * lu;
+      f.vu *= -0.3;
+    }
+    if (Math.abs(f.v) > lv) {
+      f.v = Math.sign(f.v) * lv;
+      f.vv *= -0.3;
+    }
+  }
+}
+
+function bounce(f: Flight, dead: boolean) {
+  const b = tennis.ball!;
+  const kind = f.shot;
+  // off the court: topspin kicks up and on, slice skids low
+  f.vh = -f.vh * (kind === 'slice' || kind === 'drop' ? 0.55 : kind === 'lob' ? 0.7 : 0.72);
+  const keep = 1 + f.spin * 0.1;
+  f.vu *= keep * 0.82;
+  f.vv *= keep * 0.82;
+  if (f.vh < 0.6) f.vh = 0;
+  sfx('bounce', b.x, b.y, b.z, Math.min(1, Math.abs(f.vu) / 25 + 0.2));
+  if (dead || tennis.phase !== 'rally') return;
+  f.bounces++;
+  const theirSide = f.by === 'you' ? 1 : -1;
+  if (f.bounces === 1) {
+    const inLength = f.u * theirSide > 0 && f.u * theirSide <= court.L + R;
+    const inWidth = Math.abs(f.v) <= HALF_W + R;
+    if (f.serve) {
+      const inBox = f.u * theirSide > 0 && f.u * theirSide <= SERVICE + R && f.v * f.box >= -R && Math.abs(f.v) <= HALF_W + R;
+      if (!inBox) fault('Fault');
+      return;
+    }
+    if (!(inLength && inWidth)) pointTo(f.by === 'you' ? 'them' : 'you', 'Out');
+    return;
+  }
+  // twice on the same side: the hitter's point
+  pointTo(f.by, f.serve ? 'Ace!' : pick(['Winner!', 'Clean winner', 'Too good']));
+}
+
+const pick = <T>(xs: T[]) => xs[Math.floor(Math.random() * xs.length)];
+
+function fault(what: string) {
+  const by = tennis.flight?.by ?? tennis.server;
+  if (tennis.faults === 0) {
+    // (the point phase leads back to the same serve, the fault remembered)
+    tennis.faults = 1;
+    tennis.phase = 'point';
+    tennis.t = 0.9;
+    tennis.landing = null;
+    say(`${what} · second serve`, 'info');
+    return;
+  }
+  tennis.faults = 0;
+  pointTo(by === 'you' ? 'them' : 'you', 'Double fault');
+}
+
+/* --- You ----------------------------------------------------------------------------------- */
+
+function stepYou(dt: number, you: TennisYou, yu: number, yv: number) {
+  const f = tennis.flight!;
+  // shots asked for: F topspin, Q slice; the other button soon after makes it a lob or drop
+  const pd = tennis.pending;
+  if (you.f || you.q) {
+    const now: 'topspin' | 'slice' = you.f && !you.q ? 'topspin' : 'slice';
+    if (you.f && you.q) {
+      tennis.pending = { shot: 'topspin', t: 0, second: 'slice', secondT: 0 };
+    } else if (!pd) tennis.pending = { shot: now, t: 0, second: null, secondT: 0 };
+    else if (!pd.second && pd.shot !== now) {
+      pd.second = now;
+      pd.secondT = pd.t;
+    }
+  }
+  if (tennis.pending) {
+    tennis.pending.t += dt;
+    tennis.charge = clamp((tennis.pending.t - 0.15) / 0.9, 0, 1);
+    setPose('charge');
+    arena.face = arena.yaw;
+  } else {
+    tennis.charge = 0;
+    if (arena.pose === 'charge') setPose('none');
+    arena.face = null;
+  }
+
+  // the ball to you, on your side, in reach
+  if (f.by !== 'them' || f.u > 0.4) return;
+  if (f.serve && f.bounces === 0) return;
+  const du = f.u - yu;
+  const dv = f.v - yv;
+  const d = Math.hypot(du, dv);
+  const hh = f.h;
+  if (d > REACH || hh > 3.2 || (hh < 0.12 && f.bounces > 0)) return;
+  // on the way past: swing if there's a shot asked for, at the last moment if not yet
+  const p = tennis.pending;
+  if (!p) return;
+  hitYours(p, yu, yv, you);
+}
+
+function hitYours(p: Pending, yu: number, yv: number, you: TennisYou) {
+  const f = tennis.flight!;
+  let shot: Shot = p.shot;
+  if (p.second) {
+    if (p.secondT < 0.09) shot = 'flat';
+    else shot = p.shot === 'topspin' ? 'lob' : 'drop';
+  }
+  if (p.second && p.secondT < 0.09 && tennis.power.you >= 1) shot = 'comet';
+  if (f.h > 2.3 && shot !== 'lob' && shot !== 'drop') shot = 'smash';
+  const charge = tennis.charge;
+  // reaching for it: off the sweet spot, less control
+  const off = Math.hypot(f.u - yu, f.v - yv);
+  const stretch = clamp((off - 0.6) / (REACH - 0.6), 0, 1);
+  const forehand = f.v - yv >= 0;
+  setPose(shot === 'smash' ? 'serve' : forehand ? 'forehand' : 'backhand');
+  hit('you', shot, charge, stretch, you.aimX, you.aimY, f.u, f.v, f.h);
+  tennis.pending = null;
+  tennis.charge = 0;
+  // a comet's weight
+  if (f.shot === 'comet') {
+    tennis.shoved = { vx: -Math.sin(arena.yaw) * -6, vz: -Math.cos(arena.yaw) * -6 };
+    arena.shake = 0.8;
+    say('Knocked back!', 'bad');
+  }
+}
+
+/** A shot off either racket, from (u, v, h) in the court's frame */
+function hit(by: Side, shot: Shot, charge: number, stretch: number, aimX: number, aimY: number, u: number, v: number, h: number) {
+  const b = tennis.ball!;
+  const dir = by === 'you' ? 1 : -1;
+  const before = tennis.flight;
+  // returning a comet: it comes back weak
+  const heavy = before?.shot === 'comet';
+  const depth: Record<Shot, number> = { topspin: 8.6, slice: 7.6, flat: 9.6, lob: 10.4, drop: 2.4, comet: 9.8, smash: 7, serve: 5 };
+  const pace: Record<Shot, number> = { topspin: 19, slice: 15, flat: 25, lob: 9, drop: 7.5, comet: 36, smash: 30, serve: 30 };
+  const spins: Record<Shot, number> = { topspin: 1.1, slice: -0.9, flat: 0, lob: 0.3, drop: -1.3, comet: 0, smash: 0.4, serve: 0.4 };
+  const boost = 1 + charge * (shot === 'lob' || shot === 'drop' ? 0.1 : 0.4);
+  let tu = depth[shot] + aimY * (shot === 'drop' ? 0.8 : 1.6);
+  let tv = aimX * 3.2 * dir;
+  let speed = pace[shot] * boost * (heavy ? 0.45 : 1) * (1 - stretch * 0.3);
+  let spin = spins[shot] * (1 + charge * 0.5);
+  if (heavy) {
+    // only just got it back: a floater
+    tu = 6;
+    spin = 0.2;
+  }
+  // the miss: wider the more you're stretched and the less it's charged
+  const err = 0.25 + stretch * 1.4 + (1 - charge) * 0.55 + (shot === 'flat' ? 0.3 : 0) + (heavy ? 0.6 : 0);
+  tu = dir * clamp(tu + rand(-err, err), 1.2, court.L + 1.5);
+  tv = clamp(tv + rand(-err, err), -HALF_W - 1.2, HALF_W + 1.2);
+  if (shot === 'smash') speed = 30;
+  launchTo(by, shot, u, v, h, tu, tv, speed, spin, charge);
+  tennis.swing = 0;
+  tennis.plan = null;
+  // power: charged shots fill the meter; a comet spends it
+  if (shot === 'comet') tennis.power[by] = 0;
+  else tennis.power[by] = Math.min(1, tennis.power[by] + (charge * 0.26 + 0.04) * (by === 'them' ? 0.6 : 1));
+  sfx('racket', b.x, b.y, b.z, 0.8 + charge * 0.6 + (shot === 'comet' || shot === 'smash' ? 0.8 : 0));
+  if (shot === 'comet') {
+    arena.shake = 0.6;
+    say(by === 'you' ? 'COMET SHOT!' : `${tennis.name}: comet shot!`, by === 'you' ? 'big' : 'bad');
+  } else if (shot === 'smash') say('Smash!', by === 'you' ? 'good' : 'bad');
+  else if (charge > 0.85 && by === 'you') say(shot === 'lob' ? 'Lob' : shot === 'drop' ? 'Drop shot' : 'Charged!', 'good');
+  changed();
+}
+
+/* --- Them ----------------------------------------------------------------------------------- */
+
+/** Run a copy of the ball on to find where it'll be at catching height on their side */
+function readBall(f: Flight): { u: number; v: number; h: number; t: number } | null {
+  const g = { ...f };
+  const dt = 1 / 60;
+  let best: { u: number; v: number; h: number; t: number } | null = null;
+  for (let t = 0; t < 3.5; t += dt) {
+    const ay = g.bounces > 0 ? -9.81 - g.spin * SPIN_PULL * 0.4 : -9.81 - g.spin * SPIN_PULL;
+    g.vh += ay * dt;
+    g.u += g.vu * dt;
+    g.v += g.vv * dt;
+    g.h += g.vh * dt;
+    if (g.h <= R && g.vh < 0) {
+      g.h = R;
+      g.vh = -g.vh * 0.7;
+      g.vu *= 0.85;
+      g.vv *= 0.85;
+      g.bounces++;
+      if (g.bounces > 1) break;
+    }
+    if (g.u < 0.5) continue;
+    // a volley up at the net, or after the bounce at a comfortable height
+    const good = g.h > 0.45 && g.h < 1.5 && (g.bounces === 1 || g.u < 4);
+    if (good && (!best || g.bounces === 1)) {
+      best = { u: g.u, v: g.v, h: g.h, t };
+      if (g.bounces === 1 && g.vh < 0.5) break;
+    }
+  }
+  return best;
+}
+
+function stepOpp(dt: number, yu: number, yv: number) {
+  const w = tennis.opp!;
+  const f = tennis.flight!;
+  const [wu, wv] = toLocal(w.x, w.z);
+  if (f.by === 'them') {
+    // back to the middle of the baseline, a step toward where you'd go
+    oppTo(court.L + 0.4, clamp(yv * 0.3, -2, 2), 5.5, dt);
+    return;
+  }
+  if (!tennis.plan) {
+    const r = readBall(f);
+    if (!r) {
+      oppTo(court.L, f.v, 7, dt);
+      return;
+    }
+    // what to hit: away from you, a lob if you're at the net, a drop if you're deep
+    let shot: Shot = pick(['topspin', 'topspin', 'topspin', 'slice', 'flat']);
+    if (yu > -5 && Math.random() < 0.5) shot = 'lob';
+    else if (yu < -court.L - 1.5 && Math.random() < 0.18) shot = 'drop';
+    if (tennis.power.them >= 1 && Math.random() < 0.3) shot = 'comet';
+    if (r.h > 2.2) shot = 'smash';
+    const run = Math.hypot(r.u - wu, r.v - wv) / 7;
+    const spare = r.t - run;
+    tennis.plan = { u: r.u + 0.35, v: r.v + 0.45, at: r.t, shot, charge: clamp(spare * 0.9, 0, 1) };
+  }
+  const plan = tennis.plan;
+  plan.at -= dt;
+  oppTo(plan.u, plan.v, 7.2, dt);
+  if (plan.at < 0.45 && w.play!.move !== 'swing') setMove(w, 'swing');
+  // in reach: hit
+  const d = Math.hypot(f.u - wu, f.v - wv);
+  if (d < REACH && f.u > 0 && f.h > 0.12 && f.h < 3 && (f.bounces > 0 || (f.u < 5 && !f.serve))) {
+    if (!free(w)) return;
+    const stretch = clamp((d - 0.6) / (REACH - 0.6), 0, 1);
+    // aimed away from you
+    const aimX = clamp(-yv / 3 + rand(-0.6, 0.6), -1, 1) * -1;
+    const aimY = rand(-0.6, 0.9);
+    setMove(w, 'swing');
+    hit('them', plan.shot, plan.charge, stretch, aimX, aimY, f.u, f.v, f.h);
+  }
+  // a comet coming: if they get it, it puts them down
+  if (f.shot === 'comet' && d < REACH && f.by === 'you' && Math.random() < 0.5 && free(w)) {
+    const [bx, bz] = toWorld(1, 0);
+    const [ax, az] = toWorld(0, 0);
+    knockPerson(w, (bx - ax) * 7, (bz - az) * 7, false);
+    say('Blown back!', 'good');
+  }
+}
+
+/* --- Points, games, the match ------------------------------------------------------------------ */
+
+function pointTo(who: Side, why: string) {
+  if (tennis.phase !== 'rally') return;
+  tennis.faults = 0;
+  const p = tennis.points;
+  p[who]++;
+  const other: Side = who === 'you' ? 'them' : 'you';
+  let gameOver = false;
+  if (p[who] >= 4 && p[who] - p[other] >= 2) {
+    gameOver = true;
+    tennis.games[who]++;
+    tennis.points = { you: 0, them: 0 };
+    tennis.server = tennis.server === 'you' ? 'them' : 'you';
+  }
+  tennis.phase = 'point';
+  tennis.t = 0;
+  tennis.plan = null;
+  tennis.pending = null;
+  tennis.landing = null;
+  setPose('none');
+  if (who === 'you') {
+    sfx('cheer', tennis.ball!.x, tennis.ball!.y, tennis.ball!.z, 0.6);
+    cheerBench(court.c!, 0.5);
+  }
+  if (tennis.games[who] >= GAMES) tennis.winner = who;
+  const g = tennis.games;
+  const line = gameOver ? (who === 'you' ? `Game you · ${g.you}–${g.them}` : `Game ${tennis.name} · ${g.you}–${g.them}`) : pointsText();
+  say(`${why} · ${line}`, who === 'you' ? (why === 'Ace!' || why.includes('inner') ? 'big' : 'good') : 'bad');
+}

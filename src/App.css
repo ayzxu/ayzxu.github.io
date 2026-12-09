@@ -4550,9 +4550,8 @@
    in the middle, the shot meter beside you */
 .campus-hoops {
   position: absolute;
-  bottom: 76px;
-  left: 50%;
-  transform: translateX(-50%);
+  top: 52px;
+  left: 10px;
   display: flex;
   align-items: stretch;
   background: #ffffff;
@@ -4788,7 +4787,6 @@
 
 @media (max-width: 560px) {
   .campus-hoops {
-    bottom: auto;
     top: 96px;
   }
 
@@ -4806,3 +4804,100 @@
     top: 136px;
   }
 }
+
+/* turbo (and tennis power) under the score; red hot; the big calls */
+.campus-hoops-turbo {
+  --fuel: 1;
+  position: absolute;
+  top: 100px;
+  left: 14px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
+  font-family: "Press Start 2P", monospace;
+  color: #ffffff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+  pointer-events: none;
+}
+
+.campus-hoops-turbo i {
+  width: 120px;
+  height: 8px;
+  border: 2px solid #000000;
+  background: linear-gradient(90deg, #ffcf3a calc(var(--fuel) * 100%), rgba(255, 255, 255, 0.6) 0);
+}
+
+.campus-hoops-turbo[data-low="true"] i {
+  background: linear-gradient(90deg, #c41230 calc(var(--fuel) * 100%), rgba(255, 255, 255, 0.6) 0);
+}
+
+.campus-tennis-power i {
+  background: linear-gradient(90deg, #5ad1ff calc(var(--fuel) * 100%), rgba(255, 255, 255, 0.6) 0);
+}
+
+.campus-tennis-power[data-full="true"] i {
+  background: linear-gradient(90deg, #ff6a1f, #ffcf3a, #ff6a1f);
+  animation: campus-hoops-pulse 0.4s ease-in-out infinite alternate;
+}
+
+.campus-hoops-clear {
+  bottom: 76px;
+}
+
+.campus-hoops-hot {
+  position: absolute;
+  top: 18%;
+  left: 50%;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 3px 12px;
+  background: linear-gradient(90deg, #ff3d00, #ffb300);
+  color: #ffffff;
+  font-family: "Press Start 2P", monospace;
+  font-size: 10px;
+  text-transform: uppercase;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: campus-hoops-pulse 0.5s ease-in-out infinite alternate;
+}
+
+.campus-hoops-hot[data-side="them"] {
+  background: linear-gradient(90deg, #36598a, #5ad1ff);
+}
+
+.campus-hoops-banner[data-tone="big"] {
+  font-size: 28px;
+  color: #ffcf3a;
+  -webkit-text-stroke: 1px #000000;
+}
+
+.campus-hoops-team[data-side="them"] {
+  border-right-color: #36598a;
+}
+
+/* tennis: the shot charging, a ring that fills beside you */
+.campus-tennis-charge {
+  height: 90px;
+  top: calc(50% - 20px);
+}
+
+.campus-tennis-charge i {
+  background: #ffcf3a;
+}
+
+@media (max-width: 560px) {
+  .campus-hoops-turbo {
+    top: 140px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .campus-hoops-hot,
+  .campus-tennis-power[data-full="true"] i {
+    animation: none;
+  }
+}
+
+/* tennis: the score up top, clear of the court */
+

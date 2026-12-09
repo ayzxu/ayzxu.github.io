@@ -18,10 +18,15 @@ import { PITCHES } from './world';
 import { HOOPS } from './venues';
 import { balls, hoopNear, launch, makeBall, scored, shotAt, stepBalls, type Ball, type BallKind } from './ballPhysics';
 import { stepGames } from './fieldPlay';
+import { arena } from './arena';
+import { stepTennis, tennis, tennisCourtNear, tennisInput } from './tennisGame';
 import { courtNear, endMatch, match, matchInput, shotCounts, shotPoints, stepMatch } from './hoopsGame';
 import type { PlayerState } from './runner';
 import { sfx } from './sfx';
 import { sim, stepOf } from './sim';
+
+/** By a court you could start a game on: which kind */
+export type NearCourt = 'hoops' | 'tennis' | null;
 
 /** Your ball, while you have one */
 const yourBall: { ball: Ball | null; phase: number } = { ball: null, phase: 0 };
@@ -161,7 +166,7 @@ function labelTexture(text: string): THREE.CanvasTexture {
 const KINDS: BallKind[] = ['basket', 'soccer', 'tennis'];
 const MAX = 16;
 
-export function Ballgames({ player, onNearCourt }: { player: React.RefObject<PlayerState>; onNearCourt?: (near: boolean) => void }) {
+export function Ballgames({ player, onNearCourt }: { player: React.RefObject<PlayerState>; onNearCourt?: (near: NearCourt) => void }) {
   const parts = useMemo(() => {
     layOutBalls();
     const geo = new THREE.SphereGeometry(1, 22, 14);
@@ -199,7 +204,7 @@ export function Ballgames({ player, onNearCourt }: { player: React.RefObject<Pla
     [parts],
   );
 
-  const nearCourt = useRef(false);
+  const nearCourt = useRef<NearCourt>(null);
   const tmp = useMemo(() => ({ m: new THREE.Matrix4(), p: new THREE.Vector3(), s: new THREE.Vector3(), n: { basket: 0, soccer: 0, tennis: 0 } as Record<BallKind, number> }), []);
 
   useFrame((_, delta) => {
@@ -228,10 +233,39 @@ export function Ballgames({ player, onNearCourt }: { player: React.RefObject<Pla
       if (game.held === 'you' && walking) mine = yourBall.ball = game;
       else if (mine === game) mine = yourBall.ball = null;
     }
-    const steal = !!game && s.throwAsk && walking;
+    const press = !!game && s.throwAsk && walking;
     if (game) s.throwAsk = false;
-    const near = walking && !match.on && !!courtNear(s.x, s.z);
+    const near: NearCourt = !walking || match.on || tennis.on ? null : courtNear(s.x, s.z) ? 'hoops' : tennisCourtNear(s.x, s.z) ? 'tennis' : null;
     if (near !== nearCourt.current) onNearCourt?.((nearCourt.current = near));
+
+    /* tennis: put where the next point starts, F and Q the shots, the keys the aim */
+    if (tennis.on) {
+      if (tennis.placeYou && walking) {
+        const at = tennis.placeYou;
+        tennis.placeYou = null;
+        Object.assign(s, { x: at.x, z: at.z, vx: 0, vz: 0, speed: 0 });
+        s.y = floorAt(at.x, at.z, s.y + 1).y;
+      }
+      if (tennis.shoved) {
+        s.vx += tennis.shoved.vx;
+        s.vz += tennis.shoved.vz;
+        tennis.shoved = null;
+      }
+      const k = (code: string) => (s.keys.has(code) ? 1 : 0);
+      stepTennis(dt, {
+        x: s.x,
+        y: s.y,
+        z: s.z,
+        vx: s.vx,
+        vz: s.vz,
+        f: walking && s.throwAsk,
+        q: walking && tennisInput.q,
+        aimX: Math.max(-1, Math.min(1, k('KeyD') + k('ArrowRight') - k('KeyA') - k('ArrowLeft') + s.joy.x)),
+        aimY: Math.max(-1, Math.min(1, k('KeyW') + k('ArrowUp') - k('KeyS') - k('ArrowDown') - s.joy.y)),
+      });
+      s.throwAsk = false;
+      tennisInput.q = false;
+    }
 
     /* F: a shot (or a throw on ahead) with a ball in hand, or near a hoop, grab
        the nearest loose basketball and shoot it */
@@ -309,8 +343,16 @@ export function Ballgames({ player, onNearCourt }: { player: React.RefObject<Pla
       }
     }
 
-    /* the ball in your hands: dribbled as you go, held at the chest when you stop */
-    if (mine) {
+    /* the ball in your hands: over your head going up for a shot or a dunk,
+       dribbled as you go, held at the chest when you stop */
+    if (mine && (arena.pose === 'ballUp' || arena.pose === 'dunk')) {
+      const fx = -Math.sin(s.facing);
+      const fz = -Math.cos(s.facing);
+      mine.x = s.x + fx * 0.12;
+      mine.z = s.z + fz * 0.12;
+      mine.y = s.y + 2.32;
+      mine.vx = mine.vy = mine.vz = 0;
+    } else if (mine) {
       const sp = Math.hypot(s.vx, s.vz);
       const fx = Math.sin(s.facing) * -1;
       const fz = Math.cos(s.facing) * -1;
@@ -342,19 +384,23 @@ export function Ballgames({ player, onNearCourt }: { player: React.RefObject<Pla
         y: s.y,
         z: s.z,
         vx: s.vx,
+        vy: s.vy,
         vz: s.vz,
         facing: s.facing,
         up: walking ? s.y - floor : 0,
         shoot: walking && (s.keys.has('KeyF') || s.keys.has('Mouse0')),
+        press,
         pass: walking && matchInput.pass,
-        steal,
+        turbo: s.keys.has('ShiftLeft') || s.keys.has('ShiftRight') || Math.hypot(s.joy.x, s.joy.y) > 0.94,
       });
       matchInput.pass = false;
-      const v = Math.hypot(s.vx, s.vz);
-      const court = match.hoop && Math.hypot(s.x - match.hoop.x, s.z - match.hoop.z) < 22;
-      if (walking && court && !s.airborne && v > 7.4) {
-        s.vx *= 7.4 / v;
-        s.vz *= 7.4 / v;
+      // a jump shot: up you go
+      if (match.jumper && match.jumper.t === 0 && !s.airborne) s.jump = true;
+      // shoved off the ball
+      if (match.shoved) {
+        s.vx += match.shoved.vx;
+        s.vz += match.shoved.vz;
+        match.shoved = null;
       }
     }
 

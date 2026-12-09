@@ -1,0 +1,95 @@
+/* TennisHud — the tennis match over the view: games and the point score,
+   who's serving, your shot charging and your power meter (full: both
+   buttons for a comet), what just happened, and at the end who won with a
+   rematch. Reads tennisGame.ts; the meters are drawn without React. */
+
+import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { GAMES, pointsText, subscribeTennis, tennis, tennisVersion } from './tennisGame';
+
+type Props = { touch: boolean; onRematch: () => void; onLeave: () => void };
+
+export function TennisHud({ touch, onRematch, onLeave }: Props) {
+  useSyncExternalStore(subscribeTennis, tennisVersion);
+  const charge = useRef<HTMLDivElement>(null);
+  const power = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let raf = 0;
+    let last = '';
+    let full = false;
+    let shown = false;
+    const tick = () => {
+      raf = requestAnimationFrame(tick);
+      const c = charge.current;
+      if (c) {
+        const on = !!tennis.pending;
+        if (on !== shown) c.hidden = !(shown = on);
+        if (on) c.style.setProperty('--charge', tennis.charge.toFixed(3));
+      }
+      const p = power.current;
+      if (p) {
+        const f = tennis.power.you.toFixed(2);
+        if (f !== last) p.style.setProperty('--fuel', (last = f));
+        const isFull = tennis.power.you >= 1;
+        if (isFull !== full) p.dataset.full = String((full = isFull));
+      }
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, []);
+
+  if (!tennis.on) return null;
+  const { games, banner, phase, name, server } = tennis;
+  return (
+    <>
+      <div className="campus-hoops campus-tennis" role="status" aria-label={`Tennis: you ${games.you} games, ${name} ${games.them}, ${pointsText()}`}>
+        <div className="campus-hoops-team" data-side="us" data-ball={server === 'you' && phase !== 'over'}>
+          <span className="campus-hoops-names">You</span>
+          <b>{games.you}</b>
+        </div>
+        <div className="campus-hoops-mid">
+          <small>{phase === 'over' ? `to ${GAMES}` : pointsText()}</small>
+        </div>
+        <div className="campus-hoops-team" data-side="them" data-ball={server === 'them' && phase !== 'over'}>
+          <b>{games.them}</b>
+          <span className="campus-hoops-names">{name}</span>
+        </div>
+      </div>
+      <div ref={power} className="campus-hoops-turbo campus-tennis-power" aria-hidden>
+        <span>Power</span>
+        <i />
+      </div>
+      {banner && phase !== 'over' && (
+        <p key={banner.id} className="campus-hoops-banner" data-tone={banner.tone} aria-live="polite">
+          {banner.text}
+        </p>
+      )}
+      <div ref={charge} className="campus-hoops-meter campus-tennis-charge" hidden aria-hidden>
+        <i />
+      </div>
+      {phase === 'over' && (
+        <div className="campus-panel campus-hoops-final" role="dialog" aria-label="Match over">
+          <strong data-tone={tennis.winner === 'you' ? 'good' : 'bad'}>{tennis.winner === 'you' ? 'You win' : `${name} wins`}</strong>
+          <span className="campus-hoops-final-score">
+            {games.you} – {games.them}
+          </span>
+          <div className="campus-race-buttons">
+            <button type="button" className="mac-button default" onClick={onRematch}>
+              Rematch
+            </button>
+            <button type="button" className="mac-button" onClick={onLeave}>
+              Done
+            </button>
+          </div>
+        </div>
+      )}
+      {!touch && phase !== 'over' && (
+        <p className="campus-hoops-keys" aria-hidden>
+          {phase === 'serve' && server === 'you'
+            ? 'F to toss, F again at the top to serve · A/D and W/S aim'
+            : 'Press early to charge: F topspin · Q slice · F then Q lob · Q then F drop · F+Q flat (full power: comet) · keys aim'}
+        </p>
+      )}
+    </>
+  );
+}

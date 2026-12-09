@@ -7,6 +7,7 @@ import { balls, stepBalls } from '../ballPhysics';
 import { courtNear, endMatch, inBounds, match, startMatch, stepMatch, TARGET, type YouInput } from '../hoopsGame';
 import { HOOPS } from '../venues';
 import { floorAt } from '../world';
+import { arena, flightAt } from '../arena';
 
 const DT = 1 / 60;
 
@@ -26,7 +27,7 @@ function play(seconds: number) {
   let passes = 0;
   for (let t = 0; t < seconds && match.on && match.phase !== 'over'; t += DT) {
     const mine = match.holder === 'you';
-    const you: YouInput = { x: s.x, y: s.y, z: s.z, vx: 0, vz: 0, facing: 0, up: 0, shoot: false, pass: mine, steal: false };
+    const you: YouInput = { x: s.x, y: s.y, z: s.z, vx: 0, vz: 0, facing: 0, up: 0, vy: 0, shoot: false, press: false, pass: mine, turbo: false };
     if (mine) passes++;
     stepGames(DT, { x: s.x, z: s.z, holding: null });
     stepMatch(DT, you);
@@ -59,5 +60,54 @@ describe('2-on-2', () => {
     endMatch();
     expect(people.length).toBe(n - 3);
     expect(balls.length).toBe(ballsBefore - 1);
+  });
+
+  it('a flying dunk from outside with turbo goes down, every time', () => {
+    for (let k = 0; k < 5; k++) {
+      const h = HOOPS.find((o) => o.side === 1)!;
+      people.length = 0;
+      joinGames();
+      startMatch(h);
+      const s = initialPlayer();
+      // skip to you with the ball, 6 m out: you go and get it when it's loose
+      for (let t = 0; t < 120 && !(match.holder === 'you' && match.phase === 'live'); t += DT) {
+        const b = match.ball!;
+        const loose = !b.held && match.phase === 'live';
+        const x = loose ? b.x : h.x + h.nx * 6;
+        const z = loose ? b.z : h.z + h.nz * 6;
+        Object.assign(s, { x, z, y: floorAt(x, z).y });
+        stepMatch(DT, { x, y: s.y, z, vx: 0, vy: 0, vz: 0, facing: 0, up: 0, shoot: false, press: false, pass: false, turbo: false });
+        stepBalls(DT, x, z);
+        stepCrowd(DT, s, () => true);
+      }
+      // and back out to 6 m with it
+      Object.assign(s, { x: h.x + h.nx * 6, z: h.z + h.nz * 6 });
+      s.y = floorAt(s.x, s.z).y;
+      match.clear = false;
+      expect(match.holder).toBe('you');
+      // keep them away from the rim (no swats in this one)
+      for (const w of match.opp) {
+        w.home[0] += 30;
+        w.x += 30;
+      }
+      const base = { x: s.x, y: s.y, z: s.z, vx: 0, vy: 0, vz: 0, facing: 0, up: 0, shoot: true, press: true, pass: false, turbo: true };
+      stepMatch(DT, base);
+      expect(arena.flight).not.toBeNull();
+      const before = match.score.us;
+      for (let t = 0; t < 3 && match.phase === 'live'; t += DT) {
+        const f = arena.flight;
+        let at = { x: s.x, y: s.y, z: s.z };
+        if (f) {
+          f.t += DT;
+          const [x, y, z] = flightAt(f, f.t);
+          at = { x, y, z };
+          if (f.t >= f.T) arena.flight = null;
+        }
+        stepMatch(DT, { ...base, ...at, press: false, up: at.y - floorAt(at.x, at.z).y });
+        stepBalls(DT, at.x, at.z);
+      }
+      expect(match.score.us).toBe(before + 2);
+      endMatch();
+    }
   });
 });
