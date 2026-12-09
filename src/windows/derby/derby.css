@@ -511,6 +511,27 @@
   min-width: 160px;
 }
 
+.derby-assist {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.derby-assist input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: #000000;
+}
+
+.derby-assist b {
+  font-weight: normal;
+  text-decoration: underline;
+}
+
 .derby-pause {
   width: min(420px, calc(100% - 24px));
   text-align: center;
@@ -1064,6 +1085,23 @@
   font-size: 12px;
   color: var(--m-label-2);
   opacity: 1;
+}
+
+:root[data-theme="modern"] .derby-assist {
+  font-size: 13px;
+}
+
+:root[data-theme="modern"] .derby-assist input {
+  accent-color: #34c759;
+}
+
+:root[data-theme="modern"] .derby-assist b {
+  font-weight: 600;
+  text-decoration: none;
+}
+
+:root[data-theme="modern"] .derby-assist small {
+  color: var(--m-label-2);
 }
 
 :root[data-theme="modern"] .derby-controls {

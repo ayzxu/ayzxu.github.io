@@ -142,6 +142,28 @@ describe('a race', () => {
     expect(flood.cues.some((c) => c.kind === 'stall')).toBe(true);
   });
 
+  it('the steering assist steers a kart that only holds the throttle round corners, off the barriers', () => {
+    const hands = (assist: boolean) => {
+      const race = new DerbyRace(CAMPUS_CIRCUIT, undefined, 3);
+      race.assist = assist;
+      race.start();
+      while (race.phase === 'countdown') race.step(DT);
+      let knocks = 0;
+      for (let t = 0; t < 30; t += DT) {
+        race.player.input = { throttle: 1, brake: 0, steer: 0, drift: false };
+        race.step(DT);
+        if (race.player.ride.bump > 0.4) knocks++;
+        race.cues.length = 0;
+      }
+      return { run: race.player.progress.run, knocks };
+    };
+    const off = hands(false);
+    const on = hands(true);
+    console.log(`no hands, 30 s: assist off ran ${off.run.toFixed(0)} m (${off.knocks} knocks), on ran ${on.run.toFixed(0)} m (${on.knocks} knocks)`);
+    expect(on.run).toBeGreaterThan(off.run + 100);
+    expect(on.knocks).toBeLessThan(off.knocks);
+  });
+
   it('lifts a kart driven off into the distance back onto the line', () => {
     const race = new DerbyRace(CAMPUS_CIRCUIT, undefined, 3);
     race.start();

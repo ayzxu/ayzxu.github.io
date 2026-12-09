@@ -39,6 +39,8 @@ const DRIFT_TURN = 0.8;
 const STEER_IN = 4.2;
 const STEER_OUT = 8;
 const STEER_DRIFT = 2.6;
+/** How hard the steering assist can pull, at most */
+const ASSIST = 0.9;
 
 export type Racer = {
   index: number;
@@ -103,6 +105,8 @@ export class DerbyRace {
   /** time since the race was made (for knocked-down trees growing back) */
   time = 0;
   paused = false;
+  /** the steering assist on your kart */
+  assist = true;
   /** bumped whenever the phase changes or something shown in words does */
   version = 0;
   /** waiting to be heard and shown; whoever reads them empties it */
@@ -382,7 +386,26 @@ export class DerbyRace {
     const rate = r.ride.drift ? STEER_DRIFT : Math.abs(want) > Math.abs(r.steer) || Math.sign(want) !== Math.sign(r.steer) ? STEER_IN : STEER_OUT;
     const step = rate * dt;
     r.steer += Math.max(-step, Math.min(step, want - r.steer));
-    return { ...r.input, steer: r.steer };
+    return { ...r.input, steer: this.assist ? this.assisted(r, r.steer) : r.steer };
+  }
+
+  /** The steering assist: where you'll be in a moment, if that's toward the
+      barriers (or off the track), a nudge back the other way, more the
+      further out you'd be. Your own steering still counts; this only adds. */
+  private assisted(r: Racer, steer: number): number {
+    const g = r.ride;
+    const p = r.progress;
+    if (g.airborne || g.speed < 3 || r.rescue > 0) return steer;
+    const t = 0.35 + g.speed * 0.02;
+    const fx = -Math.sin(g.heading + g.slide * 0.5);
+    const fz = -Math.cos(g.heading + g.slide * 0.5);
+    const at = this.track.locate(g.x + fx * g.speed * t, g.z + fz * g.speed * t, { lane: p.lane, s: p.s });
+    const half = this.track.lanes[at.lane].pts[at.i].half;
+    const over = Math.abs(at.lateral) - (half - 1.3);
+    if (over <= 0) return steer;
+    // positive steer is left: out to the left wants a nudge right
+    const nudge = -Math.sign(at.lateral) * Math.min(1, over / 2.2) * ASSIST;
+    return Math.max(-1, Math.min(1, steer + nudge));
   }
 
   /* --- The barriers, the ramps and the pads ------------------------------------------- */
@@ -457,7 +480,7 @@ export class DerbyRace {
       } else if (!g.airborne && g.speed > 4) {
         // up the slope; drive.ts throws it once it's high enough
         const slope = f.height / f.length;
-        const top = sampleOf(this.track, p).y + slope * into;
+        const top = floorAt(g.x, g.z, g.y + 1).y + slope * into;
         if (g.y < top) {
           g.y = top;
           g.pitch = Math.atan(slope);

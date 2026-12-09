@@ -22,6 +22,7 @@ import DerbyScene, { type DerbyHud } from './DerbyScene';
 import { DerbyRace, PLAYER_SLOT, type Cue } from './sim';
 import { formatTime, ordinal } from './race';
 import { trackById } from './tracks';
+import { setDerbySettings, useDerbySettings } from './settings';
 import './derby.css';
 
 /** Keys that drive, so they're kept from the page (no scrolling) */
@@ -69,6 +70,10 @@ export default function DerbyWindow() {
   const touch = useMedia('(pointer: coarse)');
   const volume = useSyncExternalStore(subscribeSfx, sfxVolume, sfxVolume);
   const race = useMemo(() => new DerbyRace(trackById('campus'), undefined, Math.floor(Math.random() * 1e6)), []);
+  const { assist } = useDerbySettings();
+  useEffect(() => {
+    race.assist = assist;
+  }, [race, assist]);
   useSyncExternalStore(race.subscribe, race.getVersion, race.getVersion);
   const root = useRef<HTMLDivElement>(null);
   const hud = useRef<DerbyHud>({ place: null, lap: null, time: null, lapTime: null, speed: null, meter: null, map: null, standings: null, wrong: null, rush: null });
@@ -251,7 +256,7 @@ export default function DerbyWindow() {
         gl={{ antialias: false, powerPreference: 'high-performance', stencil: false }}
         camera={{ fov: graphics.fov, near: 0.2, far: 1500, position: [0, 80, 0] }}
       >
-        <DerbyScene race={race} theme={theme} graphics={graphics} still={still} volume={volume} hud={hud} onCue={onCue} />
+        <DerbyScene race={race} theme={theme} graphics={graphics} still={still} volume={volume} hud={hud} onCue={onCue} assist={assist} />
       </Canvas>
 
       {/* --- the HUD while racing --- */}
@@ -423,6 +428,7 @@ export default function DerbyWindow() {
               </button>
             )}
           </div>
+          <AssistToggle />
           <Controls touch={touch} />
         </div>
       )}
@@ -479,6 +485,19 @@ function TouchButton({ code, label, press, big, children }: { code: string; labe
   );
 }
 
+/** The steering assist, on or off (a switch, kept between visits) */
+function AssistToggle() {
+  const { assist } = useDerbySettings();
+  return (
+    <label className="derby-assist">
+      <input type="checkbox" checked={assist} onChange={(e) => setDerbySettings({ assist: e.target.checked })} />
+      <span>
+        <b>Steering assist</b> <small>{assist ? 'on: an antenna on your kart steers you off the barriers' : 'off'}</small>
+      </span>
+    </label>
+  );
+}
+
 function Controls({ touch }: { touch: boolean }) {
   return touch ? (
     <p className="derby-controls">◀ ▶ steer · Go · Brake · hold Drift through a corner, let go to boost</p>
@@ -529,6 +548,7 @@ function TitleCard({ race, onStart, touch }: { race: DerbyRace; onStart: () => v
           Start race
         </button>
       </div>
+      <AssistToggle />
       <Controls touch={touch} />
       <p className="derby-tip">Hold the throttle just before GO for a rocket start.</p>
     </div>

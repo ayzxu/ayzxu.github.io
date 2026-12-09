@@ -56,12 +56,14 @@ type Props = {
   volume: number;
   hud: React.RefObject<DerbyHud>;
   onCue: (c: Cue) => void;
+  /** the steering assist is on (its antenna shows) */
+  assist: boolean;
 };
 
 /** How far you can see, at most: the circuit is all within a few hundred metres */
 const REACH = 1400;
 
-export default function DerbyScene({ race, theme, graphics, still, volume, hud, onCue }: Props) {
+export default function DerbyScene({ race, theme, graphics, still, volume, hud, onCue, assist }: Props) {
   const modern = theme === 'modern';
   const quality = QUALITY[graphics.quality];
   // the derby's own light: a summer afternoon, whatever the campus is set to
@@ -102,7 +104,7 @@ export default function DerbyScene({ race, theme, graphics, still, volume, hud, 
       <EmptyTable />
       <Shatter player={focus} modern={modern} fenceColour={fence.base} />
       <TrackDressing track={race.track} modern={modern} />
-      <Karts race={race} modern={modern} />
+      <Karts race={race} modern={modern} assist={assist} />
       <ChaseCam race={race} fov={graphics.fov} effects={still ? 0 : graphics.fovEffects} />
       <HudFeed race={race} hud={hud} modern={modern} />
       <SoundRig race={race} audio={audio} volume={volume} />
