@@ -1,32 +1,42 @@
-/* HoopsHud — a 2-on-2's scoreboard over the view: the score to 11, whose
-   ball it is, whether it has to go back out past the arc, a shot meter while
-   F is held (let go in the green), what just happened, and at the end who
-   won with a rematch. Reads hoopsGame.ts's match; the meter's drawn every
-   frame without React. */
+/* HoopsHud — a 2-on-2's scoreboard over the view: the score to 21, whose
+   ball it is, who's red hot, whether it has to go back out past the arc,
+   your turbo, the jump-shot meter while you're up with it (let go at the
+   top), what just happened, and at the end who won with a rematch. Reads
+   hoopsGame.ts's match; the meters are drawn every frame without React. */
 
 import { useEffect, useRef, useSyncExternalStore } from 'react';
-import { match, matchVersion, subscribeMatch, SWEET, TARGET } from './hoopsGame';
+import { match, matchVersion, nameOf, subscribeMatch, SWEET, TARGET } from './hoopsGame';
 
 type Props = { touch: boolean; onRematch: () => void; onLeave: () => void };
 
 export function HoopsHud({ touch, onRematch, onLeave }: Props) {
   useSyncExternalStore(subscribeMatch, matchVersion);
   const meter = useRef<HTMLDivElement>(null);
+  const turbo = useRef<HTMLDivElement>(null);
 
-  // the shot meter, straight from the match each frame
   useEffect(() => {
     let raf = 0;
     let shown = false;
+    let fuel = '';
     const tick = () => {
       raf = requestAnimationFrame(tick);
       const el = meter.current;
-      if (!el) return;
-      const c = match.charge;
-      const on = c > 0.02 && match.holder === 'you';
-      if (on !== shown) el.hidden = !(shown = on);
-      if (on) {
-        el.style.setProperty('--charge', String(Math.min(1, c / 1.2)));
-        el.dataset.zone = Math.abs(c - SWEET) < 0.06 ? 'green' : c > SWEET ? 'late' : '';
+      if (el) {
+        const on = !!match.jumper && match.holder === 'you';
+        if (on !== shown) el.hidden = !(shown = on);
+        if (on) {
+          const c = match.charge;
+          el.style.setProperty('--charge', c.toFixed(3));
+          el.dataset.zone = c > SWEET ? 'green' : '';
+        }
+      }
+      const t = turbo.current;
+      if (t) {
+        const f = match.turbo.toFixed(2);
+        if (f !== fuel) {
+          t.style.setProperty('--fuel', (fuel = f));
+          t.dataset.low = String(match.turbo < 0.15);
+        }
       }
     };
     raf = requestAnimationFrame(tick);
@@ -37,7 +47,8 @@ export function HoopsHud({ touch, onRematch, onLeave }: Props) {
   const { score, names, poss, phase, banner } = match;
   const yours = match.holder === 'you';
   const clear = match.clear && phase === 'live' && match.poss === 'us' && (yours || match.holder === match.mate);
-  const point = (n: number) => n >= TARGET - 2 && n < TARGET;
+  const point = (n: number) => n >= TARGET - 3 && n < TARGET;
+  const hot = match.hot ? nameOf(match.hot) : '';
   return (
     <>
       <div className="campus-hoops" role="status" aria-label={`2-on-2: you and ${names.mate} ${score.us}, ${names.opp[0]} and ${names.opp[1]} ${score.them}, first to ${TARGET}`}>
@@ -55,6 +66,15 @@ export function HoopsHud({ touch, onRematch, onLeave }: Props) {
           </span>
         </div>
       </div>
+      <div ref={turbo} className="campus-hoops-turbo" aria-hidden>
+        <span>Turbo</span>
+        <i />
+      </div>
+      {hot && (
+        <p className="campus-hoops-hot" data-side={match.hot === 'you' || match.hot === match.mate ? 'us' : 'them'}>
+          {hot === 'You' ? 'You’re' : `${hot} is`} red hot
+        </p>
+      )}
       {clear && <p className="campus-hoops-clear">Take it back past the arc</p>}
       {banner && phase !== 'over' && (
         <p key={banner.id} className="campus-hoops-banner" data-tone={banner.tone} aria-live="polite">
@@ -63,7 +83,7 @@ export function HoopsHud({ touch, onRematch, onLeave }: Props) {
       )}
       <div ref={meter} className="campus-hoops-meter" hidden aria-hidden>
         <i />
-        <span style={{ bottom: `${(SWEET / 1.2) * 100}%` }} />
+        <span style={{ bottom: `${SWEET * 100}%` }} />
       </div>
       {phase === 'over' && (
         <div className="campus-panel campus-hoops-final" role="dialog" aria-label="Game over">
@@ -83,7 +103,11 @@ export function HoopsHud({ touch, onRematch, onLeave }: Props) {
       )}
       {!touch && phase !== 'over' && (
         <p className="campus-hoops-keys" aria-hidden>
-          {yours ? 'Hold F, let go in the green to shoot · jump in close to dunk · Q pass' : poss === 'us' ? 'Q calls for the ball' : 'F to reach for a steal · Space to jump and block'}
+          {yours
+            ? 'F: dunk in close (Shift for a flying one from further) or hold for a jumper, let go at the top · Q pass (a lob if they’re at the rim)'
+            : poss === 'us'
+              ? 'Q calls for it (at the rim: throw it up) · Shift turbo'
+              : 'F swipe · Shift+F shove · Space jump to block'}
         </p>
       )}
     </>

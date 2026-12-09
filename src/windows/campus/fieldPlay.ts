@@ -282,6 +282,7 @@ export function stepGames(dt: number, you: Watcher) {
     if (g.kind === 'jog') stepJog(g, dt);
     else if (g.kind === 'hoops' && benched.has(g.hoop.court)) stepBench(g, dt);
     else if (g.kind === 'hoops') stepHoops(g, dt, you);
+    else if (g.kind === 'tennis' && benched.has(g.court)) stepRallyBench(g, dt);
     else if (g.kind === 'tennis') stepRally(g, dt);
     else stepKick(g, dt, you);
   }
@@ -443,12 +444,37 @@ export const benched = new Set<Pitch>();
 export function unbench(court: Pitch) {
   benched.delete(court);
   for (const g of games) {
+    if (g.kind === 'tennis' && g.court === court) {
+      g.state = 'dead';
+      g.t = 1;
+      g.path = null;
+      continue;
+    }
     if (g.kind !== 'hoops' || g.hoop.court !== court) continue;
     if (g.ball.held === 'script') g.ball.held = null;
     g.holder = null;
     g.state = 'loose';
     g.chaser = null;
   }
+}
+
+/** A rally sat out: both players by the side of the court, the ball in hand */
+function stepRallyBench(g: Rally, dt: number) {
+  const c = g.court;
+  g.players.forEach((w, k) => {
+    const p = w.play!;
+    p.t += dt;
+    const [x, z] = pitchWorld(c, (k ? 1 : -1) * 2.5, c.wid / 2 + 1.3);
+    p.tx = x;
+    p.tz = z;
+    p.speed = 3;
+    p.face = yawTo(w.x, w.z, c.x, c.z);
+    steer(w, dt);
+    if (p.move === 'cheer' && p.t > 1.4) setMove(w, 'none');
+    if (p.move !== 'cheer') setMove(w, p.pace < 0.3 ? 'ready' : 'none');
+  });
+  g.ball.held = 'script';
+  holdAt(g.ball, hands(g.players[0], 0.3, 0.95, 0.2));
 }
 
 /** Where the watchers stand: along the near sideline of the half in play */
@@ -485,7 +511,7 @@ function stepBench(g: Hoops, dt: number) {
 /** The people watching from the bench jump up for a basket */
 export function cheerBench(court: Pitch, keen = 0.7) {
   for (const g of games) {
-    if (g.kind !== 'hoops' || g.hoop.court !== court) continue;
+    if (!(g.kind === 'hoops' && g.hoop.court === court) && !(g.kind === 'tennis' && g.court === court)) continue;
     for (const w of g.players) {
       if (Math.random() > keen || !free(w)) continue;
       setMove(w, 'cheer');

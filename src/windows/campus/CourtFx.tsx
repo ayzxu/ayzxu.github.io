@@ -1,0 +1,244 @@
+/* CourtFx — what a game on a court draws over the world: a ring under each
+   player in their team's colour and their name over their head, the
+   3-point arc, a red-hot ball's fire; in tennis the ball's shadow and a
+   trail in its shot's colour, where it's going to land, and the
+   opponent's racket. Reads hoopsGame.ts and tennisGame.ts each frame. */
+
+import { useEffect, useMemo } from 'react';
+import { useFrame, useThree } from '@react-three/fiber';
+import * as THREE from 'three';
+import { arcRadius, match, nameOf, players, sideOf, toWorld, type Who } from './hoopsGame';
+import { tennis, tennisToWorld } from './tennisGame';
+import { floorAt } from './world';
+import { Contrail } from './contrail';
+import type { PlayerState } from './runner';
+
+const RED = '#e8253b';
+const BLUE = '#3d7bd8';
+const SHOT: Record<string, string> = { topspin: '#ff5a3c', slice: '#4aa8ff', flat: '#ffffff', lob: '#ffd23a', drop: '#c9a0ff', comet: '#ff8a00', smash: '#ff3df0', serve: '#ffffff' };
+
+function tagTexture(text: string, colour: string): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 64;
+  const g = c.getContext('2d')!;
+  g.font = 'bold 38px Helvetica, Arial, sans-serif';
+  const w = Math.min(240, g.measureText(text).width + 28);
+  g.fillStyle = colour;
+  g.beginPath();
+  g.roundRect((256 - w) / 2, 8, w, 48, 24);
+  g.fill();
+  g.fillStyle = '#ffffff';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText(text, 128, 33);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+export function CourtFx({ player }: { player: React.RefObject<PlayerState> }) {
+  const { camera } = useThree();
+  const kit = useMemo(() => {
+    const disposables: { dispose(): void }[] = [];
+    const keep = <T extends { dispose(): void }>(x: T) => (disposables.push(x), x);
+    // rings on the floor under the players
+    const ringGeo = keep(new THREE.RingGeometry(0.42, 0.56, 40).rotateX(-Math.PI / 2));
+    const ringMat = keep(new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, toneMapped: false }));
+    const rings = new THREE.InstancedMesh(ringGeo, ringMat, 6);
+    rings.frustumCulled = false;
+    rings.count = 0;
+    rings.renderOrder = 2;
+    for (let i = 0; i < 6; i++) rings.setColorAt(i, new THREE.Color(1, 1, 1));
+    // the arc
+    const arcMat = keep(new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.55, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, side: THREE.DoubleSide }));
+    const arc = new THREE.Mesh(new THREE.BufferGeometry(), arcMat);
+    arc.frustumCulled = false;
+    arc.visible = false;
+    arc.renderOrder = 2;
+    // names over heads (made as needed)
+    const tags = new Map<string, THREE.Sprite>();
+    const tagGroup = new THREE.Group();
+    // the ball's fire (hot) or its shot's trail (tennis); a glow on it; its shadow; the landing mark
+    const trail = new Contrail(40, '#ffffff');
+    const glowMat = keep(new THREE.SpriteMaterial({ color: '#ff7a1a', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+    const glow = new THREE.Sprite(glowMat);
+    glow.scale.setScalar(0.9);
+    glow.renderOrder = 5;
+    const shadowMat = keep(new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.35, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 }));
+    const shadow = new THREE.Mesh(keep(new THREE.CircleGeometry(0.09, 16).rotateX(-Math.PI / 2)), shadowMat);
+    shadow.visible = false;
+    const markMat = keep(new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.7, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, toneMapped: false }));
+    const mark = new THREE.Mesh(keep(new THREE.RingGeometry(0.22, 0.3, 24).rotateX(-Math.PI / 2)), markMat);
+    mark.visible = false;
+    // the opponent's racket
+    const racket = new THREE.Group();
+    const frame = keep(new THREE.MeshStandardMaterial({ color: '#2b2b2f', roughness: 0.4, metalness: 0.5 }));
+    const strings = keep(new THREE.MeshStandardMaterial({ color: '#e6ec6a', transparent: true, opacity: 0.5, side: THREE.DoubleSide }));
+    const handle = new THREE.Mesh(keep(new THREE.CylinderGeometry(0.015, 0.017, 0.22, 8)), frame);
+    handle.position.y = -0.11;
+    const head = new THREE.Mesh(keep(new THREE.TorusGeometry(0.13, 0.012, 6, 20).scale(0.85, 1.12, 1)), frame);
+    head.position.y = -0.36;
+    const face = new THREE.Mesh(keep(new THREE.CircleGeometry(0.125, 18).scale(0.85, 1.12, 1)), strings);
+    face.position.y = -0.36;
+    racket.add(handle, head, face);
+    racket.visible = false;
+    disposables.push(trail);
+    return { rings, arc, tags, tagGroup, trail, glow, glowMat, shadow, mark, markMat, racket, disposables, arcFor: '' };
+  }, []);
+  useEffect(
+    () => () => {
+      kit.disposables.forEach((d) => d.dispose());
+      kit.arc.geometry.dispose();
+      for (const s of kit.tags.values()) {
+        s.material.map?.dispose();
+        s.material.dispose();
+      }
+    },
+    [kit],
+  );
+
+  const tmp = useMemo(() => ({ m: new THREE.Matrix4(), c: new THREE.Color() }), []);
+
+  useFrame(() => {
+    const s = player.current;
+    const k = kit;
+    let n = 0;
+    const seen = new Set<string>();
+    const ring = (x: number, y: number, z: number, colour: string, scale = 1) => {
+      if (n >= 6) return;
+      tmp.m.makeScale(scale, 1, scale).setPosition(x, y + 0.03, z);
+      k.rings.setMatrixAt(n, tmp.m);
+      k.rings.setColorAt(n, tmp.c.set(colour));
+      n++;
+    };
+    const tag = (key: string, text: string, colour: string, x: number, y: number, z: number) => {
+      let sp = k.tags.get(key + text + colour);
+      if (!sp) {
+        const mat = new THREE.SpriteMaterial({ map: tagTexture(text, colour), transparent: true, depthTest: false, depthWrite: false });
+        sp = new THREE.Sprite(mat);
+        sp.scale.set(1.5, 0.375, 1);
+        sp.renderOrder = 6;
+        k.tags.set(key + text + colour, sp);
+        k.tagGroup.add(sp);
+      }
+      sp.visible = true;
+      sp.position.set(x, y, z);
+      seen.add(key + text + colour);
+    };
+    let trailColour = '';
+    let glow = 0;
+    k.shadow.visible = false;
+    k.mark.visible = false;
+    k.racket.visible = false;
+
+    if (match.on && match.ball && s) {
+      // rings and names
+      const who: Who[] = ['you', ...players()];
+      for (const w of who) {
+        const us = sideOf(w) === 'us';
+        const colour = us ? RED : BLUE;
+        const [x, y, z, hop] = w === 'you' ? [s.x, s.y, s.z, 0] : [w.x, w.y, w.z, w.hop];
+        const hot = match.hot === w;
+        ring(x, floorAt(x, z, y + 0.5).y, z, hot ? '#ff8a00' : colour, w === match.holder ? 1.25 : 1);
+        tag(String(who.indexOf(w)), w === 'you' ? 'YOU' : nameOf(w), hot ? '#ff6a00' : colour, x, y + hop + 2.35, z);
+      }
+      // the arc, built once for the court
+      const key = `${match.hoop!.x},${match.hoop!.z}`;
+      if (k.arcFor !== key) {
+        k.arcFor = key;
+        const r = arcRadius();
+        const pos: number[] = [];
+        const floorY = match.hoop!.y - 3.05 + 0.025;
+        for (let i = 0; i <= 64; i++) {
+          const a = -Math.PI / 2 + (i / 64) * Math.PI;
+          for (const rr of [r - 0.05, r + 0.05]) {
+            const [x, z] = toWorld(Math.cos(a) * rr, Math.sin(a) * rr);
+            pos.push(x, floorY, z);
+          }
+        }
+        const idx: number[] = [];
+        for (let i = 0; i < 64; i++) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
+        k.arc.geometry.dispose();
+        k.arc.geometry = new THREE.BufferGeometry();
+        k.arc.geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        k.arc.geometry.setIndex(idx);
+      }
+      k.arc.visible = true;
+      // fire on the ball while it's a hot player's
+      const b = match.ball;
+      const hotBall = match.hot && (b.by === match.hot || match.holder === match.hot);
+      if (hotBall) {
+        trailColour = '#ff7a1a';
+        glow = 1;
+      }
+      k.trail.push(b.x, b.y, b.z, hotBall ? 1 : 0);
+      k.glow.position.set(b.x, b.y, b.z);
+    } else k.arc.visible = false;
+
+    if (tennis.on && tennis.ball && s) {
+      const b = tennis.ball;
+      const w = tennis.opp!;
+      ring(s.x, floorAt(s.x, s.z, s.y + 0.5).y, s.z, RED);
+      ring(w.x, w.y, w.z, '#9a9a9a');
+      tag('t0', 'YOU', RED, s.x, s.y + 2.3, s.z);
+      tag('t1', tennis.name, '#555a66', w.x, w.y + w.hop + 2.3, w.z);
+      // the shadow under the ball, and where it's headed
+      const fy = floorAt(b.x, b.z, b.y).y;
+      k.shadow.visible = true;
+      k.shadow.position.set(b.x, fy + 0.02, b.z);
+      const hgt = b.y - fy;
+      k.shadow.scale.setScalar(1 + hgt * 0.15);
+      (k.shadow.material as THREE.MeshBasicMaterial).opacity = Math.max(0.1, 0.45 - hgt * 0.05);
+      const f = tennis.flight;
+      if (f && f.bounces === 0 && tennis.landing && tennis.phase === 'rally') {
+        const [lx, lz] = tennisToWorld(tennis.landing.u, tennis.landing.v);
+        k.mark.visible = true;
+        k.mark.position.set(lx, fy + 0.025, lz);
+        k.markMat.color.set(SHOT[f.shot] ?? '#ffffff');
+      }
+      // the shot's colour streaming behind it
+      const live = !!f && tennis.phase !== 'serve';
+      trailColour = SHOT[f?.shot ?? 'flat'];
+      glow = f && (f.shot === 'comet' || f.charge > 0.8) ? 1 : 0;
+      k.trail.push(b.x, b.y, b.z, live ? (f!.charge > 0.5 || f!.shot === 'comet' ? 1 : 0.55) : 0);
+      k.glow.position.set(b.x, b.y, b.z);
+      if (f?.shot === 'comet') k.glowMat.color.set('#ff7a1a');
+      else k.glowMat.color.set(trailColour);
+      // their racket, in the right hand, swung through on a shot
+      const p = w.play!;
+      const swing = p.move === 'swing' ? Math.min(1, p.t / 0.35) : p.move === 'serve' ? Math.min(1, p.t / 0.6) : 0;
+      const fx = Math.sin(w.yaw);
+      const fz = Math.cos(w.yaw);
+      const sz = w.look.size;
+      // (their right hand is to the left of their facing, as the crowd draws them)
+      k.racket.position.set(w.x + fx * 0.35 * sz - fz * 0.38 * sz, w.y + w.hop + 1.05 * sz, w.z + fz * 0.35 * sz + fx * 0.38 * sz);
+      const along = p.move === 'serve' ? -2.6 + swing * 3.4 : -1.2 + swing * 2.2;
+      k.racket.rotation.set(Math.PI / 2 + 0.3, w.yaw + along, 0, 'YXZ');
+      k.racket.visible = true;
+    }
+
+    if (!match.on && !tennis.on) k.trail.push(0, -1000, 0, 0);
+    k.rings.count = n;
+    k.rings.instanceMatrix.needsUpdate = true;
+    if (k.rings.instanceColor) k.rings.instanceColor.needsUpdate = true;
+    for (const [key, sp] of k.tags) if (!seen.has(key)) sp.visible = false;
+    (k.trail.mesh.material as THREE.MeshBasicMaterial).color.set(trailColour || '#ffffff');
+    k.trail.update(camera.position, match.on ? 0.22 : 0.1);
+    k.glowMat.opacity += (glow * 0.8 - k.glowMat.opacity) * 0.2;
+    k.glow.visible = k.glowMat.opacity > 0.02;
+  });
+
+  return (
+    <>
+      <primitive object={kit.rings} />
+      <primitive object={kit.arc} />
+      <primitive object={kit.tagGroup} />
+      <primitive object={kit.trail.mesh} />
+      <primitive object={kit.glow} />
+      <primitive object={kit.shadow} />
+      <primitive object={kit.mark} />
+      <primitive object={kit.racket} />
+    </>
+  );
+}

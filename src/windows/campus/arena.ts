@@ -1,0 +1,80 @@
+/* arena — what a game on a court (hoopsGame.ts, tennisGame.ts) asks of you
+   and the camera while it's on: a broadcast camera instead of the chase one,
+   the keys steering relative to it, arcade speeds and jumps, a scripted
+   flight (a dunk) that carries you through the air, and a pose for your
+   arms. The Walker and the Runner (CampusScene.tsx) read it each frame.
+   No THREE here beyond plain numbers, so the games stay testable. */
+
+export type ArenaPose = 'none' | 'ballUp' | 'dunk' | 'forehand' | 'backhand' | 'serve' | 'toss' | 'charge';
+
+export type ArenaFlight = {
+  x0: number;
+  y0: number;
+  z0: number;
+  x1: number;
+  y1: number;
+  z1: number;
+  /** how far over the straight line between them it arcs, metres */
+  peak: number;
+  t: number;
+  /** seconds it takes */
+  T: number;
+  /** turns about the vertical, and head over heels, on the way */
+  spin: number;
+  flip: number;
+  /** which way to face on the way */
+  face: number;
+};
+
+export const arena = {
+  on: false,
+  /** the way "forward" on the keys goes (the camera's heading), view convention */
+  yaw: 0,
+  /** where the camera wants to be, and to look; and its field of view (0: as set) */
+  cam: { x: 0, y: 0, z: 0, lx: 0, ly: 0, lz: 0, fov: 0 },
+  /** a jolt to the camera, decaying (a dunk, a smash) */
+  shake: 0,
+  /** top speed running, and with Shift held; jump speed (m/s up) */
+  run: 6.4,
+  sprint: 9,
+  jump: 6.3,
+  /** carried through the air on a script: you can't steer it */
+  flight: null as ArenaFlight | null,
+  /** your arms: a pose and seconds into it; which hand a swing's on */
+  pose: 'none' as ArenaPose,
+  poseT: 0,
+  /** a way to face regardless of running (lined up on a shot), or null */
+  face: null as number | null,
+  /** a racket in your hand */
+  racket: false,
+};
+
+/** Hand you back to the ordinary camera and legs */
+export function leaveArena() {
+  arena.on = false;
+  arena.flight = null;
+  arena.pose = 'none';
+  arena.shake = 0;
+  arena.cam.fov = 0;
+  arena.face = null;
+  arena.racket = false;
+}
+
+export function setPose(p: ArenaPose) {
+  if (arena.pose !== p) {
+    arena.pose = p;
+    arena.poseT = 0;
+  }
+}
+
+/** Where a scripted flight has you at time t (and how far through, 0…1) */
+export function flightAt(f: ArenaFlight, t: number): [number, number, number, number] {
+  const k = Math.min(1, Math.max(0, t / f.T));
+  // eased along, so the take-off's quick and the hang at the top lingers
+  const e = k < 0.5 ? 2 * k * k : 1 - 2 * (1 - k) * (1 - k);
+  const u = 0.35 * k + 0.65 * e;
+  const x = f.x0 + (f.x1 - f.x0) * u;
+  const z = f.z0 + (f.z1 - f.z0) * u;
+  const y = f.y0 + (f.y1 - f.y0) * u + f.peak * 4 * u * (1 - u);
+  return [x, y, z, k];
+}

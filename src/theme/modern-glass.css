@@ -750,3 +750,47 @@
 :root[data-theme="modern"] .campus-hoops-final strong {
   font-family: var(--m-font);
 }
+
+:root[data-theme="modern"] .campus-hoops-turbo {
+  font-family: var(--m-font);
+  font-weight: 700;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+:root[data-theme="modern"] .campus-hoops-turbo i {
+  border: 0;
+  border-radius: 999px;
+  box-shadow: var(--lg-rim);
+}
+
+:root[data-theme="modern"] .campus-hoops-hot {
+  border-radius: var(--m-radius-pill);
+  font-family: var(--m-font);
+  font-weight: 800;
+  font-size: 13px;
+}
+
+:root[data-theme="modern"] .campus-hoops-banner[data-tone="big"] {
+  font-size: 46px;
+  font-style: italic;
+  -webkit-text-stroke: 0;
+  text-shadow: 0 3px 0 #9a2a00, 0 6px 18px rgba(0, 0, 0, 0.55);
+}
+
+:root[data-theme="modern"] .campus-hoops {
+  top: calc(var(--m-titlebar-h) + 56px);
+}
+
+:root[data-theme="modern"] .campus-hoops-turbo {
+  top: calc(var(--m-titlebar-h) + 108px);
+}
+
+:root[data-theme="modern"] .campus-content:fullscreen .campus-hoops {
+  top: 56px;
+}
+
+:root[data-theme="modern"] .campus-content:fullscreen .campus-hoops-turbo {
+  top: 108px;
+}

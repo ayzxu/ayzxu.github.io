@@ -167,6 +167,8 @@ export type Rig = {
   /** the jetpack's wings (pivots at the root, left then right) and the lights at their tips */
   wings: THREE.Group[];
   tips: THREE.Object3D[];
+  /** a tennis racket, in the right hand */
+  racket: THREE.Group;
   pack: THREE.Object3D[];
   /** the turned shapes of the body itself (not what's carried) */
   figure: THREE.Object3D[];
@@ -529,6 +531,25 @@ export function buildRunner(): Rig {
     for (let p: THREE.Object3D | null = o; p; p = p.parent) if (carried.includes(p)) return;
     figure.push(o);
   });
+  // a tennis racket in the right hand, hidden till a game's on (made after
+  // the lists above, so a figure's fitting leaves it be)
+  const racket = new THREE.Group();
+  racket.position.set(0, -FOREARM - 0.05, 0.01);
+  racket.visible = false;
+  arms[1].elbow.add(racket);
+  const frameMat = new THREE.MeshStandardMaterial({ color: '#1d2a44', roughness: 0.35, metalness: 0.5 });
+  const gripMat = new THREE.MeshStandardMaterial({ color: '#f2efe8', roughness: 0.8 });
+  const stringMat = new THREE.MeshStandardMaterial({ color: '#d8e04a', roughness: 0.6, transparent: true, opacity: 0.55, side: THREE.DoubleSide });
+  materials.push(frameMat, gripMat, stringMat);
+  racket.add(mesh(keep(new THREE.CylinderGeometry(0.014, 0.016, 0.2, 8)), gripMat, 0, -0.06, 0));
+  const hoop = keep(new THREE.TorusGeometry(0.13, 0.011, 6, 22));
+  hoop.scale(0.85, 1.12, 1);
+  hoop.rotateY(Math.PI / 2);
+  racket.add(mesh(hoop, frameMat, 0, -0.31, 0));
+  const strings = keep(new THREE.CircleGeometry(0.125, 18));
+  strings.scale(0.85, 1.12, 1);
+  strings.rotateY(Math.PI / 2);
+  racket.add(mesh(strings, stringMat, 0, -0.31, 0));
   return {
     root,
     body,
@@ -546,6 +567,7 @@ export function buildRunner(): Rig {
     flames,
     wings,
     tips,
+    racket,
     pack: [bagMesh, flapMesh],
     figure,
     carried,
@@ -813,6 +835,69 @@ export function poseGlider(rig: Rig, open: number, boost: number, time: number) 
   lerp(rig.spine.rotation, -0.12, 0, 0);
   lerp(rig.neck.rotation, -0.85, 0, 0);
   rig.body.position.y *= 1 - open;
+}
+
+/**
+ * A game's pose for the arms, over whatever the legs are doing: a ball
+ * over the head for a jump shot, both hands up for a dunk (and the slam
+ * down at the end), a tennis forehand, backhand, serve or the toss before
+ * it, or the racket drawn back while a shot charges. `t` is seconds in.
+ */
+export function poseArena(rig: Rig, pose: string, t: number) {
+  const L = 0;
+  const R = 1;
+  const sh = rig.shoulder;
+  const el = rig.elbow;
+  const set = (i: number, x: number, z: number, e: number) => {
+    sh[i].rotation.set(x, 0, z);
+    el[i].rotation.x = e;
+  };
+  switch (pose) {
+    case 'ballUp':
+      set(L, -2.75, 0.25, -0.9);
+      set(R, -2.75, -0.25, -0.9);
+      rig.neck.rotation.x = -0.3;
+      break;
+    case 'dunk': {
+      // up, up, then hammered down
+      const slam = smooth(0.55, 0.75, t);
+      set(L, mix(-3.05, -1.2, slam), 0.15, mix(-0.15, -0.3, slam));
+      set(R, mix(-3.05, -1.2, slam), -0.15, mix(-0.15, -0.3, slam));
+      rig.neck.rotation.x = -0.25;
+      break;
+    }
+    case 'charge':
+      set(R, 0.35, -1.25, -0.5);
+      set(L, -1.0, 0.5, -0.6);
+      rig.spine.rotation.y += 0.65;
+      break;
+    case 'forehand': {
+      const k = smooth(0, 0.32, t);
+      set(R, mix(0.35, -1.55, k), mix(-1.25, -0.35, k), mix(-0.5, -0.25, k));
+      set(L, mix(-1.0, -0.4, k), mix(0.5, 0.9, k), -0.6);
+      rig.spine.rotation.y += mix(0.65, -0.55, k);
+      break;
+    }
+    case 'backhand': {
+      const k = smooth(0, 0.32, t);
+      set(R, mix(-1.3, -0.9, k), mix(0.6, -1.4, k), mix(-0.9, -0.15, k));
+      set(L, mix(-1.2, -0.5, k), mix(0.2, 0.6, k), -0.9);
+      rig.spine.rotation.y += mix(-0.75, 0.5, k);
+      break;
+    }
+    case 'toss':
+      set(L, mix(-0.8, -2.9, smooth(0, 0.3, t)), 0.15, -0.1);
+      set(R, -2.3, -0.5, -1.7);
+      rig.neck.rotation.x = -0.45;
+      break;
+    case 'serve': {
+      const k = smooth(0, 0.3, t);
+      set(R, mix(-3.1, -0.7, k), mix(-0.2, -0.1, k), mix(-0.2, -0.1, k));
+      set(L, mix(-2.4, -0.6, k), 0.3, -0.4);
+      rig.spine.rotation.x += 0.25 * k;
+      break;
+    }
+  }
 }
 
 /** The throwing arm, over the top of whatever else the body is doing: a

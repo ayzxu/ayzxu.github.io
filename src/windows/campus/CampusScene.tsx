@@ -53,12 +53,13 @@ import { Sound } from './Sound';
 import { sfx } from './sfx';
 import { sim } from './sim';
 import { PHOTO_FOV, photo } from './photo';
-import { animateRunner, buildRunner, fitRig, poseFigure, poseRider, poseSeated, poseGlider, poseThrow, SEAT_HIPS, type FigureRest, type PlayerState, type RunnerAnim } from './runner';
+import { animateRunner, buildRunner, fitRig, poseFigure, poseRider, poseSeated, poseArena, poseGlider, poseThrow, SEAT_HIPS, type FigureRest, type PlayerState, type RunnerAnim } from './runner';
 import { chessLive, lastMover } from '../../lib/chessLive';
 import { HumanCrowd, loadHumans } from './humans';
 import { airSteer, HOP_WINDOW, strafeGain } from './hop';
 import { flightPitch, foldWings, GLIDE_MIN_HEIGHT, openWings, stepGlide } from './glide';
 import { Contrail } from './contrail';
+import { arena, flightAt } from './arena';
 import { SkidMarks } from './skids';
 import { paintCanvas, type FencePaint } from './fencePaint';
 import { ChessTable } from './ChessTable';
@@ -73,7 +74,8 @@ import { FieldGoal } from './FieldGoal';
 import { RUNUP, aimBy, aimHeading, fieldAt, kick as fieldGoal, leaveKick, stepKick } from './kicking';
 import { Sports } from './Sports';
 import { Stadium } from './Stadium';
-import { Ballgames } from './Ballgames';
+import { Ballgames, type NearCourt } from './Ballgames';
+import { CourtFx } from './CourtFx';
 import { stepTrial, trialInput } from './trialState';
 import {
   CROWN_SHAPES,
@@ -169,8 +171,8 @@ type SceneProps = {
   onNearFence: (near: boolean) => void;
   onNearField: (near: boolean) => void;
   onNearChess: (near: boolean) => void;
-  /** by a basketball court, free for a 2-on-2 */
-  onNearCourt?: (near: boolean) => void;
+  /** by a court free for a game: a basketball court or a tennis court */
+  onNearCourt?: (near: NearCourt) => void;
 };
 
 export default function CampusScene({
@@ -226,6 +228,7 @@ export default function CampusScene({
       <Ride player={player} garage={garage} seat={seat} modern={modern} />
       <Runner player={player} view={graphics.view} seat={seat} body={garage.body} />
       <Ballgames player={player} onNearCourt={onNearCourt} />
+      <CourtFx player={player} />
       <Snowballs player={player} />
       <Trial />
       <FieldGoal />
@@ -1378,7 +1381,7 @@ function Runner({
     printClock.current += dt;
     prints.tick(printClock.current);
     // (lying inside a buggy, nobody sees them; lining up a kick, the camera's behind them)
-    rig.root.visible = (view === 'behind' || s.mode === 'fly' || s.showroom || photo.on || fieldGoal.phase !== 'off' || !!s.seat) && !(s.mode === 'ride' && body === 'buggy');
+    rig.root.visible = (view === 'behind' || arena.on || s.mode === 'fly' || s.showroom || photo.on || fieldGoal.phase !== 'off' || !!s.seat) && !(s.mode === 'ride' && body === 'buggy');
     // in photo mode, the runner holds the pose they were caught in
     if (photo.on) return;
 
@@ -1431,6 +1434,19 @@ function Runner({
       rig.root.position.set(s.x, s.y + 0.95 - hipsAt.y, s.z);
       rig.root.position.x -= hipsAt.x;
       rig.root.position.z -= hipsAt.z;
+    }
+    // a game on a court: the racket, the arms, and a dunk's spin and flip
+    rig.racket.visible = arena.on && arena.racket;
+    if (arena.on && s.mode === 'walk') {
+      poseArena(rig, arena.pose, arena.poseT);
+      const f = arena.flight;
+      if (f) {
+        const k = Math.min(1, f.t / f.T);
+        const turn = THREE.MathUtils.smootherstep(k, 0.05, 0.8);
+        rig.root.rotation.set(f.flip * Math.PI * 2 * turn, s.facing + Math.PI + f.spin * Math.PI * 2 * turn, 0, 'YXZ');
+        hipsAt.set(0, 0.95, 0).applyEuler(rig.root.rotation);
+        rig.root.position.set(s.x - hipsAt.x, s.y + 0.95 - hipsAt.y, s.z - hipsAt.z);
+      }
     }
     const fast = g.on ? THREE.MathUtils.smoothstep(g.speed, 14, 30) : 0;
     if (fast > 0 || trails[0].mesh.visible || trails[1].mesh.visible) rig.root.updateMatrixWorld(true);
@@ -1560,6 +1576,31 @@ function rideInput(s: PlayerState): RideInput {
   if (s.joy.y > 0.35) brake = Math.max(brake, s.joy.y);
   steer = THREE.MathUtils.clamp(steer - s.joy.x * 1.25, -1, 1);
   return { throttle, brake, steer, drift: held(s, 'ShiftLeft', 'ShiftRight', 'Space', 'Drift') };
+}
+
+/** A game's broadcast camera: eased to where it asks, with any jolt on top */
+const arenaLook = new THREE.Vector3();
+function arenaCamera(camera: THREE.Camera, dt: number, still: boolean) {
+  const c = arena.cam;
+  const k = Math.min(1, dt * 4.5);
+  camera.position.x += (c.x - camera.position.x) * k;
+  camera.position.y += (c.y - camera.position.y) * k;
+  camera.position.z += (c.z - camera.position.z) * k;
+  arenaLook.x += (c.lx - arenaLook.x) * Math.min(1, dt * 6);
+  arenaLook.y += (c.ly - arenaLook.y) * Math.min(1, dt * 6);
+  arenaLook.z += (c.lz - arenaLook.z) * Math.min(1, dt * 6);
+  // (the first frame in a game: straight there)
+  if (arenaLook.distanceToSquared(camera.position) < 1 || Math.hypot(c.x - camera.position.x, c.z - camera.position.z) > 60) {
+    camera.position.set(c.x, c.y, c.z);
+    arenaLook.set(c.lx, c.ly, c.lz);
+  }
+  camera.lookAt(arenaLook);
+  if (arena.shake > 0.001) {
+    const j = still ? 0 : arena.shake;
+    camera.rotateZ((Math.random() - 0.5) * 0.05 * j);
+    camera.rotateX((Math.random() - 0.5) * 0.04 * j);
+    arena.shake *= Math.exp(-dt * 7);
+  }
 }
 
 /**
@@ -1725,9 +1766,32 @@ function Walker({ player, graphics, spec, reducedMotion, onPlace, onNearFence, o
         camera.lookAt(cx - (fz / fl) * 1.55, gy + 0.62, cz + (fx / fl) * 1.55);
       }
       kick = 0;
+    } else if (s.mode === 'walk' && arena.on && arena.flight) {
+      // carried through the air on a game's script (a dunk)
+      const f = arena.flight;
+      f.t += dt;
+      const [x, y, z, k] = flightAt(f, f.t);
+      Object.assign(s, { x, y, z, vx: 0, vz: 0, vy: 0, speed: 0, airborne: true, turnRate: 0 });
+      s.facing += wrap(f.face - s.facing) * Math.min(1, dt * 12);
+      s.jump = false;
+      s.lookDX = s.lookDY = 0;
+      if (k >= 1) {
+        arena.flight = null;
+        s.vy = -0.5;
+      }
+      arenaCamera(camera, dt, reducedMotion);
+      kick = 0;
     } else if (s.mode === 'walk') {
-      s.yaw -= s.lookDX * LOOK;
-      s.pitch = THREE.MathUtils.clamp(s.pitch - s.lookDY * LOOK, eyes ? -1.25 : -1.1, eyes ? 1.25 : 0.5);
+      // in a game on a court, the view's the game's and the keys go by it
+      const inArena = arena.on;
+      if (inArena) {
+        s.yaw = arena.yaw;
+        s.pitch = -0.3;
+        arena.poseT += dt;
+      } else {
+        s.yaw -= s.lookDX * LOOK;
+        s.pitch = THREE.MathUtils.clamp(s.pitch - s.lookDY * LOOK, eyes ? -1.25 : -1.1, eyes ? 1.25 : 0.5);
+      }
       s.lookDX = s.lookDY = 0;
 
       // which way, relative to the camera
@@ -1771,12 +1835,12 @@ function Walker({ player, graphics, spec, reducedMotion, onPlace, onNearFence, o
       }
       // on the jetpack you can steer in the air, and a bit faster
       const flying = jet.equipped && s.airborne;
-      const top = (sprint ? SPRINT : RUN) * (flying ? 1.25 : 1);
+      const top = inArena ? (sprint ? arena.sprint : arena.run) : (sprint ? SPRINT : RUN) * (flying ? 1.25 : 1);
       const tx = (-Math.sin(s.yaw) * fwd + Math.cos(s.yaw) * side) * top;
       const tz = (-Math.cos(s.yaw) * fwd - Math.sin(s.yaw) * side) * top;
       // bunny hopping (not with the jetpack on: Space fires it)
       const hop = s.hop;
-      const hopping = !jet.equipped;
+      const hopping = !jet.equipped && !inArena;
       if (gliding) {
         // the wings have it
       } else if (s.airborne && !flying && hopping && Math.hypot(s.vx, s.vz) > top) {
@@ -1860,7 +1924,10 @@ function Walker({ player, graphics, spec, reducedMotion, onPlace, onNearFence, o
       // turn the body toward where it's going (or where the eyes look, or
       // where a snowball's just gone)
       const before = s.facing;
-      if (eyes || s.throwT < 0.3) s.facing += wrap(s.yaw - s.facing) * (eyes ? 1 : Math.min(1, dt * 18));
+      if (inArena && arena.face !== null) s.facing += wrap(arena.face - s.facing) * Math.min(1, dt * 14);
+      else if (inArena) {
+        if (s.speed > 0.35) s.facing += wrap(Math.atan2(-s.vx, -s.vz) - s.facing) * Math.min(1, dt * 13);
+      } else if (eyes || s.throwT < 0.3) s.facing += wrap(s.yaw - s.facing) * (eyes ? 1 : Math.min(1, dt * 18));
       else if (s.speed > 0.35) s.facing += wrap(Math.atan2(-s.vx, -s.vz) - s.facing) * Math.min(1, dt * 11);
       s.turnRate = dt > 0 ? wrap(s.facing - before) / dt : 0;
 
@@ -1870,7 +1937,7 @@ function Walker({ player, graphics, spec, reducedMotion, onPlace, onNearFence, o
       // and the chain goes on
       const spaceHeld = held(s, 'Space');
       const takeOff = (chained: boolean) => {
-        s.vy = JUMP;
+        s.vy = inArena ? arena.jump : JUMP;
         s.airborne = true;
         if (hopping && chained && Math.hypot(s.vx, s.vz) > 2) hop.chain++;
         else hop.chain = 0;
@@ -1938,7 +2005,8 @@ function Walker({ player, graphics, spec, reducedMotion, onPlace, onNearFence, o
       const dip = Math.abs(Math.cos(b.phase)) * b.amount;
       const sway = Math.sin(b.phase) * b.amount;
 
-      if (eyes) {
+      if (inArena) arenaCamera(camera, dt, reducedMotion);
+      else if (eyes) {
         const right = { x: Math.cos(s.yaw), z: -Math.sin(s.yaw) };
         camera.position.set(s.x + right.x * sway * 0.035, s.y + 1.66 - dip * 0.06, s.z + right.z * sway * 0.035);
         camera.rotation.set(s.pitch + dip * 0.012, s.yaw, sway * 0.012, 'YXZ');
@@ -1951,7 +2019,9 @@ function Walker({ player, graphics, spec, reducedMotion, onPlace, onNearFence, o
       // banking into a glide's turns
       if (gl.open > 0.01 && !reducedMotion) camera.rotateZ(THREE.MathUtils.clamp(-gl.turn * 0.14, -0.3, 0.3) * gl.open * (eyes ? 1 : 0.6));
       // and wider still the faster a bunny-hop chain goes, or a dive
-      kick = gl.on
+      kick = inArena
+        ? 0
+        : gl.on
         ? THREE.MathUtils.clamp((gl.speed - 12) * 0.42, 0, 22) + gl.boost * 6
         : THREE.MathUtils.smoothstep(s.speed, RUN, SPRINT) * 9 + jet.thrust * 4 + THREE.MathUtils.clamp((s.speed - SPRINT) * 0.45, 0, 20);
     } else if (riding) {
@@ -2018,7 +2088,7 @@ function Walker({ player, graphics, spec, reducedMotion, onPlace, onNearFence, o
       kick = 0;
     }
 
-    const fov = graphics.fov + kick * effects;
+    const fov = arena.on && arena.cam.fov ? arena.cam.fov : graphics.fov + kick * effects;
     const nextFov = cam.fov + (fov - cam.fov) * Math.min(1, dt * 4);
     // render distance: the far plane (the flyover always sees the whole campus)
     const far = (s.mode === 'fly' ? Math.max(graphics.distance, 2200) : graphics.distance) * 1.06 + 40;
