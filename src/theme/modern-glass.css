@@ -689,3 +689,64 @@
   font-size: var(--m-text-body);
   color: var(--m-label-2);
 }
+
+/* a 2-on-2's scoreboard and its end card */
+:root[data-theme="modern"] .campus-hoops {
+  border: 0;
+  border-radius: 18px;
+  overflow: hidden;
+  background: var(--lg-tint-text);
+  -webkit-backdrop-filter: var(--lg-backdrop-text);
+  backdrop-filter: var(--lg-backdrop-text);
+  box-shadow: var(--lg-rim), var(--lg-edge), var(--lg-lift-small);
+  color: var(--m-label);
+  font-family: var(--m-font);
+}
+
+:root[data-theme="modern"] .campus-hoops-team b,
+:root[data-theme="modern"] .campus-hoops-final-score {
+  font-family: var(--m-font);
+  font-weight: 800;
+  font-size: 24px;
+}
+
+:root[data-theme="modern"] .campus-hoops-mid {
+  border-inline: 1px solid var(--m-separator, rgba(0, 0, 0, 0.12));
+  color: var(--m-label-2);
+}
+
+:root[data-theme="modern"] .campus-hoops-banner {
+  font-family: var(--m-font);
+  font-weight: 900;
+  font-size: 30px;
+  letter-spacing: -0.01em;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.55), 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+
+:root[data-theme="modern"] .campus-hoops-clear {
+  border-radius: var(--m-radius-pill);
+  font-family: var(--m-font);
+  font-weight: 600;
+}
+
+:root[data-theme="modern"] .campus-hoops-meter {
+  border: 0;
+  border-radius: 8px;
+  overflow: visible;
+  background: rgba(255, 255, 255, 0.35);
+  box-shadow: var(--lg-rim), var(--lg-lift-small);
+}
+
+:root[data-theme="modern"] .campus-hoops-meter i {
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+:root[data-theme="modern"] .campus-hoops-meter span {
+  border: 0;
+  border-radius: 2px;
+}
+
+:root[data-theme="modern"] .campus-hoops-final strong {
+  font-family: var(--m-font);
+}

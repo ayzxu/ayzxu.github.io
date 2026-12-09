@@ -4545,3 +4545,264 @@
     display: none;
   }
 }
+
+/* A 2-on-2 (HoopsHud.tsx): the score along the bottom, what just happened
+   in the middle, the shot meter beside you */
+.campus-hoops {
+  position: absolute;
+  bottom: 76px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: stretch;
+  background: #ffffff;
+  border: 2px solid #000000;
+  box-shadow: 3px 3px 0 #000000;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.campus-hoops-team {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 12px;
+  font-size: 13px;
+}
+
+.campus-hoops-team b {
+  min-width: 2ch;
+  font-family: "Press Start 2P", monospace;
+  font-size: 20px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.campus-hoops-team[data-side="us"] {
+  border-left: 8px solid #c41230;
+}
+
+.campus-hoops-team[data-side="them"] {
+  border-right: 8px solid #d8d6cf;
+}
+
+/* whose ball: a dot by the score */
+.campus-hoops-team[data-ball="true"] b::after {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-left: 5px;
+  vertical-align: middle;
+  border-radius: 50%;
+  background: #d0622a;
+}
+
+.campus-hoops-team b[data-point="true"] {
+  color: #c41230;
+}
+
+.campus-hoops-mid {
+  display: grid;
+  place-items: center;
+  padding: 0 8px;
+  border-inline: 2px solid #000000;
+  font-size: 11px;
+}
+
+.campus-hoops-names {
+  max-width: 18ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.campus-hoops-clear {
+  position: absolute;
+  bottom: 122px;
+  left: 50%;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 3px 10px;
+  background: #000000;
+  color: #ffffff;
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: campus-hoops-pulse 0.9s ease-in-out infinite alternate;
+}
+
+@keyframes campus-hoops-pulse {
+  from {
+    opacity: 0.65;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.campus-hoops-banner {
+  position: absolute;
+  top: 26%;
+  left: 50%;
+  margin: 0;
+  max-width: calc(100% - 32px);
+  font-family: "Press Start 2P", monospace;
+  font-size: 18px;
+  color: #ffffff;
+  text-align: center;
+  text-shadow: 3px 3px 0 #000000, -1px -1px 0 #000000, 1px -1px 0 #000000, -1px 1px 0 #000000;
+  pointer-events: none;
+  animation: campus-hoops-banner 2.2s ease-out forwards;
+}
+
+.campus-hoops-banner[data-tone="good"] {
+  color: #ffcf3a;
+}
+
+.campus-hoops-banner[data-tone="bad"] {
+  color: #ff8a8a;
+}
+
+@keyframes campus-hoops-banner {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 8px) scale(0.85);
+  }
+  10% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1.06);
+  }
+  18% {
+    transform: translate(-50%, 0) scale(1);
+  }
+  75% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -6px) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .campus-hoops-banner {
+    animation: campus-hoops-fade 2.2s linear forwards;
+    transform: translateX(-50%);
+  }
+
+  .campus-hoops-clear {
+    animation: none;
+  }
+}
+
+@keyframes campus-hoops-fade {
+  0%,
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.campus-hoops-meter {
+  --charge: 0;
+  position: absolute;
+  top: calc(50% - 60px);
+  left: calc(50% + 70px);
+  width: 14px;
+  height: 120px;
+  background: #ffffff;
+  border: 2px solid #000000;
+  pointer-events: none;
+}
+
+.campus-hoops-meter[hidden] {
+  display: none;
+}
+
+.campus-hoops-meter i {
+  position: absolute;
+  inset: auto 0 0;
+  height: calc(var(--charge) * 100%);
+  background: #000000;
+}
+
+.campus-hoops-meter[data-zone="green"] i {
+  background: #2fbf4a;
+}
+
+.campus-hoops-meter[data-zone="late"] i {
+  background: #c41230;
+}
+
+/* the sweet spot: a notch to let go at */
+.campus-hoops-meter span {
+  position: absolute;
+  left: -6px;
+  right: -6px;
+  height: 4px;
+  margin-bottom: -2px;
+  background: #2fbf4a;
+  border: 1px solid #000000;
+}
+
+.campus-hoops-keys {
+  position: absolute;
+  bottom: 52px;
+  left: 50%;
+  transform: translateX(-50%);
+  margin: 0;
+  font-size: 12px;
+  color: #ffffff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.campus-hoops-final {
+  position: absolute;
+  z-index: 3;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(320px, calc(100% - 32px));
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  text-align: center;
+}
+
+.campus-hoops-final strong {
+  font-size: 20px;
+}
+
+.campus-hoops-final strong[data-tone="good"] {
+  color: #c41230;
+}
+
+.campus-hoops-final-score {
+  font-family: "Press Start 2P", monospace;
+  font-size: 22px;
+}
+
+@media (max-width: 560px) {
+  .campus-hoops {
+    bottom: auto;
+    top: 96px;
+  }
+
+  .campus-hoops-team {
+    padding: 4px 8px;
+    font-size: 11px;
+  }
+
+  .campus-hoops-names {
+    max-width: 9ch;
+  }
+
+  .campus-hoops-clear {
+    bottom: auto;
+    top: 136px;
+  }
+}

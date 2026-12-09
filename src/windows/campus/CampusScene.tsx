@@ -169,6 +169,8 @@ type SceneProps = {
   onNearFence: (near: boolean) => void;
   onNearField: (near: boolean) => void;
   onNearChess: (near: boolean) => void;
+  /** by a basketball court, free for a 2-on-2 */
+  onNearCourt?: (near: boolean) => void;
 };
 
 export default function CampusScene({
@@ -184,6 +186,7 @@ export default function CampusScene({
   onNearFence,
   onNearField,
   onNearChess,
+  onNearCourt,
 }: SceneProps) {
   const modern = theme === 'modern';
   const quality = QUALITY[graphics.quality];
@@ -222,7 +225,7 @@ export default function CampusScene({
       <Carnival light={light} />
       <Ride player={player} garage={garage} seat={seat} modern={modern} />
       <Runner player={player} view={graphics.view} seat={seat} body={garage.body} />
-      <Ballgames player={player} />
+      <Ballgames player={player} onNearCourt={onNearCourt} />
       <Snowballs player={player} />
       <Trial />
       <FieldGoal />

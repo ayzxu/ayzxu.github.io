@@ -16,7 +16,7 @@
    filtering), the view (field of view, bobbing, brightness, vignette,
    sharpness) and the controls (mouse sensitivity, inverted look). */
 
-import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { Canvas } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useSettings } from '../../lib/settings';
@@ -43,6 +43,8 @@ import {
   type FencePattern,
 } from './fencePaint';
 import { sim } from './sim';
+import { courtNear, endMatch, match, matchInput, rematch, startMatch, subscribeMatch } from './hoopsGame';
+import { HoopsHud } from './HoopsHud';
 import { formatTime, leaveTrial, sectionAt, startTrial, trial, type Phase } from './trialState';
 import { HASHES, MAX_YARDS, MIN_YARDS, VERDICT_LABEL, isGood, kick, leaveKick, pressKick, setKick, startKick, windFelt, type Hash, type KickPhase } from './kicking';
 import {
@@ -365,6 +367,8 @@ export default function CampusWindow() {
   const [nearFence, setNearFence] = useState(false);
   const [nearField, setNearField] = useState(false);
   const [nearChess, setNearChess] = useState(false);
+  const [nearCourt, setNearCourt] = useState(false);
+  const hooping = useSyncExternalStore(subscribeMatch, () => match.on);
   const [kicking, setKicking] = useState<KickPhase>('off');
   /** re-render the kick's panel when its state changes */
   const [, setKickSeen] = useState(0);
@@ -399,6 +403,7 @@ export default function CampusWindow() {
   const onNearFence = useCallback((near: boolean) => setNearFence(near), []);
   const onNearField = useCallback((near: boolean) => setNearField(near), []);
   const onNearChess = useCallback((near: boolean) => setNearChess(near), []);
+  const onNearCourt = useCallback((near: boolean) => setNearCourt(near), []);
   // at the chess table: the Chess app opens on the desktop, the mouse freed for it
   // sat at the chess table, playing whoever's there
   const [seated, setSeated] = useState(false);
@@ -622,11 +627,27 @@ export default function CampusWindow() {
     focusView();
   };
 
+  /* --- A 2-on-2 on the nearest court ------------------------------------------- */
+  const startHoops = () => {
+    const s = player.current;
+    if (s.mode !== 'walk' || race !== 'off') return;
+    if (kick.phase !== 'off') endFieldGoal();
+    const h = courtNear(s.x, s.z);
+    if (h) startMatch(h);
+    setPanel(null);
+    focusView();
+  };
+  const leaveHoops = () => {
+    endMatch();
+    focusView();
+  };
+
   /* --- The buggy race ---------------------------------------------------------- */
   const startRace = () => {
     const s = player.current;
     if (s.mode === 'fly') return;
     if (kick.phase !== 'off') endFieldGoal();
+    endMatch();
     s.jet.equipped = false;
     setJetOn(false);
     startTrial(s);
@@ -838,6 +859,13 @@ export default function CampusWindow() {
       case 'KeyC':
         if (!e.repeat && nearChess && mode === 'walk') playChess();
         return;
+      case 'KeyB':
+        if (!e.repeat && match.on) leaveHoops();
+        else if (!e.repeat && nearCourt && mode === 'walk') startHoops();
+        return;
+      case 'KeyQ':
+        if (!e.repeat && match.on) matchInput.pass = true;
+        return;
       case 'KeyP':
         if (!e.repeat) enterPhoto();
         return;
@@ -857,6 +885,8 @@ export default function CampusWindow() {
         return;
       case 'KeyF':
         s.throwAsk = true;
+        // (held, in a 2-on-2, for a shot)
+        s.keys.add('KeyF');
         return;
       case 'KeyG':
         if (!e.repeat) openPanel('garage');
@@ -885,7 +915,10 @@ export default function CampusWindow() {
       if (e.button === 0) {
         if (shooting) takePhoto();
         else if (kick.phase !== 'off') pressKick();
-        else s.throwAsk = true;
+        else {
+          s.throwAsk = true;
+          s.keys.add('Mouse0');
+        }
       }
       return;
     }
@@ -966,7 +999,7 @@ export default function CampusWindow() {
       ? `${locked ? 'Move the mouse' : 'Click, then move the mouse'} to turn and climb · scroll to zoom`
       : mode === 'ride'
         ? `${locked ? '' : 'Click to look around · '}W go · S brake · A D steer · hold Shift to drift, let go to boost · E get off${locked ? (full ? ' · Esc pauses' : ' · Esc frees the cursor') : ''}`
-        : `${locked ? '' : 'Click to look around · '}WASD run · Shift sprint · Space ${jetOn ? 'jump, hold to fly, Shift in the air to glide' : 'jump (hold it and swap A/D in the air to bhop)'} · F throw · E ride · J jetpack · V view · P photo · M ${muted ? 'unmute' : 'mute'}${locked ? (full ? ' · Esc pauses' : ' · Esc frees the cursor') : ''}`;
+        : `${locked ? '' : 'Click to look around · '}WASD run · Shift sprint · Space ${jetOn ? 'jump, hold to fly, Shift in the air to glide' : 'jump (hold it and swap A/D in the air to bhop)'} · ${hooping ? 'F shoot · Q pass · B leave game' : nearCourt ? 'F throw · B play 2-on-2' : 'F throw'} · E ride · J jetpack · V view · P photo · M ${muted ? 'unmute' : 'mute'}${locked ? (full ? ' · Esc pauses' : ' · Esc frees the cursor') : ''}`;
 
   return (
     <div
@@ -977,7 +1010,7 @@ export default function CampusWindow() {
       aria-roledescription="3D campus"
       aria-label={
         mode === 'walk'
-          ? 'Carnegie Mellon campus. Click to look around with the mouse; Escape gives the cursor back. Run with W A S D or the arrow keys, hold Shift to sprint, Space to jump (hold it and swap between A and D in the air to bunny hop, faster with every hop), F to throw a snowball, E to ride, J for the jetpack (in the air with it on, Shift opens its wings to glide: look down to dive, up to climb, Space to boost), G for the garage, V to switch between the view from behind and first person, P for photo mode, M to mute.'
+          ? 'Carnegie Mellon campus. Click to look around with the mouse; Escape gives the cursor back. Run with W A S D or the arrow keys, hold Shift to sprint, Space to jump (hold it and swap between A and D in the air to bunny hop, faster with every hop), F to throw a snowball (by a basketball court, B starts a 2-on-2: hold F and let go in the green to shoot, Q to pass, F on defence to steal, Space to block), E to ride, J for the jetpack (in the air with it on, Shift opens its wings to glide: look down to dive, up to climb, Space to boost), G for the garage, V to switch between the view from behind and first person, P for photo mode, M to mute.'
           : mode === 'ride'
             ? 'Carnegie Mellon campus, riding. W to go, S to brake, A and D to steer; hold Shift while steering to drift and let go to boost. E to get off.'
             : 'Carnegie Mellon campus, flyover. Move the mouse to turn and climb; scroll to come closer.'
@@ -987,7 +1020,10 @@ export default function CampusWindow() {
       onBlur={onBlur}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
-      onPointerUp={endDrag}
+      onPointerUp={(e) => {
+        player.current.keys.delete('Mouse0');
+        endDrag(e);
+      }}
       onPointerCancel={endDrag}
       onWheel={onWheel}
     >
@@ -1011,6 +1047,7 @@ export default function CampusWindow() {
           onNearFence={onNearFence}
           onNearField={onNearField}
           onNearChess={onNearChess}
+          onNearCourt={onNearCourt}
         />
       </Canvas>
 
@@ -1093,6 +1130,11 @@ export default function CampusWindow() {
               {mode === 'walk' && (
                 <button type="button" className="mac-button" aria-pressed={jetOn} onClick={toggleJet}>
                   {jetOn ? 'Jetpack on' : 'Jetpack'}
+                </button>
+              )}
+              {mode === 'walk' && race === 'off' && (nearCourt || hooping) && (
+                <button type="button" className="mac-button" aria-pressed={hooping} onClick={hooping ? leaveHoops : startHoops}>
+                  {hooping ? 'Leave game' : 'Play 2-on-2'}
                 </button>
               )}
               {mode === 'walk' && nearChess && (
@@ -1577,6 +1619,8 @@ export default function CampusWindow() {
           </div>
         )}
 
+        {hooping && !shooting && <HoopsHud touch={touch} onRematch={rematch} onLeave={leaveHoops} />}
+
         {mode === 'walk' && jetOn && !shooting && (
           <div
             className="campus-fuel"
@@ -1630,16 +1674,34 @@ export default function CampusWindow() {
                       Glide
                     </button>
                   )}
-                  <button
-                    type="button"
-                    className="mac-button"
-                    onPointerDown={(e) => {
-                      e.preventDefault();
-                      player.current.throwAsk = true;
-                    }}
-                  >
-                    Throw
-                  </button>
+                  {hooping ? (
+                    <>
+                      <button type="button" className="mac-button" {...holdKey('KeyF', () => (player.current.throwAsk = true))}>
+                        Shoot
+                      </button>
+                      <button
+                        type="button"
+                        className="mac-button"
+                        onPointerDown={(e) => {
+                          e.preventDefault();
+                          matchInput.pass = true;
+                        }}
+                      >
+                        Pass
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      className="mac-button"
+                      onPointerDown={(e) => {
+                        e.preventDefault();
+                        player.current.throwAsk = true;
+                      }}
+                    >
+                      Throw
+                    </button>
+                  )}
                 </div>
               ) : (
                 <div className="campus-touch-buttons">

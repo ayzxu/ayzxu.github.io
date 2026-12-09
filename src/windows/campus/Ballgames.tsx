@@ -9,7 +9,7 @@
    you hold a ball is a shot, and before Crowd, so the players' spots are
    set before the crowd moves. */
 
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { floorAt } from './world';
@@ -18,6 +18,7 @@ import { PITCHES } from './world';
 import { HOOPS } from './venues';
 import { balls, hoopNear, launch, makeBall, scored, shotAt, stepBalls, type Ball, type BallKind } from './ballPhysics';
 import { stepGames } from './fieldPlay';
+import { courtNear, endMatch, match, matchInput, shotCounts, shotPoints, stepMatch } from './hoopsGame';
 import type { PlayerState } from './runner';
 import { sfx } from './sfx';
 import { sim, stepOf } from './sim';
@@ -160,7 +161,7 @@ function labelTexture(text: string): THREE.CanvasTexture {
 const KINDS: BallKind[] = ['basket', 'soccer', 'tennis'];
 const MAX = 16;
 
-export function Ballgames({ player }: { player: React.RefObject<PlayerState> }) {
+export function Ballgames({ player, onNearCourt }: { player: React.RefObject<PlayerState>; onNearCourt?: (near: boolean) => void }) {
   const parts = useMemo(() => {
     layOutBalls();
     const geo = new THREE.SphereGeometry(1, 22, 14);
@@ -193,10 +194,12 @@ export function Ballgames({ player }: { player: React.RefObject<PlayerState> }) 
     () => () => {
       parts.dispose();
       yourBall.ball = null;
+      endMatch();
     },
     [parts],
   );
 
+  const nearCourt = useRef(false);
   const tmp = useMemo(() => ({ m: new THREE.Matrix4(), p: new THREE.Vector3(), s: new THREE.Vector3(), n: { basket: 0, soccer: 0, tennis: 0 } as Record<BallKind, number> }), []);
 
   useFrame((_, delta) => {
@@ -213,6 +216,22 @@ export function Ballgames({ player }: { player: React.RefObject<PlayerState> }) 
       if (mine.held === 'you') launch(mine, s.vx, 0, s.vz, 'you');
       mine = yourBall.ball = null;
     }
+
+    /* a 2-on-2 on: it says when its ball's yours (any other's put down), and
+       F and Q are the game's */
+    const game = match.on ? match.ball : null;
+    if (game) {
+      if (mine && mine !== game) {
+        launch(mine, 0, 0, 0, 'you');
+        mine = yourBall.ball = null;
+      }
+      if (game.held === 'you' && walking) mine = yourBall.ball = game;
+      else if (mine === game) mine = yourBall.ball = null;
+    }
+    const steal = !!game && s.throwAsk && walking;
+    if (game) s.throwAsk = false;
+    const near = walking && !match.on && !!courtNear(s.x, s.z);
+    if (near !== nearCourt.current) onNearCourt?.((nearCourt.current = near));
 
     /* F: a shot (or a throw on ahead) with a ball in hand, or near a hoop, grab
        the nearest loose basketball and shoot it */
@@ -259,7 +278,7 @@ export function Ballgames({ player }: { player: React.RefObject<PlayerState> }) 
     const me = s.mode === 'ride' ? { x: s.ride.x, y: s.ride.y, z: s.ride.z, vx: -Math.sin(s.ride.heading) * s.ride.speed, vz: -Math.cos(s.ride.heading) * s.ride.speed, r: 0.9 } : { x: s.x, y: s.y, z: s.z, vx: s.vx, vz: s.vz, r: 0.36 };
     if (s.mode !== 'fly') {
       for (const b of balls) {
-        if (b.held || b === mine) continue;
+        if (b.held || b === mine || b === game) continue;
         const dx = b.x - me.x;
         const dz = b.z - me.z;
         const d = Math.hypot(dx, dz);
@@ -315,6 +334,30 @@ export function Ballgames({ player }: { player: React.RefObject<PlayerState> }) 
       mine.vy = 0;
     }
 
+    /* the 2-on-2: you as it sees you, and no faster than a hooper runs */
+    if (game) {
+      const floor = floorAt(s.x, s.z, s.y + 0.3).y;
+      stepMatch(dt, {
+        x: s.x,
+        y: s.y,
+        z: s.z,
+        vx: s.vx,
+        vz: s.vz,
+        facing: s.facing,
+        up: walking ? s.y - floor : 0,
+        shoot: walking && (s.keys.has('KeyF') || s.keys.has('Mouse0')),
+        pass: walking && matchInput.pass,
+        steal,
+      });
+      matchInput.pass = false;
+      const v = Math.hypot(s.vx, s.vz);
+      const court = match.hoop && Math.hypot(s.x - match.hoop.x, s.z - match.hoop.z) < 22;
+      if (walking && court && !s.airborne && v > 7.4) {
+        s.vx *= 7.4 / v;
+        s.vz *= 7.4 / v;
+      }
+    }
+
     /* the games, then every loose ball */
     stepGames(dt, { x: me.x, z: me.z, holding: mine });
     stepBalls(dt, me.x, me.z);
@@ -322,8 +365,9 @@ export function Ballgames({ player }: { player: React.RefObject<PlayerState> }) 
     /* baskets: yours get a "+2" over the rim */
     while (scored.length) {
       const sc = scored.pop()!;
-      if (!sc.you) continue;
-      const l = parts.labels[sc.points === 3 ? 1 : 0];
+      const ours = !!game && Math.hypot(sc.x - match.hoop!.x, sc.z - match.hoop!.z) < 0.5;
+      if (ours ? !shotCounts() : !sc.you) continue;
+      const l = parts.labels[(ours ? shotPoints() : sc.points) === 3 ? 1 : 0];
       l.t = 0;
       l.x = sc.x;
       l.y = sc.y + 0.6;
