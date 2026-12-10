@@ -1012,7 +1012,7 @@ export default function CampusWindow() {
       ? `${locked ? 'Move the mouse' : 'Click, then move the mouse'} to turn and climb · scroll to zoom`
       : mode === 'ride'
         ? `${locked ? '' : 'Click to look around · '}W go · S brake · A D steer · hold Shift to drift, let go to boost · E get off${locked ? (full ? ' · Esc pauses' : ' · Esc frees the cursor') : ''}`
-        : `${locked ? '' : 'Click to look around · '}WASD run · Shift sprint · Space ${jetOn ? 'jump, hold to fly, Shift in the air to glide' : 'jump (hold it and swap A/D in the air to bhop)'} · ${hooping ? 'F shoot/dunk · Q pass · Shift turbo · B leave' : playingTennis ? 'F topspin · Q slice · F→Q lob · Q→F drop · B leave' : nearCourt ? `F throw · B ${nearCourt === 'tennis' ? 'play tennis' : 'play 2-on-2'}` : 'F throw'} · E ride · J jetpack · V view · P photo · M ${muted ? 'unmute' : 'mute'}${locked ? (full ? ' · Esc pauses' : ' · Esc frees the cursor') : ''}`;
+        : `${locked ? '' : 'Click to look around · '}WASD run · Shift sprint · Space ${jetOn ? 'jump, hold to fly, Shift in the air to glide' : 'jump (hold it and swap A/D in the air to bhop)'} · ${hooping ? 'F shoot · Shift+F dunk · Q pass · Shift turbo · B leave' : playingTennis ? 'F topspin · Q slice · F→Q lob · Q→F drop · B leave' : nearCourt ? `F throw · B ${nearCourt === 'tennis' ? 'play tennis' : 'play 2-on-2'}` : 'F throw'} · E ride · J jetpack · V view · P photo · M ${muted ? 'unmute' : 'mute'}${locked ? (full ? ' · Esc pauses' : ' · Esc frees the cursor') : ''}`;
 
   return (
     <div

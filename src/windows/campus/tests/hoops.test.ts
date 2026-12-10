@@ -62,26 +62,26 @@ describe('2-on-2', () => {
     expect(balls.length).toBe(ballsBefore - 1);
   });
 
-  it('a flying dunk from outside with turbo goes down, every time', () => {
+  it('F alone is a jumper; turbo and F near the rim is a dunk, and an open one goes down', () => {
     for (let k = 0; k < 5; k++) {
       const h = HOOPS.find((o) => o.side === 1)!;
       people.length = 0;
       joinGames();
       startMatch(h);
       const s = initialPlayer();
-      // skip to you with the ball, 6 m out: you go and get it when it's loose
+      // skip to you with the ball, 4.5 m out: you go and get it when it's loose
       for (let t = 0; t < 120 && !(match.holder === 'you' && match.phase === 'live'); t += DT) {
         const b = match.ball!;
         const loose = !b.held && match.phase === 'live';
-        const x = loose ? b.x : h.x + h.nx * 6;
-        const z = loose ? b.z : h.z + h.nz * 6;
+        const x = loose ? b.x : h.x + h.nx * 4.5;
+        const z = loose ? b.z : h.z + h.nz * 4.5;
         Object.assign(s, { x, z, y: floorAt(x, z).y });
         stepMatch(DT, { x, y: s.y, z, vx: 0, vy: 0, vz: 0, facing: 0, up: 0, shoot: false, press: false, pass: false, turbo: false });
         stepBalls(DT, x, z);
         stepCrowd(DT, s, () => true);
       }
-      // and back out to 6 m with it
-      Object.assign(s, { x: h.x + h.nx * 6, z: h.z + h.nz * 6 });
+      // and back out to 4.5 m with it
+      Object.assign(s, { x: h.x + h.nx * 4.5, z: h.z + h.nz * 4.5 });
       s.y = floorAt(s.x, s.z).y;
       match.clear = false;
       expect(match.holder).toBe('you');
@@ -91,6 +91,10 @@ describe('2-on-2', () => {
         w.x += 30;
       }
       const base = { x: s.x, y: s.y, z: s.z, vx: 0, vy: 0, vz: 0, facing: 0, up: 0, shoot: true, press: true, pass: false, turbo: true };
+      stepMatch(DT, { ...base, turbo: false });
+      expect(arena.flight).toBeNull();
+      expect(match.jumper).not.toBeNull();
+      match.jumper = null;
       stepMatch(DT, base);
       expect(arena.flight).not.toBeNull();
       const before = match.score.us;
@@ -110,4 +114,30 @@ describe('2-on-2', () => {
       endMatch();
     }
   });
+
+  it('standing off the court doesn\'t send the ball out and back for ever', () => {
+    const h = HOOPS.find((o) => o.side === 1)!;
+    people.length = 0;
+    joinGames();
+    startMatch(h);
+    const s = initialPlayer();
+    // well off the side of the court, doing nothing at all
+    const x = h.x + h.nx * 6 - h.nz * 14;
+    const z = h.z + h.nz * 6 + h.nx * 14;
+    Object.assign(s, { x, z, y: floorAt(x, z).y });
+    let outs = 0;
+    let last = '';
+    for (let t = 0; t < 60; t += DT) {
+      stepMatch(DT, { x, y: s.y, z, vx: 0, vy: 0, vz: 0, facing: 0, up: 0, shoot: false, press: false, pass: false, turbo: false });
+      stepBalls(DT, x, z);
+      stepCrowd(DT, s, () => true);
+      const text = match.banner?.text ?? '';
+      if (text !== last && text.startsWith('Out')) outs++;
+      last = text;
+    }
+    expect(outs).toBeLessThan(3);
+    // and handed the ball out there, it's yours till you bring it in
+    endMatch();
+  });
 });
+

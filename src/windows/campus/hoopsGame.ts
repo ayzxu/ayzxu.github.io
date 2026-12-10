@@ -28,7 +28,7 @@ export const TARGET = 21;
 export const JOIN_RANGE = 16;
 /** a dunk from this close, or from further with turbo */
 const DUNK = 3.4;
-const TURBO_DUNK = 6.8;
+const TURBO_DUNK = 5.4;
 /** three in a row and you're red hot, for up to this many more */
 const HOT_AFTER = 3;
 const HOT_FOR = 4;
@@ -74,6 +74,8 @@ type Match = {
   flight: Flight;
   /** the ball's changed hands since it was last past the arc */
   clear: boolean;
+  /** the holder's been in bounds with it (only then can they carry it out) */
+  wasIn: boolean;
   shot: { by: Who; side: Side; dist: number; counts: boolean; dunk: boolean } | null;
   /** an NPC's shot gathering, or going up for a dunk */
   windup: { w: Person; t: number; layup: boolean } | null;
@@ -119,6 +121,7 @@ export const match: Match = {
   holder: null,
   flight: null,
   clear: false,
+  wasIn: false,
   shot: null,
   windup: null,
   slam: null,
@@ -522,10 +525,18 @@ function stepCheck(dt: number, you: YouInput) {
   }
   if (match.phase === 'intro' && match.t < 2.4) return;
   if (match.t < 1.2) return;
-  const [tx, tz] = posOf(checker, you);
   if (checker !== 'you' && Math.hypot(checker.x - top[0], checker.z - top[1]) > 1.2 && match.t < 4) return;
+  // checked: straight into their hands, wherever they are (a pass could
+  // go astray, out, and back the other way for ever)
   enter('live');
-  passTo(giver, checker, b.x, b.y, b.z, tx, tz, you);
+  match.holder = checker;
+  match.held = 0;
+  match.think = 0.4;
+  match.wasIn = false;
+  b.by = checker;
+  b.held = checker;
+  if (checker !== 'you') setMove(checker, 'dribble');
+  sfx('bounce', b.x, b.y, b.z, 0.4);
   match.clear = false;
   say(off === 'us' ? 'Your ball' : 'Their ball', 'info');
 }
@@ -570,7 +581,10 @@ function stepLive(dt: number, you: YouInput) {
       match.flight = { kind: 'loose', t: 0 };
       return;
     }
-    if (!inBounds(you.x, you.z, 0.4) && !match.jumper) {
+    // out of bounds with it, once you've had it in (given it outside, you bring it in)
+    const inside = inBounds(you.x, you.z, 0.4);
+    if (inside) match.wasIn = true;
+    else if (match.wasIn && !match.jumper) {
       turnover('Out of bounds');
       return;
     }
@@ -591,9 +605,9 @@ function stepLive(dt: number, you: YouInput) {
         return;
       }
     } else if (you.press) {
-      // a dunk from in close, or flying in from further with turbo; else a jumper
+      // turbo and F: a dunk, if there's a way to the rim; F alone: a jumper
       const lane = !laneBlocked('us', you.x, you.z, you);
-      if (dist < DUNK || (you.turbo && match.turbo > 0.1 && dist < TURBO_DUNK && lane)) {
+      if (you.turbo && match.turbo > 0.1 && dist < TURBO_DUNK && (lane || dist < 2)) {
         startDunk(you, dist);
         return;
       }
@@ -648,7 +662,7 @@ function stepLive(dt: number, you: YouInput) {
     } else {
       if (f?.kind === 'pass' && f.t > 1.6) match.flight = { kind: 'loose', t: 0 };
       if (tryCatch(you)) return;
-      if (!inBounds(b.x, b.z, 0.3) && (b.grounded || !inBounds(b.x, b.z, 2.5))) {
+      if (!inBounds(b.x, b.z, 0.3) && b.grounded) {
         const last: Side = b.by === null ? match.poss : sideOf(b.by);
         enter('check');
         match.poss = last === 'us' ? 'them' : 'us';
@@ -694,8 +708,8 @@ function jumpShot(you: YouInput) {
   const contest = Math.max(0, 1.6 - foeD) * 0.14;
   const top = match.charge;
   const perfect = top > SWEET && j.t > 0.12;
-  let error = (0.045 + dist * 0.016) * (perfect ? 0.25 : 0.75 + (1 - top) * 1.6) + contest;
-  if (match.hot === 'you') error *= 0.2;
+  let error = (0.06 + dist * 0.02) * (perfect ? 0.5 : 0.9 + (1 - top) * 1.8) + contest * 1.3;
+  if (match.hot === 'you') error *= 0.35;
   match.charge = 0;
   setPose('none');
   arena.face = null;
@@ -744,7 +758,7 @@ function slamDown(by: Who, you: YouInput) {
   for (const g of guards) {
     const [gx, gz] = posOf(g, you);
     const up = g === 'you' ? you.up : g.hop;
-    if (Math.hypot(gx - h.x, gz - h.z) < 1.6 && up > 0.9 && Math.random() < 0.35) {
+    if (Math.hypot(gx - h.x, gz - h.z) < 1.6 && up > 0.9 && Math.random() < 0.25) {
       b.held = null;
       b.x = h.x;
       b.z = h.z;
@@ -792,7 +806,9 @@ function stepHolder(w: Person, you: YouInput) {
   const h = match.hoop!;
   const p = w.play!;
   dribble(w);
-  if (!inBounds(w.x, w.z, 0.4)) {
+  const inside = inBounds(w.x, w.z, 0.4);
+  if (inside) match.wasIn = true;
+  else if (match.wasIn) {
     turnover('Out of bounds');
     return;
   }
@@ -816,7 +832,7 @@ function stepHolder(w: Person, you: YouInput) {
     }
     if (!match.clear) {
       const lane = !laneBlocked(side, w.x, w.z, you);
-      if (d < 3.2 && Math.random() < (lane ? 0.7 : 0.25)) return npcDunk(w);
+      if (d < 3.2 && Math.random() < (lane ? 0.45 : 0.1)) return npcDunk(w);
       // a look from deep
       if (beyondArc(w.x, w.z) && d < frame.arc + 1.6 && foeD > 1.7 && Math.random() < (hot ? 0.7 : 0.33)) return windup(w, false);
       if (d < 2.2) return windup(w, true);
@@ -927,8 +943,8 @@ function stepWindup(dt: number, you: YouInput) {
   const [, foeD] = nearestFoe(side, w.x, w.z, you);
   const contest = Math.max(0, 1.8 - foeD) * 0.15;
   const skill = w === match.mate ? 0.9 : 1;
-  let error = wu.layup ? 0.035 + contest * 0.5 : (0.05 + dist * 0.016 + contest) * skill;
-  if (match.hot === w) error *= 0.2;
+  let error = wu.layup ? 0.05 + contest * 0.6 : (0.06 + dist * 0.019 + contest) * skill;
+  if (match.hot === w) error *= 0.35;
   release(w, b.x, b.y, b.z, error, wu.layup ? 1.1 : rand(0.9, 1.0), dist, you, false);
 }
 
@@ -989,7 +1005,7 @@ function release(by: Who, x: number, y: number, z: number, error: number, angle:
   }
   for (const d of side === 'us' ? match.opp : [match.mate!]) {
     const dd = Math.hypot(d.x - x, d.z - z);
-    if (d.play!.move === 'block' && d.hop > 0.2 && dd < 1.9) blockers.push({ w: d, chance: (dist < 2.5 ? 0.26 : 0.15) * (2 - dd) });
+    if (d.play!.move === 'block' && d.hop > 0.2 && dd < 1.9) blockers.push({ w: d, chance: (dist < 2.5 ? 0.26 : 0.15) * (2 - dd) * (by === 'you' ? 0.45 : 1) });
   }
   if (match.hot === by) blockers.length = 0;
   for (const bl of blockers) {
@@ -1074,6 +1090,7 @@ function catchBy(w: Who, you: YouInput) {
   const oop = f?.kind === 'pass' && f.oop && f.to === w;
   match.holder = w;
   match.held = 0;
+  match.wasIn = false;
   match.flight = null;
   match.think = 0.2;
   match.windup = null;
@@ -1099,9 +1116,7 @@ function catchBy(w: Who, you: YouInput) {
   // the lob caught at the rim: straight down with it
   if (oop && side === match.poss && !match.clear) {
     if (w === 'you') {
-      const d = hoopDist(you.x, you.z);
-      startDunk(you, Math.min(d, DUNK - 0.1));
-      say('—OOP!', 'big');
+      say('Caught it · Shift+F to finish', 'good');
     } else {
       npcDunk(w);
       say('—OOP!', side === 'us' ? 'big' : 'bad');
@@ -1319,7 +1334,7 @@ function stepOffBall(w: Person, dt: number, you: YouInput) {
     p.face = yawTo(w.x, w.z, mx, mz);
     if (p.move !== 'block' && p.move !== 'cheer') setMove(w, onBall && p.pace < 2 ? 'defend' : 'none');
     // you up for a shot or a dunk in front of them: they go up too
-    if (mark === 'you' && (match.jumper || match.dunking) && free(w) && Math.hypot(mx - w.x, mz - w.z) < 2.2 && Math.random() < dt * 4) {
+    if (mark === 'you' && (match.jumper || match.dunking) && free(w) && Math.hypot(mx - w.x, mz - w.z) < 1.6 && Math.random() < dt * 1.2) {
       setMove(w, 'block');
       w.vy = 5;
       w.hop = 0.01;
@@ -1327,10 +1342,10 @@ function stepOffBall(w: Person, dt: number, you: YouInput) {
     if (onBall && match.holder && !match.windup && !match.slam && free(w)) {
       const d = Math.hypot(mx - w.x, mz - w.z);
       const standing = mark === 'you' ? Math.hypot(you.vx, you.vz) < 1 : true;
-      const rate = (mark === 'you' ? 0.05 : 0.025) * (standing ? 1.6 : 1);
+      const rate = (mark === 'you' ? 0.012 : 0.025) * (standing ? 1.5 : 1);
       if (d < 1.15 && Math.random() < dt * rate) {
         // now and then not a swipe but a shove, as rough as you play
-        if (mark === 'you' && Math.random() < 0.35) {
+        if (mark === 'you' && Math.random() < 0.25) {
           const dx = you.x - w.x;
           const dz = you.z - w.z;
           const l = Math.hypot(dx, dz) || 1;
