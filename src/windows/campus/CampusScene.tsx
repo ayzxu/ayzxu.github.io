@@ -58,7 +58,7 @@ import { chessLive, lastMover } from '../../lib/chessLive';
 import { HumanCrowd, loadHumans } from './humans';
 import { airSteer, HOP_WINDOW, strafeGain } from './hop';
 import { flightPitch, foldWings, GLIDE_MIN_HEIGHT, openWings, stepGlide } from './glide';
-import { Contrail } from './contrail';
+import { WingTrail } from './wingTrail';
 import { arena, flightAt } from './arena';
 import { SkidMarks } from './skids';
 import { paintCanvas, type FencePaint } from './fencePaint';
@@ -1345,8 +1345,8 @@ function Runner({
   const prints = useMemo(() => new SkidMarks({ colour: SNOW_MARK, lit: true, count: 600 }), []);
   useEffect(() => () => prints.dispose(), [prints]);
   const printClock = useRef(0);
-  // vapour off the wingtips, gliding fast
-  const trails = useMemo(() => [new Contrail(), new Contrail()], []);
+  // vapour off the wingtips, whenever the wings are out (brighter the faster you fly)
+  const trails = useMemo(() => [new WingTrail(), new WingTrail()], []);
   useEffect(() => () => trails.forEach((t) => t.dispose()), [trails]);
   const { camera } = useThree();
   // a move of yours at the chess table: the reach out to the board
@@ -1448,12 +1448,13 @@ function Runner({
         rig.root.position.set(s.x - hipsAt.x, s.y + 0.95 - hipsAt.y, s.z - hipsAt.z);
       }
     }
-    const fast = g.on ? THREE.MathUtils.smoothstep(g.speed, 14, 30) : 0;
-    if (fast > 0 || trails[0].mesh.visible || trails[1].mesh.visible) rig.root.updateMatrixWorld(true);
+    const fast = g.on ? THREE.MathUtils.smoothstep(g.speed, 8, 30) : 0;
+    const vapour = g.on ? g.open * (0.4 + 0.6 * fast) : 0;
+    if (vapour > 0 || trails[0].mesh.visible || trails[1].mesh.visible) rig.root.updateMatrixWorld(true);
     for (let i = 0; i < 2; i++) {
       rig.tips[i].getWorldPosition(hipsAt);
-      trails[i].push(hipsAt.x, hipsAt.y, hipsAt.z, fast * g.open);
-      trails[i].update(camera.position, 0.07 + 0.05 * fast);
+      trails[i].push(hipsAt.x, hipsAt.y, hipsAt.z, vapour, printClock.current);
+      trails[i].update(camera.position, 0.14 + 0.08 * fast, printClock.current);
     }
     // a footstep as each heel comes down (a quarter and three quarters round the stride)
     const after = anim.current.phase;
