@@ -1,8 +1,9 @@
 /* CourtFx — what a game on a court draws over the world: a ring under each
    player in their team's colour and their name over their head, the
    3-point arc, a red-hot ball's fire; in tennis the ball's shadow and a
-   trail in its shot's colour, where it's going to land, and the
-   opponent's racket. Reads hoopsGame.ts and tennisGame.ts each frame. */
+   trail in its shot's colour, where it's going to land, a halo that keeps
+   the ball a few pixels across however far off it is, and the opponent's
+   racket. Reads hoopsGame.ts and tennisGame.ts each frame. */
 
 import { useEffect, useMemo } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
@@ -16,6 +17,27 @@ import type { PlayerState } from './runner';
 const RED = '#e8253b';
 const BLUE = '#3d7bd8';
 const SHOT: Record<string, string> = { topspin: '#ff5a3c', slice: '#4aa8ff', flat: '#ffffff', lob: '#ffd23a', drop: '#c9a0ff', comet: '#ff8a00', smash: '#ff3df0', serve: '#ffffff' };
+
+/** A soft round glow, white at the heart */
+function haloTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d')!;
+  const r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  r.addColorStop(0, 'rgba(255,255,255,1)');
+  r.addColorStop(0.22, 'rgba(255,255,255,0.95)');
+  r.addColorStop(0.32, 'rgba(255,255,255,0.45)');
+  r.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = r;
+  g.fillRect(0, 0, 64, 64);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/** How big something `px` tall on a 1000-pixel-high view is at `d` metres
+    from a camera with this vertical field of view */
+const onScreen = (px: number, d: number, fov: number) => (px / 1000) * 2 * d * Math.tan((fov * Math.PI) / 360);
 
 function tagTexture(text: string, colour: string): THREE.CanvasTexture {
   const c = document.createElement('canvas');
@@ -65,11 +87,16 @@ export function CourtFx({ player }: { player: React.RefObject<PlayerState> }) {
     const glow = new THREE.Sprite(glowMat);
     glow.scale.setScalar(0.9);
     glow.renderOrder = 5;
+    // the tennis ball's halo: yellow-green round a white heart, never too small to see
+    const haloMat = keep(new THREE.SpriteMaterial({ map: keep(haloTexture()), color: '#e8ff4a', transparent: true, depthWrite: false, toneMapped: false }));
+    const halo = new THREE.Sprite(haloMat);
+    halo.renderOrder = 5;
+    halo.visible = false;
     const shadowMat = keep(new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.35, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 }));
     const shadow = new THREE.Mesh(keep(new THREE.CircleGeometry(0.09, 16).rotateX(-Math.PI / 2)), shadowMat);
     shadow.visible = false;
     const markMat = keep(new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.7, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, toneMapped: false }));
-    const mark = new THREE.Mesh(keep(new THREE.RingGeometry(0.22, 0.3, 24).rotateX(-Math.PI / 2)), markMat);
+    const mark = new THREE.Mesh(keep(new THREE.RingGeometry(0.2, 0.34, 28).rotateX(-Math.PI / 2)), markMat);
     mark.visible = false;
     // the opponent's racket
     const racket = new THREE.Group();
@@ -84,7 +111,7 @@ export function CourtFx({ player }: { player: React.RefObject<PlayerState> }) {
     racket.add(handle, head, face);
     racket.visible = false;
     disposables.push(trail);
-    return { rings, arc, tags, tagGroup, trail, glow, glowMat, shadow, mark, markMat, racket, disposables, arcFor: '' };
+    return { rings, arc, tags, tagGroup, trail, glow, glowMat, halo, shadow, mark, markMat, racket, disposables, arcFor: '' };
   }, []);
   useEffect(
     () => () => {
@@ -98,7 +125,7 @@ export function CourtFx({ player }: { player: React.RefObject<PlayerState> }) {
     [kit],
   );
 
-  const tmp = useMemo(() => ({ m: new THREE.Matrix4(), c: new THREE.Color() }), []);
+  const tmp = useMemo(() => ({ m: new THREE.Matrix4(), c: new THREE.Color(), p: new THREE.Vector3() }), []);
 
   useFrame(() => {
     const s = player.current;
@@ -129,6 +156,7 @@ export function CourtFx({ player }: { player: React.RefObject<PlayerState> }) {
     let trailColour = '';
     let glow = 0;
     k.shadow.visible = false;
+    k.halo.visible = false;
     k.mark.visible = false;
     k.racket.visible = false;
 
@@ -183,18 +211,25 @@ export function CourtFx({ player }: { player: React.RefObject<PlayerState> }) {
       ring(w.x, w.y, w.z, '#9a9a9a');
       tag('t0', 'YOU', RED, s.x, s.y + 2.3, s.z);
       tag('t1', tennis.name, '#555a66', w.x, w.y + w.hop + 2.3, w.z);
-      // the shadow under the ball, and where it's headed
+      // the ball kept big enough to follow (about 12 px on a 1000 px view,
+      // never smaller than the ball), the shadow under it, and where it's headed
+      const fov = (camera as THREE.PerspectiveCamera).fov || 50;
+      const d = camera.position.distanceTo(tmp.p.set(b.x, b.y, b.z));
+      k.halo.visible = true;
+      k.halo.position.set(b.x, b.y, b.z);
+      k.halo.scale.setScalar(Math.max(0.3, onScreen(30, d, fov)));
       const fy = floorAt(b.x, b.z, b.y).y;
       k.shadow.visible = true;
       k.shadow.position.set(b.x, fy + 0.02, b.z);
       const hgt = b.y - fy;
-      k.shadow.scale.setScalar(1 + hgt * 0.15);
-      (k.shadow.material as THREE.MeshBasicMaterial).opacity = Math.max(0.1, 0.45 - hgt * 0.05);
+      k.shadow.scale.setScalar(Math.max(1 + hgt * 0.15, onScreen(9, d, fov) / 0.09));
+      (k.shadow.material as THREE.MeshBasicMaterial).opacity = Math.max(0.2, 0.55 - hgt * 0.05);
       const f = tennis.flight;
       if (f && f.bounces === 0 && tennis.landing && tennis.phase === 'rally') {
         const [lx, lz] = tennisToWorld(tennis.landing.u, tennis.landing.v);
         k.mark.visible = true;
         k.mark.position.set(lx, fy + 0.025, lz);
+        k.mark.scale.setScalar(Math.max(1, onScreen(16, camera.position.distanceTo(tmp.p.set(lx, fy, lz)), fov) / 0.34));
         k.markMat.color.set(SHOT[f.shot] ?? '#ffffff');
       }
       // the shot's colour streaming behind it
@@ -224,7 +259,7 @@ export function CourtFx({ player }: { player: React.RefObject<PlayerState> }) {
     if (k.rings.instanceColor) k.rings.instanceColor.needsUpdate = true;
     for (const [key, sp] of k.tags) if (!seen.has(key)) sp.visible = false;
     (k.trail.mesh.material as THREE.MeshBasicMaterial).color.set(trailColour || '#ffffff');
-    k.trail.update(camera.position, match.on ? 0.22 : 0.1);
+    k.trail.update(camera.position, match.on ? 0.22 : 0.16);
     k.glowMat.opacity += (glow * 0.8 - k.glowMat.opacity) * 0.2;
     k.glow.visible = k.glowMat.opacity > 0.02;
   });
@@ -236,6 +271,7 @@ export function CourtFx({ player }: { player: React.RefObject<PlayerState> }) {
       <primitive object={kit.tagGroup} />
       <primitive object={kit.trail.mesh} />
       <primitive object={kit.glow} />
+      <primitive object={kit.halo} />
       <primitive object={kit.shadow} />
       <primitive object={kit.mark} />
       <primitive object={kit.racket} />

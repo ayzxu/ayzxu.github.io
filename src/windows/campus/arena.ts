@@ -32,6 +32,10 @@ export const arena = {
   yaw: 0,
   /** where the camera wants to be, and to look; and its field of view (0: as set) */
   cam: { x: 0, y: 0, z: 0, lx: 0, ly: 0, lz: 0, fov: 0 },
+  /** the screen's width over its height (the scene keeps it up to date) */
+  aspect: 0,
+  /** cut straight to the camera asked for, this once, instead of easing there */
+  cut: false,
   /** a jolt to the camera, decaying (a dunk, a smash) */
   shake: 0,
   /** top speed running, and with Shift held; jump speed (m/s up) */
@@ -58,6 +62,7 @@ export function leaveArena() {
   arena.cam.fov = 0;
   arena.face = null;
   arena.racket = false;
+  arena.cut = false;
 }
 
 export function setPose(p: ArenaPose) {

@@ -243,6 +243,8 @@ export function Ballgames({ player, onNearCourt }: { player: React.RefObject<Pla
       if (tennis.placeYou && walking) {
         const at = tennis.placeYou;
         tennis.placeYou = null;
+        // put on your mark for the next point: the camera cuts there with you
+        if (Math.hypot(at.x - s.x, at.z - s.z) > 1.5) arena.cut = true;
         Object.assign(s, { x: at.x, z: at.z, vx: 0, vz: 0, speed: 0 });
         s.y = floorAt(at.x, at.z, s.y + 1).y;
       }

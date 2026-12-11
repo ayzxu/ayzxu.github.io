@@ -1536,6 +1536,7 @@ function rideInput(s: PlayerState): RideInput {
 const arenaLook = new THREE.Vector3();
 function arenaCamera(camera: THREE.Camera, dt: number, still: boolean) {
   const c = arena.cam;
+  arena.aspect = (camera as THREE.PerspectiveCamera).aspect;
   const k = Math.min(1, dt * 4.5);
   camera.position.x += (c.x - camera.position.x) * k;
   camera.position.y += (c.y - camera.position.y) * k;
@@ -1544,7 +1545,8 @@ function arenaCamera(camera: THREE.Camera, dt: number, still: boolean) {
   arenaLook.y += (c.ly - arenaLook.y) * Math.min(1, dt * 6);
   arenaLook.z += (c.lz - arenaLook.z) * Math.min(1, dt * 6);
   // (the first frame in a game: straight there)
-  if (arenaLook.distanceToSquared(camera.position) < 1 || Math.hypot(c.x - camera.position.x, c.z - camera.position.z) > 60) {
+  if (arena.cut || arenaLook.distanceToSquared(camera.position) < 1 || Math.hypot(c.x - camera.position.x, c.z - camera.position.z) > 60) {
+    arena.cut = false;
     camera.position.set(c.x, c.y, c.z);
     arenaLook.set(c.lx, c.ly, c.lz);
   }
@@ -2058,7 +2060,8 @@ function Walker({ player, graphics, spec: garageSpec, reducedMotion, onPlace, on
     }
 
     const fov = arena.on && arena.cam.fov ? arena.cam.fov : graphics.fov + kick * effects;
-    const nextFov = cam.fov + (fov - cam.fov) * Math.min(1, dt * 4);
+    // (a game's camera opening up to keep you in: quickly, or you're out of it)
+    const nextFov = cam.fov + (fov - cam.fov) * Math.min(1, dt * (arena.on && arena.cam.fov && fov > cam.fov ? 12 : 4));
     // render distance: the far plane (the flyover always sees the whole campus)
     const far = (s.mode === 'fly' ? Math.max(graphics.distance, 2200) : graphics.distance) * 1.06 + 40;
     // and the near plane in close to a wall, so it never cuts into it
