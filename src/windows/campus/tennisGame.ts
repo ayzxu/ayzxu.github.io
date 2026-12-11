@@ -15,10 +15,17 @@
    the net), drawn by Ballgames.tsx as one of the balls; the opponent is a
    crowd person moved by fieldPlay.ts's helpers; the camera, your speed and
    your arms go out through arena.ts. Whoever was rallying on the court
-   watches from beside it. */
+   watches from beside it.
+
+   The courts stand in fenced banks (venues.ts ENCLOSURES): the ball
+   bounces off the chain-link (and the next court's net) instead of flying
+   through, the opponent stays inside, and the camera stays inside too,
+   framed so you can always see your feet, the ball coming at you and the
+   far baseline, whatever shape the screen is. */
 
 import { knockPerson, people, SHIRTS, type Person } from './crowdSim';
 import { floorAt, PITCHES } from './world';
+import { ENCLOSURES } from './venues';
 import { pitchLocal, pitchWorld, type Pitch } from './pitches';
 import { balls, makeBall, type Ball } from './ballPhysics';
 import { benched, cheerBench, free, player, setMove, steer, unbench, yawTo } from './fieldPlay';
@@ -53,13 +60,32 @@ export const tennisInput = { q: false };
 const NET_MID = 0.914;
 const NET_POST = 1.07;
 const HALF_W = 4.115;
+/** half the court's width with the doubles alleys: the outer lines */
+const DOUBLES = 10.97 / 2;
 const SERVICE = 6.4;
 const R = 0.05;
 /** how hard spin bends the flight, m/s² per unit */
 const SPIN_PULL = 5.5;
 const REACH = 1.55;
 
-const court = { c: null as Pitch | null, end: 1 as 1 | -1, L: 11.885, floor: 0 };
+/** The fenced box round the court, in its frame: from your back fence (u0)
+    to theirs (u1), from your left (v0) to your right (v1), and how high */
+export type CourtBox = { u0: number; u1: number; v0: number; v1: number; high: number };
+/** A net in the court's frame: where it crosses, its middle across */
+type Net = { u: number; v: number; half: number };
+
+/** The lines are drawn regulation size (Sports.tsx): the baseline's here,
+    whatever the map's rectangle measured */
+const BASELINE = 23.77 / 2;
+
+const court = {
+  c: null as Pitch | null,
+  end: 1 as 1 | -1,
+  L: BASELINE,
+  floor: 0,
+  box: { u0: -BASELINE - 5.5, u1: BASELINE + 5.5, v0: -7.2, v1: 7.2, high: 3.05 } as CourtBox,
+  nets: [] as Net[],
+};
 
 function toWorld(u: number, v: number): [number, number] {
   return pitchWorld(court.c!, u * court.end, v * court.end);
@@ -71,6 +97,45 @@ function toLocal(x: number, z: number): [number, number] {
   return [u * court.end, v * court.end];
 }
 const netAt = (v: number) => NET_MID + (NET_POST - NET_MID) * Math.min(1, Math.abs(v) / (HALF_W + 0.9));
+
+/** The fence round a court and the nets inside it, in the court's frame
+    with you at the −u end (court.end): the enclosure it stands in, or the
+    surface round it if it has none */
+export function courtBox(c: Pitch, end: 1 | -1): { box: CourtBox; nets: Net[] } {
+  const local = (x: number, z: number): [number, number] => {
+    const [u, v] = pitchLocal(c, x, z);
+    return [u * end, v * end];
+  };
+  const e = ENCLOSURES.find((q) => {
+    const [u, v] = pitchLocal(q, c.x, c.z);
+    return Math.abs(u) < q.hu && Math.abs(v) < q.hv;
+  });
+  let box: CourtBox = { u0: -(c.len / 2 + c.run[0]), u1: c.len / 2 + c.run[0], v0: -(c.wid / 2 + c.run[1]), v1: c.wid / 2 + c.run[1], high: 3.05 };
+  const nets: Net[] = [{ u: 0, v: 0, half: c.wid / 2 + 0.9 }];
+  if (e) {
+    let u0 = Infinity;
+    let u1 = -Infinity;
+    let v0 = Infinity;
+    let v1 = -Infinity;
+    for (const su of [-1, 1])
+      for (const sv of [-1, 1]) {
+        const [x, z] = pitchWorld(e, su * e.hu, sv * e.hv);
+        const [u, v] = local(x, z);
+        u0 = Math.min(u0, u);
+        u1 = Math.max(u1, u);
+        v0 = Math.min(v0, v);
+        v1 = Math.max(v1, v);
+      }
+    box = { u0, u1, v0, v1, high: e.high };
+    // the other courts in the bank, side by side: their nets are in the way too
+    for (const o of PITCHES) {
+      if (o === c || o.kind !== 'tennis') continue;
+      const [u, v] = local(o.x, o.z);
+      if (u > u0 && u < u1 && v > v0 && v < v1 && Math.abs(o.ux * c.ux + o.uz * c.uz) > 0.99) nets.push({ u, v, half: o.wid / 2 + 0.9 });
+    }
+  }
+  return { box, nets };
+}
 
 /* --- The game ---------------------------------------------------------------------------- */
 
@@ -121,6 +186,8 @@ type Tennis = {
   shoved: { vx: number; vz: number } | null;
   /** where you're put for the next point (Ballgames moves you) */
   placeYou: { x: number; z: number } | null;
+  /** the camera's field of view, eased (0: not yet set) */
+  camFov: number;
   /** the last shot's hitter and kind, for the trail */
   lastShot: Shot | null;
   banner: { text: string; tone: 'good' | 'bad' | 'info' | 'big'; id: number } | null;
@@ -149,6 +216,7 @@ export const tennis: Tennis = {
   landing: null,
   shoved: null,
   placeYou: null,
+  camFov: 0,
   lastShot: null,
   banner: null,
   winner: null,
@@ -211,11 +279,12 @@ export function tennisCourtNear(x: number, z: number): Pitch | null {
 export function startTennis(c: Pitch, x: number, z: number) {
   if (tennis.on) endTennis();
   court.c = c;
-  court.L = c.len / 2;
+  court.L = BASELINE;
   // your end: the one you're nearer
   const [u] = pitchLocal(c, x, z);
   court.end = u <= 0 ? 1 : -1;
   court.floor = floorAt(c.x, c.z).y;
+  Object.assign(court, courtBox(c, court.end));
   benched.add(c);
   const [ox, oz] = toWorld(court.L + 1, 0);
   const opp = player(ox, oz, 0);
@@ -244,8 +313,11 @@ export function startTennis(c: Pitch, x: number, z: number) {
     pending: null,
     plan: null,
     landing: null,
+    camFov: 0,
   });
   arena.on = true;
+  // straight to the court's camera, not eased there through whatever's between
+  arena.cut = true;
   arena.racket = true;
   arena.run = 7;
   arena.sprint = 8.2;
@@ -255,6 +327,8 @@ export function startTennis(c: Pitch, x: number, z: number) {
   const [bx, bz] = toWorld(-1, 0);
   arena.yaw = Math.atan2(-(fx - bx), -(fz - bz));
   enter('intro');
+  const [yu, yv] = toLocal(x, z);
+  placeCamera(yu, yv, 0);
   say(`Tennis · first to ${GAMES} games`, 'big');
 }
 
@@ -325,7 +399,7 @@ export function stepTennis(dt: number, you: TennisYou) {
     endTennis();
     return;
   }
-  placeCamera(yu, yv);
+  placeCamera(yu, yv, dt);
 
   // your speed: slowed while a shot charges
   arena.run = tennis.pending ? 3.6 : 7;
@@ -375,26 +449,139 @@ export function stepTennis(dt: number, you: TennisYou) {
   if (w.play!.move === 'none' && w.play!.pace < 0.3) setMove(w, 'ready');
 }
 
-function placeCamera(yu: number, yv: number) {
+/** The camera: how high over the court, how far behind you it'd like to be */
+export const CAM = { high: 4.6, back: 5.6, minFov: 46, maxFov: 82, maxFovTall: 88 };
+const DEG = Math.PI / 180;
+
+/** A point the camera should show, in the court's frame (and its height) */
+type Sight = [u: number, v: number, y: number];
+
+/**
+ * How tall a view (vertical field of view, degrees) shows every one of
+ * `sights` from (cu, cv, h) aimed along `heading` (radians off +u, toward +v)
+ * and pitched `pitch` down, on a screen `aspect` wide for its height.
+ */
+export function fovFor(sights: Sight[], cu: number, cv: number, h: number, heading: number, pitch: number, aspect: number): number {
+  let need = 0;
+  const ch = Math.cos(heading);
+  const sh = Math.sin(heading);
+  const cp = Math.cos(pitch);
+  const sp = Math.sin(pitch);
+  for (const [u, v, y] of sights) {
+    const du = u - cu;
+    const dv = v - cv;
+    const dy = y - h;
+    const fwd = du * ch + dv * sh;
+    const lat = -du * sh + dv * ch;
+    // into the camera's own frame: depth along its view, and up
+    const depth = fwd * cp - dy * sp;
+    const up = fwd * sp + dy * cp;
+    if (depth < 0.3) return 180;
+    need = Math.max(need, Math.abs(up) / depth, Math.abs(lat) / depth / aspect);
+  }
+  return (2 * Math.atan(need * 1.12)) / DEG;
+}
+
+/**
+ * Behind you and above, inside the fence, aimed and opened up so the frame
+ * holds you, the ball when it's on its way to you and where it'll land,
+ * and them at the far end; and the whole court's width too, if the screen
+ * is wide enough for it (on a phone held upright it follows the play).
+ */
+function placeCamera(yu: number, yv: number, dt: number) {
   const b = tennis.ball!;
-  const [, bv] = toLocal(b.x, b.z);
-  // behind you and a little above, the whole court ahead
-  const [cx, cz] = toWorld(Math.max(-court.L - 4.6, Math.min(-court.L - 3, yu - 5.8)), clamp(yv * 0.8 + bv * 0.1, -4.5, 4.5));
-  const [lx, lz] = toWorld(Math.max(-1, yu + 10), clamp(yv * 0.45 + bv * 0.2, -3.5, 3.5));
+  const w = tennis.opp!;
+  const [bu, bv] = toLocal(b.x, b.z);
+  const bh = b.y - court.floor;
+  const [wu, wv] = toLocal(w.x, w.z);
+  const f = tennis.flight;
+  const coming = !!f && f.by === 'them' && tennis.phase === 'rally';
+  const land = coming && f.bounces === 0 ? tennis.landing : null;
+  const box = court.box;
+  // inside the back fence; with you right up against it, just over it and
+  // higher (outside it's clear: the pool round each bank, venues.ts)
+  let cu = clamp(yu - CAM.back, box.u0 + 0.5, -court.L - 2);
+  if (yu - cu < 1.4) cu = yu - 1.4;
+  const h = CAM.high + Math.max(0, 2.4 - (yu - cu)) * 1.6;
+  const aspect = arena.aspect > 0 ? arena.aspect : 1.6;
+  const narrow = aspect < 1;
+  const focusV = land ? land.v : bv;
+  // (on a narrow screen it stays nearer behind you: you're what's widest in it)
+  // (and close behind you, with no room back there, right behind you)
+  const behind = clamp((yu - cu - 1.4) / (CAM.back - 1.4), 0, 1);
+  const cv = clamp(yv + ((narrow ? yv * 0.8 + focusV * 0.15 : yv * 0.6 + focusV * 0.25) - yv) * behind, box.v0 + 0.5, box.v1 - 0.5);
+  // what has to be in the frame, most important first: you, the ball on
+  // its way to you, where it'll land, them
+  // (with room round you to move before the camera's caught up)
+  const you: Sight[] = [
+    [yu - 0.6, yv - 0.8, 0],
+    [yu - 0.6, yv + 0.8, 0],
+    [yu, yv, 2.2],
+  ];
+  if (coming && bu > cu + 1) you.push([bu, bv, 0], [bu, bv, Math.min(bh, 4.5)]);
+  else if (bu > yu) you.push([bu, bv, Math.min(bh, 4.5)]);
+  const landing: Sight[] = land ? [[land.u, land.v, 0]] : [];
+  const them: Sight[] = [
+    [Math.max(court.L + 0.5, wu), wv, 2.6],
+    [Math.max(court.L + 0.5, wu), wv, 0],
+  ];
+  // and, if it fits, both doubles sidelines at the net and at the far baseline
+  const nice: Sight[] = [
+    [0, -DOUBLES - 0.3, 0],
+    [0, DOUBLES + 0.3, 0],
+    [court.L, -DOUBLES, 0],
+    [court.L, DOUBLES, 0],
+  ];
+  const aim = (sights: Sight[]) => {
+    // aimed at the middle of them: across, then up and down
+    let a0 = Infinity;
+    let a1 = -Infinity;
+    for (const [u, v] of sights) {
+      const a = Math.atan2(v - cv, Math.max(0.5, u - cu));
+      a0 = Math.min(a0, a);
+      a1 = Math.max(a1, a);
+    }
+    const heading = (a0 + a1) / 2;
+    let e0 = Infinity;
+    let e1 = -Infinity;
+    for (const [u, v, y] of sights) {
+      const fwd = (u - cu) * Math.cos(heading) + (v - cv) * Math.sin(heading);
+      const e = Math.atan2(h - y, Math.max(0.5, fwd));
+      e0 = Math.min(e0, e);
+      e1 = Math.max(e1, e);
+    }
+    const pitch = (e0 + e1) / 2;
+    return { heading, pitch, fov: fovFor(sights, cu, cv, h, heading, pitch, aspect) };
+  };
+  // as much as fits, dropping the least important till it does
+  const maxFov = narrow ? CAM.maxFovTall : CAM.maxFov;
+  const tries = [[...you, ...landing, ...them, ...nice], [...you, ...landing, ...them], [...you, ...landing], you];
+  let view = aim(tries[0]);
+  for (let i = 1; i < tries.length && view.fov > maxFov; i++) view = aim(tries[i]);
+  const want = clamp(view.fov, CAM.minFov, maxFov);
+  // opens at once, closes slowly: no breathing with every bounce
+  if (!tennis.camFov || dt === 0) tennis.camFov = want;
+  else tennis.camFov += (want - tennis.camFov) * Math.min(1, dt * (want > tennis.camFov ? 8 : 0.8));
+  const [cx, cz] = toWorld(cu, cv);
+  const ahead = 20;
+  const [lx, lz] = toWorld(cu + ahead * Math.cos(view.heading), cv + ahead * Math.sin(view.heading));
   const c = arena.cam;
   c.x = cx;
   c.z = cz;
-  c.y = court.floor + 4.8;
+  c.y = court.floor + h;
   c.lx = lx;
   c.lz = lz;
-  c.ly = court.floor;
+  c.ly = c.y - Math.tan(view.pitch) * ahead;
+  c.fov = tennis.camFov;
 }
 
 /** Walk the opponent to a spot (court frame) */
 function oppTo(u: number, v: number, speed: number, dt: number, faceBall = true) {
   const w = tennis.opp!;
   const p = w.play!;
-  const [x, z] = toWorld(u, v);
+  // never through the fence, nor over the net
+  const box = court.box;
+  const [x, z] = toWorld(clamp(u, 0.6, box.u1 - 0.6), clamp(v, box.v0 + 0.6, box.v1 - 0.6));
   p.tx = x;
   p.tz = z;
   p.speed = speed;
@@ -528,34 +715,115 @@ function launchTo(by: Side, shot: Shot, u: number, v: number, h: number, tu: num
   tennis.landing = { u: tu, v: tv };
 }
 
-/** Move the ball on; bounces, the net, and where points end */
+/** Where a ball's crossed a net between u0 and u (in the court's frame),
+    below its top: the net, or null */
+function netIn(u0: number, u: number, v: number, h: number): Net | null {
+  for (const n of court.nets) {
+    if ((u0 - n.u) * (u - n.u) >= 0 || u0 === n.u) continue;
+    if (Math.abs(v - n.v) < n.half && h < netAt(v - n.v)) return n;
+  }
+  return null;
+}
+
+/** The ground's height under the ball, over the court's floor: the court's
+    own inside the fence, the world's outside it (gone over the top) */
+function groundUnder(f: Flight): number {
+  const b = court.box;
+  if (f.u > b.u0 && f.u < b.u1 && f.v > b.v0 && f.v < b.v1) return 0;
+  const [x, z] = toWorld(f.u, f.v);
+  return floorAt(x, z, court.floor + f.h + 1).y - court.floor;
+}
+
+/** The fence, from either side: back off it if the ball's gone through
+    below its top since (u0, v0). True if it hit. Chain-link soaks a hit up:
+    the ball drops off it, slow. */
+export function offFence(f: { u: number; v: number; h: number; vu: number; vv: number; vh: number }, u0: number, v0: number, box: CourtBox = court.box): boolean {
+  if (f.h >= box.high) return false;
+  let hit = false;
+  const cross = (a0: number, a: number, wall: number) => (a0 - wall) * (a - wall) <= 0 && a0 !== wall;
+  // across an end, within its span (or a side, within its)
+  const alongV = (v: number) => v >= box.v0 - R && v <= box.v1 + R;
+  const alongU = (u: number) => u >= box.u0 - R && u <= box.u1 + R;
+  for (const wall of [box.u0, box.u1]) {
+    if (!cross(u0, f.u, wall) || !alongV(v0)) continue;
+    const back = Math.sign(u0 - wall) || -Math.sign(wall);
+    f.u = wall + back * (R + 0.01);
+    f.vu = back * Math.abs(f.vu) * 0.22;
+    f.vv *= 0.6;
+    f.vh *= 0.5;
+    hit = true;
+  }
+  for (const wall of [box.v0, box.v1]) {
+    if (!cross(v0, f.v, wall) || !alongU(u0)) continue;
+    const back = Math.sign(v0 - wall) || -Math.sign(wall);
+    f.v = wall + back * (R + 0.01);
+    f.vv = back * Math.abs(f.vv) * 0.22;
+    f.vu *= 0.6;
+    f.vh *= 0.5;
+    hit = true;
+  }
+  return hit;
+}
+
+const outside = (f: Flight) => f.u < court.box.u0 || f.u > court.box.u1 || f.v < court.box.v0 || f.v > court.box.v1;
+
+/** A live ball that's reached the fence (into it, or over it) before anyone
+    played it: out if it hadn't bounced, a winner if it had */
+function fenced(f: Flight) {
+  if (f.serve && f.bounces === 0) fault('Long');
+  else if (f.bounces === 0) pointTo(f.by === 'you' ? 'them' : 'you', 'Out');
+  else pointTo(f.by, f.serve ? 'Ace!' : pick(['Winner!', 'Clean winner', 'Too good']));
+}
+
+/** Move the ball on; bounces, the net, the fence, and where points end */
 function stepFlight(dt: number, dead = false) {
   const f = tennis.flight;
   if (!f) return;
   const b = tennis.ball!;
-  const n = 4;
+  // enough steps that it never goes more than 15 cm in one
+  const n = Math.max(4, Math.ceil((Math.hypot(f.vu, f.vv, f.vh) * dt) / 0.15));
   const h = dt / n;
   for (let k = 0; k < n; k++) {
     const u0 = f.u;
+    const v0 = f.v;
     const ay = f.bounces > 0 ? -9.81 - f.spin * SPIN_PULL * 0.4 : -9.81 - f.spin * SPIN_PULL;
     f.vh += ay * h;
     f.u += f.vu * h;
     f.v += f.vv * h;
     f.h += f.vh * h;
-    // the net
-    if (!dead && Math.sign(u0) !== Math.sign(f.u) && u0 !== 0 && f.h < netAt(f.v) && Math.abs(f.v) < court.c!.wid / 2 + 0.9) {
-      f.u = u0 > 0 ? 0.06 : -0.06;
+    // a net: this court's ends the point; the next court's just stops it
+    const net = netIn(u0, f.u, f.v, f.h);
+    if (net) {
+      f.u = net.u + (u0 > net.u ? 0.06 : -0.06);
       f.vu *= -0.08;
       f.vv *= 0.3;
       f.vh = Math.min(f.vh, 0);
       sfx('bounce', b.x, b.y, b.z, 0.4);
-      if (f.serve) fault('Net');
-      else pointTo(f.by === 'you' ? 'them' : 'you', 'Into the net');
+      if (!dead && net === court.nets[0]) {
+        if (f.serve) fault('Net');
+        else pointTo(f.by === 'you' ? 'them' : 'you', 'Into the net');
+        dead = true;
+      } else if (!dead && tennis.phase === 'rally') {
+        fenced(f);
+        dead = true;
+      }
+    }
+    if (offFence(f, u0, v0)) {
+      const [x, z] = toWorld(f.u, f.v);
+      sfx('bounce', x, court.floor + f.h, z, 0.5);
+      if (!dead && tennis.phase === 'rally') fenced(f);
       dead = true;
     }
-    if (f.h <= R && f.vh < 0) {
-      f.h = R;
-      bounce(f, dead);
+    const ground = outside(f) ? groundUnder(f) : 0;
+    if (f.h <= ground + R && f.vh < 0) {
+      f.h = ground + R;
+      if (ground) {
+        // off the court, over the fence: it just settles
+        f.vh = -f.vh * 0.5;
+        if (f.vh < 0.6) f.vh = 0;
+        f.vu *= 0.7;
+        f.vv *= 0.7;
+      } else bounce(f, dead);
       if (tennis.phase !== 'rally') dead = true;
     }
   }
@@ -567,25 +835,13 @@ function stepFlight(dt: number, dead = false) {
   // spun as it goes
   b.wx = f.vv * 3;
   b.wz = -f.vu * 3 * Math.sign(f.spin || 1);
-  // long gone: if it's still live, the point's over
-  if (!dead && (Math.abs(f.u) > court.L + 12 || Math.abs(f.v) > 14) && tennis.phase === 'rally') {
-    pointTo(f.bounces > 0 ? f.by : f.by === 'you' ? 'them' : 'you', f.bounces > 0 ? 'Winner!' : 'Out');
-  }
-  // a dead ball slows, and stops at the fence
+  // over the fence: if it's still live, the point's over
+  if (!dead && outside(f) && tennis.phase === 'rally') fenced(f);
+  // a dead ball slows (rolling, a lot)
   if (dead || tennis.phase !== 'rally') {
     const k = Math.exp(-dt * (f.h <= R + 0.01 ? 3 : 0.6));
     f.vu *= k;
     f.vv *= k;
-    const lu = court.L + 5.5;
-    const lv = court.c!.wid / 2 + 3;
-    if (Math.abs(f.u) > lu) {
-      f.u = Math.sign(f.u) * lu;
-      f.vu *= -0.3;
-    }
-    if (Math.abs(f.v) > lv) {
-      f.v = Math.sign(f.v) * lv;
-      f.vv *= -0.3;
-    }
   }
 }
 
@@ -762,6 +1018,8 @@ function readBall(f: Flight): { u: number; v: number; h: number; t: number } | n
       g.bounces++;
       if (g.bounces > 1) break;
     }
+    // past the fence, or into it: gone
+    if (g.u > court.box.u1 - 0.3 || g.v < court.box.v0 + 0.3 || g.v > court.box.v1 - 0.3) break;
     if (g.u < 0.5) continue;
     // a volley up at the net, or after the bounce at a comfortable height
     const good = g.h > 0.45 && g.h < 1.5 && (g.bounces === 1 || g.u < 4);
