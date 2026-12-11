@@ -4,6 +4,7 @@
    put someone down near the player. */
 
 import { ROUTE_LINES } from './world';
+import { onMidway } from './carnival';
 
 export type Join = { route: number; vertex: number };
 
@@ -35,7 +36,8 @@ const built = new Map<boolean, Network>();
 export function network(roads: boolean): Network {
   const ready = built.get(roads);
   if (ready) return ready;
-  const lines = ROUTE_LINES.filter((l) => l.road === roads && l.pts.length > 1);
+  // (the aisle through the CFA lot is Spring Carnival's Midway: no cars)
+  const lines = ROUTE_LINES.filter((l) => l.road === roads && l.pts.length > 1 && !(l.road && l.pts.every(([x, z]) => onMidway(x, z, 1))));
   const routes: Route[] = lines.map((l) => {
     const cum = [0];
     for (let i = 1; i < l.pts.length; i++) cum.push(cum[i - 1] + Math.hypot(l.pts[i][0] - l.pts[i - 1][0], l.pts[i][1] - l.pts[i - 1][1]));

@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import raw from '../../data/campus.json';
 import { sfx } from './sfx';
 import { blockTop } from './blocks';
-import { BOOTHS, WHEEL } from './carnival';
+import { BOOTHS, WHEEL, boothCorners, wheelPoint } from './carnival';
 import { smoothTerrain } from './terrain';
 import { baseFor, layoutPitches, pitchLocal, pitchPosts, pitchWorld, trackLoop, type Pitch } from './pitches';
 
@@ -1268,21 +1268,18 @@ if (CHESS_TABLE) {
 
 for (const b of BOOTHS) {
   // a post every half metre round each booth's walls
-  const hx = b.w / 2;
-  const hz = b.d / 2;
-  const corners: [number, number][] = [
-    [b.x - hx, b.z - hz],
-    [b.x + hx, b.z - hz],
-    [b.x + hx, b.z + hz],
-    [b.x - hx, b.z + hz],
-  ];
+  const corners = boothCorners(b);
   corners.forEach(([ax, az], i) => {
     const [bx, bz] = corners[(i + 1) % 4];
     const n = Math.ceil(Math.hypot(bx - ax, bz - az) / 0.5);
     for (let k = 0; k < n; k++) addPost(ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n, 0.3, 7.5, 'pier');
   });
 }
-for (const sx of [-1, 1]) for (const sz of [-1, 1]) addPost(WHEEL.x + sx * WHEEL.width, WHEEL.z + sz * WHEEL.legs, 0.35, WHEEL.axle, 'pier');
+for (const sx of [-1, 1])
+  for (const sz of [-1, 1]) {
+    const [x, z] = wheelPoint(sx * WHEEL.width, sz * WHEEL.legs);
+    addPost(x, z, 0.35, WHEEL.axle, 'pier');
+  }
 
 
 /* --- The ground mask ----------------------------------------------------------------- */

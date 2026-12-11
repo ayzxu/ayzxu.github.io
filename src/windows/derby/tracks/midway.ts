@@ -1,38 +1,51 @@
-/* Midway at Night — the Mall after dark, with Spring Carnival up: the
-   booths lit, the Ferris wheel turning, the lamps on. From the line in the
-   middle of the midway, west between the two rows of booths, round the
-   north of the wheel, out along the lawn past the jump to the hairpin
-   under Hamerschlag Hall, back east south of the wheel, squeezed between
-   the backs of the booths and the buildings, and round by the Fence into
-   the midway again. Short and tight: three laps. */
+/* Midway at Night — Spring Carnival after dark, on the Midway where it
+   really stands: the booths lit in two rows on the car park under the
+   College of Fine Arts, the Ferris wheel turning out on the lawn, the
+   lamps on. From the line halfway down the Midway, east between the rows
+   of booths, a hairpin round the end of the car park, back west through
+   the gap between the backs of the booths and the tennis courts' fence,
+   over the jump on the grass below the courts, across the top of the lawn
+   past the Fence, right round the Ferris wheel and back across the lawn
+   into the Midway. Short and tight: three laps. */
 
 import type { TrackDef } from '../track';
 
 export const MIDWAY: TrackDef = {
   id: 'midway',
   name: 'Midway at Night',
-  blurb: 'Spring Carnival · between the booths · round the Ferris wheel · under Hamerschlag',
+  blurb: 'Spring Carnival · between the booths · round the Ferris wheel · past the Fence',
   // prettier-ignore
   line: [
-    -95, 134, -135, 134, -172, 134, // down the midway
-    -186, 121, -205, 110, -255, 104, -280, 105, // round the wheel, along the north lawn
-    -291, 113, -287, 122, // the hairpin under Hamerschlag
-    -265, 123, -235, 128, -215, 138, -200, 148, -180, 153, -140, 153, -110, 153, -80, 155, // behind the booths
-    -55, 150, -50, 140, -62, 134, // by the Fence, back into the midway
+    -7.4, 126, 25.4, 134.9, 64, 145.4, // down the Midway, between the booths
+    72, 146.6, 78.1, 141.5, 75.4, 134, 67.9, 131.2, // the hairpin at the end of the car park
+    48.6, 125.9, 27.4, 120.1, // squeezed between the backs of the booths and the tennis courts
+    10.7, 112.8, -8, 105.6, // out onto the grass below the courts
+    -30, 113, -55, 119, // past the Fence
+    -86, 122, -104, 132, -106, 150, -92, 163, // round the Ferris wheel
+    -60, 162, -40, 140, -25, 128, // back across the lawn into the Midway
   ],
   half: 5,
+  // the aisle between the booths, and the gap behind them
   pinch: [
-    [-289, 117, 4.5],
-    [-160, 153, 4.4],
-    [-120, 153, 4.4],
+    [-5.4, 126.5, 3.3],
+    [6.1, 129.7, 3.3],
+    [17.7, 132.8, 3.3],
+    [29.3, 136, 3.3],
+    [40.9, 139.1, 3.3],
+    [52.5, 142.3, 3.3],
+    [62.1, 144.9, 3.3],
+    [29.3, 120.6, 3.2],
+    [40.9, 123.8, 3.2],
+    [52.5, 127, 3.2],
+    [64.1, 130.1, 3.2],
   ],
   laps: 3,
   start: 30,
   scenery: 'campus',
   time: 'night',
   features: [
-    { kind: 'boost', x: -150, z: 134 },
-    { kind: 'ramp', x: -240, z: 104.5 },
-    { kind: 'boost', x: -250, z: 125.5 },
+    { kind: 'boost', x: 29.3, z: 136 },
+    { kind: 'ramp', x: 1.4, z: 109.2 },
+    { kind: 'boost', x: -76, z: 162.5 },
   ],
 };

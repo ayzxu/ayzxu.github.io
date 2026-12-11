@@ -27,7 +27,7 @@ import { dismount, mount, syncRider } from './drive';
 import { carToTake, jack, leaveCar, resetJack, takeCar } from './carjack';
 import { CHESS_SEAT, CHESS_TABLE, LANDMARKS, floorAt, isFree, viewpointFor } from './world';
 import ChessIntro from './ChessIntro';
-import { LANE } from './carnival';
+import { MIDWAY_ARRIVE } from './carnival';
 import { chessLive } from '../../lib/chessLive';
 import { LOOK_LABEL, PHOTO_FOV, forgetSharedView, photo, readSharedView, shareLink, type Look, type SharedView } from './photo';
 import {
@@ -737,7 +737,7 @@ export default function CampusWindow() {
       name === CHESS && CHESS_TABLE
         ? { n: 'The chess table', x: CHESS_TABLE.x, z: CHESS_TABLE.z }
         : name === CARNIVAL
-          ? { n: 'Spring Carnival', x: LANE.x1 + 8, z: LANE.z }
+          ? { n: 'Spring Carnival', x: MIDWAY_ARRIVE.x, z: MIDWAY_ARRIVE.z }
           : LANDMARKS.find((m) => m.n === name);
     if (!l) return;
     if (kick.phase !== 'off') endFieldGoal();
@@ -751,8 +751,8 @@ export default function CampusWindow() {
             pitch: -0.28,
           }
         : name === CARNIVAL
-          ? // the east end of the midway, looking down it to the wheel
-            { x: LANE.x1 + 8, z: LANE.z, yaw: Math.PI / 2, pitch: 0.12 }
+          ? // the west end of the Midway, looking down the aisle between the booths
+            MIDWAY_ARRIVE
           : viewpointFor(l.x, l.z, l.n);
     const behind = graphics.view === 'behind';
     const floor = floorAt(v.x, v.z);
