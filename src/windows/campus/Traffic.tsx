@@ -20,10 +20,14 @@ import { hazardsFromPeople } from './crowdSim';
 import type { PlayerState } from './runner';
 import type { Lighting } from './graphics';
 import { sim, stepOf } from './sim';
+import { jack, syncJack } from './carjack';
 
 /** Cars this far away aren't drawn; this far, they're brought back nearer */
 const DRAW = 520;
 const RECYCLE = 760;
+/** A car you took and left is given back to the traffic once it's out of
+    sight and this far off */
+const ABANDONED = 60;
 /** Headlight pools are drawn on the road this close */
 const BEAMS = 160;
 
@@ -238,8 +242,11 @@ export function Traffic({ player, light, count, modern }: Props) {
     const s = player.current;
     if (!s) return;
     const net = network(true);
+    // (a car you're driving stays yours when the traffic starts over)
+    const yours = jack.car;
     cars.length = 0;
-    for (let i = 0; i < count; i++) {
+    if (yours) cars.push(yours);
+    for (let i = cars.length; i < count; i++) {
       const c = newCar();
       const spot = spotAround(net, s.x, s.z, 30, 650, (q) => !cars.some((o) => Math.hypot(o.x - q.x, o.z - q.z) < 16));
       if (!spot) continue;
@@ -289,8 +296,12 @@ export function Traffic({ player, light, count, modern }: Props) {
       if (s.mode !== 'fly') blockers.push({ x: px, z: pz, you: true });
       // and the ride, if it's been left in the road
       if (s.mode !== 'ride') blockers.push({ x: s.ride.x, z: s.ride.z });
+      // (or parked while you drive a car you took)
+      else if (jack.bike) blockers.push({ x: jack.bike.x, z: jack.bike.z });
       hazardsFromPeople(blockers);
       for (const c of cars) c.far = Math.hypot(c.x - px, c.z - pz);
+      // the car you're driving (and the one you left) go where their rides are
+      syncJack(s, dt);
       driveCars(dt, blockers);
 
       /* bring far-off cars back nearer, out of sight */
@@ -307,8 +318,12 @@ export function Traffic({ player, light, count, modern }: Props) {
         // none is left parked in the buggy's way
         let budget = 2;
         for (const c of cars) {
+          if (c.driven) continue;
           const closed = racing && onCourse(c.x, c.z);
-          if ((closed || (budget > 0 && c.far > RECYCLE)) && recycleCar(c, px, pz, unseen) && !closed) budget--;
+          // one you left, nobody at the wheel: back to the traffic once you're
+          // well away and it's out of sight
+          const left = c.parked && c.far > ABANDONED && unseen(c.x, c.z);
+          if ((closed || left || (budget > 0 && c.far > RECYCLE)) && recycleCar(c, px, pz, unseen) && !closed) budget--;
         }
       }
     }

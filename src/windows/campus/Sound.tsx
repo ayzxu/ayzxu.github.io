@@ -14,6 +14,7 @@ import * as THREE from 'three';
 import { Synth, level, param, type Voice } from './audio';
 import { sfxQueue, type SfxEvent, type SfxKind } from './sfx';
 import { cars, BUS, type Car } from './trafficSim';
+import { jack } from './carjack';
 import { groundAt, groundMask, standAt } from './world';
 import { specFor, type Garage, type Spec } from './vehicle';
 import type { Lighting } from './graphics';
@@ -84,7 +85,7 @@ export function Sound({ player, garage, light, volume }: SoundProps) {
       sfxQueue.length = 0;
       return;
     }
-    s.frame(Math.min(delta, 0.1), camera, p, spec, light.current?.night ?? 0);
+    s.frame(Math.min(delta, 0.1), camera, p, jack.spec ?? spec, light.current?.night ?? 0);
   });
 
   return null;
@@ -159,6 +160,8 @@ const BODY_TONE: Record<Spec['body'], { base: number; span: number; wave: Oscill
   scooter: { base: 58, span: 150, wave: 'sawtooth', sub: 'triangle', bright: 1.3 },
   // a kart: a blatty square
   kart: { base: 34, span: 92, wave: 'square', sub: 'sawtooth', bright: 0.8 },
+  // a car off the road: lower and rounder, the gears longer
+  car: { base: 22, span: 70, wave: 'sawtooth', sub: 'triangle', bright: 0.65 },
   // a buggy has no engine (this never sounds)
   buggy: { base: 30, span: 60, wave: 'sine', sub: 'sine', bright: 0 },
 };
@@ -511,7 +514,8 @@ class Soundscape {
   private updateTraffic(dt: number, t: number) {
     const near: Car[] = [];
     for (const c of cars) {
-      if (c.far > 55) continue;
+      // (yours has its own engine; one left parked is switched off)
+      if (c.far > 55 || c.driven || c.parked) continue;
       near.push(c);
     }
     near.sort((a, b) => a.far - b.far);
@@ -671,6 +675,13 @@ class Soundscape {
         length = 1;
         break;
       }
+      case 'door':
+        // the latch's click, then the door's thunk
+        sy.burst(o, t, { type: 'bandpass', f: 2400, q: 2, gain: 0.08, decay: 0.03 });
+        sy.thud(o, t + 0.05, 0.32, 85, 0.12);
+        sy.clang(o, t + 0.05, 260 + r() * 60, 0.04, 0.12);
+        length = 0.4;
+        break;
       case 'hop':
         sy.tone(o, t, { type: 'sine', f: 260, f2: 520, glide: 0.07, gain: 0.12, decay: 0.12 });
         sy.tone(o, t + 0.02, { type: 'triangle', f: 1300, f2: 900, gain: 0.025, decay: 0.08 });

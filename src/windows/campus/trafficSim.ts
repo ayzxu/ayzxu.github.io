@@ -86,6 +86,10 @@ export type Car = {
   far: number;
   /** seconds held up by someone in the road (negative: just honked) */
   wait: number;
+  /** taken: you're driving it (carjack.ts moves it, not the traffic), or
+      you got out and left it where it stopped, nobody at the wheel */
+  driven: boolean;
+  parked: boolean;
 };
 
 /** The cars on the roads now (Traffic.tsx fills and drives this) */
@@ -144,6 +148,7 @@ export function placeCar(c: Car, net: Network, route: number, d: number) {
   c.hazard = 0;
   c.kx = c.kz = 0;
   c.braking = false;
+  c.driven = c.parked = false;
 }
 
 export function newCar(): Car {
@@ -178,6 +183,8 @@ export function newCar(): Car {
     kx: 0,
     kz: 0,
     far: 0,
+    driven: false,
+    parked: false,
   };
 }
 
@@ -285,6 +292,11 @@ export function driveCars(dt: number, blockers: Hazard[]) {
   const net = network(true);
   for (let i = 0; i < cars.length; i++) {
     const c = cars[i];
+    // one you're driving, or left parked, isn't the traffic's to move
+    if (c.driven || c.parked) {
+      c.hazard = Math.max(0, c.hazard - dt);
+      continue;
+    }
     const type = CAR_TYPES[c.type];
     const fx = Math.sin(c.yaw);
     const fz = Math.cos(c.yaw);
@@ -414,9 +426,11 @@ export function recycleCar(c: Car, x: number, z: number, unseen: (x: number, z: 
   return true;
 }
 
-/** The car a body of radius r at (x, z), feet at y, would be inside, if any */
-export function carAt(x: number, z: number, r: number, y: number): Car | null {
+/** The car a body of radius r at (x, z), feet at y, would be inside, if any
+    (but never `skip`: the car you're driving doesn't stop itself) */
+export function carAt(x: number, z: number, r: number, y: number, skip: Car | null = null): Car | null {
   for (const c of cars) {
+    if (c === skip) continue;
     const dx = x - c.x;
     const dz = z - c.z;
     if (Math.abs(dx) > 8 || Math.abs(dz) > 8) continue;
@@ -434,8 +448,8 @@ export function carAt(x: number, z: number, r: number, y: number): Car | null {
 /** The shortest way out of any car a circle of radius `r` at (x, z) is
     inside, as a shove [dx, dz] (or null if it's clear): out through the
     nearer side or end, but never into a wall (`ok` says where it may go) */
-export function outOfCars(x: number, z: number, r: number, y: number, ok: (x: number, z: number) => boolean): [number, number] | null {
-  const c = carAt(x, z, r, y);
+export function outOfCars(x: number, z: number, r: number, y: number, ok: (x: number, z: number) => boolean, skip: Car | null = null): [number, number] | null {
+  const c = carAt(x, z, r, y, skip);
   if (!c) return null;
   const t = CAR_TYPES[c.type];
   const fx = Math.sin(c.yaw);
@@ -453,7 +467,7 @@ export function outOfCars(x: number, z: number, r: number, y: number, ok: (x: nu
     ways.push([Math.abs(a), fx * a, fz * a]);
   }
   ways.sort((p, q) => p[0] - q[0]);
-  for (const [, ox, oz] of ways) if (ok(x + ox, z + oz) && !carAt(x + ox, z + oz, r, y)) return [ox, oz];
+  for (const [, ox, oz] of ways) if (ok(x + ox, z + oz) && !carAt(x + ox, z + oz, r, y, skip)) return [ox, oz];
   return null;
 }
 
