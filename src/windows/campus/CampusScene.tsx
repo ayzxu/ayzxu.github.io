@@ -109,6 +109,8 @@ import {
   type Season,
 } from './graphics';
 import { ModernEffects, OneBitEffects } from './Effects';
+import { NightSky } from './NightSky';
+import { SKY_NOW } from './skyNow';
 
 const FLY_CENTRE = { x: -150, z: 40 };
 
@@ -358,64 +360,6 @@ function Anisotropy({ level, modern, garage }: { level: number; modern: boolean;
 
 /* --- Sky, sun and haze, eased between times of day ---------------------------------- */
 
-function starField(): THREE.Points {
-  const n = 2600;
-  const pos = new Float32Array(n * 3);
-  const col = new Float32Array(n * 3);
-  let s = 99;
-  const rand = () => ((s = (s * 16807) % 2147483647) / 2147483647);
-  for (let i = 0; i < n; i++) {
-    const y = 0.04 + rand() * 0.96;
-    const a = rand() * Math.PI * 2;
-    const r = Math.sqrt(1 - y * y);
-    pos.set([Math.cos(a) * r * 2400, y * 2400, Math.sin(a) * r * 2400], i * 3);
-    const b = 0.22 + rand() * rand() * 0.75;
-    const warm = rand();
-    col.set([b * (0.85 + warm * 0.15), b * 0.9, b * (1.05 - warm * 0.15)], i * 3);
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  const p = new THREE.Points(
-    g,
-    new THREE.PointsMaterial({ size: 1.25, sizeAttenuation: false, vertexColors: true, transparent: true, opacity: 0, depthWrite: false, fog: false }),
-  );
-  p.frustumCulled = false;
-  return p;
-}
-
-function moonSprite(): THREE.Sprite {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 128;
-  const g = canvas.getContext('2d')!;
-  const halo = g.createRadialGradient(64, 64, 18, 64, 64, 64);
-  halo.addColorStop(0, 'rgba(220,228,255,0.35)');
-  halo.addColorStop(1, 'rgba(220,228,255,0)');
-  g.fillStyle = halo;
-  g.fillRect(0, 0, 128, 128);
-  g.fillStyle = '#f3efe2';
-  g.beginPath();
-  g.arc(64, 64, 20, 0, Math.PI * 2);
-  g.fill();
-  g.fillStyle = 'rgba(160,160,150,0.35)';
-  for (const [x, y, r] of [
-    [58, 58, 5],
-    [70, 66, 4],
-    [62, 72, 3],
-  ]) {
-    g.beginPath();
-    g.arc(x, y, r, 0, Math.PI * 2);
-    g.fill();
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  const m = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, fog: false, opacity: 0 });
-  m.color.setScalar(3); // bright enough to bloom
-  const sprite = new THREE.Sprite(m);
-  sprite.scale.setScalar(150);
-  return sprite;
-}
-
 type AtmosphereProps = {
   modern: boolean;
   /** reduced motion: the clouds hold still */
@@ -428,7 +372,7 @@ type AtmosphereProps = {
 };
 
 export function Atmosphere({ modern, still, graphics, season, quality, player, light }: AtmosphereProps) {
-  const { scene, gl, camera } = useThree();
+  const { scene, gl } = useThree();
   const sun = useRef<THREE.DirectionalLight>(null);
   const hemi = useRef<THREE.HemisphereLight>(null);
   const target = useMemo(() => lightingFor(modern ? graphics.time : 'afternoon', season), [modern, graphics.time, season]);
@@ -437,17 +381,13 @@ export function Atmosphere({ modern, still, graphics, season, quality, player, l
     s.scale.setScalar(20000);
     return s;
   }, []);
-  const stars = useMemo(() => starField(), []);
-  const moon = useMemo(() => moonSprite(), []);
+  // the night's moonlight comes from wherever the Moon really is, when it's up
+  const presetLight = useMemo(() => target.light.clone(), [target]);
   useEffect(
     () => () => {
       sky.material.dispose();
-      stars.geometry.dispose();
-      (stars.material as THREE.Material).dispose();
-      moon.material.map?.dispose();
-      moon.material.dispose();
     },
-    [sky, stars, moon],
+    [sky],
   );
 
   // a fresh haze for this scene; coloured every frame below
@@ -520,6 +460,7 @@ export function Atmosphere({ modern, still, graphics, season, quality, player, l
   useFrame((_, delta) => {
     const l = light.current;
     if (!l) return;
+    target.light.copy(modern && graphics.time === 'night' && SKY_NOW.moonUp ? SKY_NOW.moonlight : presetLight);
     easeLighting(l, target, 1 - Math.exp(-Math.min(delta, 0.1) * 2.4));
     SNOW.amount.value = l.snow;
     SNOW.colour.value.set(modern ? '#f2f5f9' : '#f4f4f4');
@@ -566,17 +507,6 @@ export function Atmosphere({ modern, still, graphics, season, quality, player, l
     gl.toneMappingExposure = (modern ? l.exposure : 0.9) * brightnessScale(graphics.brightness);
     scene.environmentIntensity = l.envIntensity;
 
-    const night = modern ? l.night : 0;
-    (stars.material as THREE.PointsMaterial).opacity = THREE.MathUtils.smoothstep(night, 0.5, 1);
-    stars.visible = night > 0.5;
-    stars.position.copy(camera.position);
-    // the stars and the moon sit just inside the far plane, however near it is
-    const dome = Math.min(1, ((camera as THREE.PerspectiveCamera).far * 0.92) / 2400);
-    stars.scale.setScalar(dome);
-    moon.material.opacity = THREE.MathUtils.smoothstep(night, 0.6, 1);
-    moon.visible = night > 0.6;
-    moon.position.copy(camera.position).addScaledVector(l.light, 2300 * dome);
-    moon.scale.setScalar(150 * dome);
   }, -1);
 
   return (
@@ -584,8 +514,7 @@ export function Atmosphere({ modern, still, graphics, season, quality, player, l
       <hemisphereLight ref={hemi} />
       <directionalLight ref={sun} castShadow />
       {modern && <primitive object={sky} />}
-      {modern && <primitive object={stars} />}
-      {modern && <primitive object={moon} />}
+      {modern && <NightSky still={still} light={light} detail={quality.ao >= 1 ? 5 : quality.ao > 0 ? 4 : 3} />}
     </>
   );
 }
