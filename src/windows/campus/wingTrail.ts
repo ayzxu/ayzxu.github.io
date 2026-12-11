@@ -2,8 +2,9 @@
 
    Unlike the short `Contrail` (a point a frame), this lays a point each
    `step` metres flown, so its length is set in metres rather than by the
-   frame rate: up to `(n - 1) × step` behind you, and each point fades out
-   over `life` seconds as well, so the trail dissolves once you stop.
+   frame rate: up to `(n - 1) × step` behind you (about 200 m), and each
+   point fades out over `life` seconds as well, so the trail dissolves once
+   you stop.
 
    Across, each point has three vertices (edge, centre, edge) with the light
    on the centre only, so the ribbon is soft to its edges; along, it fades
@@ -52,7 +53,7 @@ export class WingTrail {
   private readonly geometry: THREE.BufferGeometry;
   private readonly material: THREE.MeshBasicMaterial;
 
-  constructor({ n = 220, step = 0.45, life = 4.5, colour = '#eef4ff', peak = 0.7 }: WingTrailOptions = {}) {
+  constructor({ n = 320, step = 0.65, life = 10, colour = '#eef4ff', peak = 0.7 }: WingTrailOptions = {}) {
     this.n = n;
     this.step = step;
     this.life = life;
@@ -101,17 +102,18 @@ export class WingTrail {
       // a jump (a respawn, a teleport): start afresh rather than draw across it
       if (moved > 40) this.count = 0;
     }
+    let run = 0;
     if (this.count >= 2) {
-      // the newest point follows the tip until it's a step clear of the one before
+      // the newest point follows the tip; once it's a step clear of the one
+      // before, it stays there and a new one starts following
       const prev = (this.head - 2 + n) % n;
       const gap = Math.hypot(x - pts[prev * 3], y - pts[prev * 3 + 1], z - pts[prev * 3 + 2]);
-      if (gap < this.step) {
-        this.lay(last, x, y, z, bright, now, odo[prev] + gap);
-        return;
-      }
+      run = odo[prev] + gap;
+      this.lay(last, x, y, z, bright, now, run);
+      if (gap < this.step) return;
+    } else if (this.count === 1) {
+      run = odo[last] + Math.hypot(x - pts[last * 3], y - pts[last * 3 + 1], z - pts[last * 3 + 2]);
     }
-    let run = 0;
-    if (this.count > 0) run = odo[last] + Math.hypot(x - pts[last * 3], y - pts[last * 3 + 1], z - pts[last * 3 + 2]);
     this.lay(this.head, x, y, z, bright, now, run);
     this.head = (this.head + 1) % n;
     this.count = Math.min(n, this.count + 1);
@@ -188,7 +190,7 @@ export class WingTrail {
       pos[o + 7] = y - cy;
       pos[o + 8] = z - cz;
       // fading into nothing along its length and with time, eased in off the wingtip
-      const along = (1 - back) ** 1.6;
+      const along = (1 - back) ** 1.3;
       const fresh = 1 - age * age * (3 - 2 * age);
       const lead = Math.min(1, (odo[tip] - run) / 0.8 + 0.35);
       let b = k >= count - 1 ? 0 : lit[i] * along * fresh * lead * peak;
