@@ -59,6 +59,7 @@ import { HumanCrowd, loadHumans } from './humans';
 import { airSteer, HOP_WINDOW, strafeGain } from './hop';
 import { flightPitch, foldWings, GLIDE_MIN_HEIGHT, openWings, stepGlide } from './glide';
 import { WingTrail } from './wingTrail';
+import { Visitors } from './Visitors';
 import { arena, flightAt } from './arena';
 import { SkidMarks } from './skids';
 import { paintCanvas, type FencePaint } from './fencePaint';
@@ -155,6 +156,8 @@ export type HudEls = {
   hop: HTMLElement | null;
   hopSpeed: HTMLElement | null;
   hopChain: HTMLElement | null;
+  /** how many others are on the campus with you, when online */
+  online: HTMLElement | null;
 };
 
 type SceneProps = {
@@ -227,6 +230,7 @@ export default function CampusScene({
       <Carnival light={light} />
       <Ride player={player} garage={garage} seat={seat} modern={modern} />
       <Runner player={player} view={graphics.view} seat={seat} body={garage.body} />
+      <Visitors player={player} hud={hud} />
       <Ballgames player={player} onNearCourt={onNearCourt} />
       <CourtFx player={player} />
       <Snowballs player={player} />
