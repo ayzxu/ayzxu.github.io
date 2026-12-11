@@ -1,7 +1,8 @@
 /* HoopsHud — a 2-on-2's scoreboard over the view: the score to 21, whose
    ball it is, who's red hot, whether it has to go back out past the arc,
    your turbo, the jump-shot meter while you're up with it (let go at the
-   top), what just happened, and at the end who won with a rematch. Reads
+   top), what just happened, the bars and a skip hint while a ball that's
+   gone out is followed, and at the end who won with a rematch. Reads
    hoopsGame.ts's match; the meters are drawn every frame without React. */
 
 import { useEffect, useRef, useSyncExternalStore } from 'react';
@@ -49,8 +50,10 @@ export function HoopsHud({ touch, onRematch, onLeave }: Props) {
   const clear = match.clear && phase === 'live' && match.poss === 'us' && (yours || match.holder === match.mate);
   const point = (n: number) => n >= TARGET - 3 && n < TARGET;
   const hot = match.hot ? nameOf(match.hot) : '';
+  const out = phase === 'out';
   return (
     <>
+      {out && <div className="campus-hoops-cinema" aria-hidden />}
       <div className="campus-hoops" role="status" aria-label={`2-on-2: you and ${names.mate} ${score.us}, ${names.opp[0]} and ${names.opp[1]} ${score.them}, first to ${TARGET}`}>
         <div className="campus-hoops-team" data-side="us" data-ball={poss === 'us' && phase !== 'over'}>
           <span className="campus-hoops-names">You &amp; {names.mate}</span>
@@ -101,7 +104,8 @@ export function HoopsHud({ touch, onRematch, onLeave }: Props) {
           </div>
         </div>
       )}
-      {!touch && phase !== 'over' && (
+      {out && <p className="campus-hoops-skip" data-touch={touch}>{touch ? 'Tap Shoot or Pass to skip' : 'F, Q or Space to skip'}</p>}
+      {!touch && phase !== 'over' && !out && (
         <p className="campus-hoops-keys" aria-hidden>
           {yours
             ? 'Hold F for a jumper, let go at the top of the jump · Shift+F near the rim to dunk · Q pass (a lob if they’re at the rim)'

@@ -4934,6 +4934,69 @@
   -webkit-text-stroke: 1px #000000;
 }
 
+/* a ball gone out: bars top and bottom while the camera follows it, and how
+   to skip it */
+.campus-hoops-cinema {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.campus-hoops-cinema::before,
+.campus-hoops-cinema::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 9%;
+  background: #000000;
+  animation: campus-hoops-bars 0.25s ease-out both;
+}
+
+.campus-hoops-cinema::before {
+  top: 0;
+  transform-origin: top;
+}
+
+.campus-hoops-cinema::after {
+  bottom: 0;
+  transform-origin: bottom;
+}
+
+@keyframes campus-hoops-bars {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+.campus-hoops-skip {
+  position: absolute;
+  bottom: calc(9% + 12px);
+  left: 50%;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 3px 10px;
+  background: rgba(0, 0, 0, 0.6);
+  color: #ffffff;
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.campus-hoops-skip[data-touch="true"] {
+  bottom: 196px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .campus-hoops-cinema::before,
+  .campus-hoops-cinema::after {
+    animation: none;
+  }
+}
+
 .campus-hoops-team[data-side="them"] {
   border-right-color: #36598a;
 }

@@ -748,6 +748,17 @@ class Soundscape {
         [196, 247].forEach((f) => sy.tone(o, t, { type: 'square', f, gain: 0.05, attack: 0.01, decay: 0.9 }));
         length = 1.2;
         break;
+      case 'whistle':
+        // a pea whistle, twice: a quick warble round 3 kHz, and the breath in it
+        for (const [at, len] of [
+          [0, 0.16],
+          [0.24, 0.32],
+        ]) {
+          for (let n = 0; n * 0.035 < len; n++) sy.tone(o, t + at + n * 0.035, { type: 'sine', f: n % 2 ? 3150 : 2750, gain: 0.035 * clamp(k, 0.4, 1.2), attack: 0.004, decay: 0.04 });
+          sy.burst(o, t + at, { type: 'bandpass', f: 2900, q: 3, gain: 0.03, attack: 0.01, decay: len });
+        }
+        length = 0.8;
+        break;
       case 'cheer': {
         const g = clamp(k, 0.3, 1.5);
         // a crowd: a swell of noise in the voice band, and a couple of whoops

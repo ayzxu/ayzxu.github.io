@@ -746,6 +746,12 @@
   font-weight: 600;
 }
 
+:root[data-theme="modern"] .campus-hoops-skip {
+  border-radius: var(--m-radius-pill);
+  font-family: var(--m-font);
+  font-weight: 600;
+}
+
 :root[data-theme="modern"] .campus-hoops-meter {
   border: 0;
   border-radius: 8px;
