@@ -32,6 +32,8 @@ export type SfxKind =
   | 'land'
   /** a car held up by someone in the road (power 2: the bus) */
   | 'horn'
+  /** a car's door yanked open (or shut) as you take it or get out */
+  | 'door'
   /** a ball: bouncing (power: how hard), kicked, off a rim or a post, a
       tennis racket's pop, and a basket's swish */
   | 'bounce'

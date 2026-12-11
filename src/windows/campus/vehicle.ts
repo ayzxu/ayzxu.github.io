@@ -66,7 +66,8 @@ export function statsFor(g: Garage): Stats {
 /* --- What the physics and the camera need to know ----------------------------- */
 
 export type Spec = {
-  body: Body;
+  /** what it is: a garage body, or a car taken off the road (carjack.ts) */
+  body: Body | 'car';
   /** top speed and acceleration, m/s and m/s² */
   maxSpeed: number;
   accel: number;
