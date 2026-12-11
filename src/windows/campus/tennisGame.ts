@@ -1,15 +1,19 @@
 /* tennisGame — arcade singles on one of the campus courts, first to 3
    games, against a player who reads the ball and makes you run.
 
-   Two shot buttons: F hits topspin (fast, dips and kicks up off the
-   bounce), Q slice (floats, stays low and skids). F then Q quickly is a
-   lob, Q then F a drop shot, both together a flat drive. Press early, as
-   the ball's on its way, and the shot charges while you wait for it
-   (you're slower while it does): a charged shot is harder and truer, and
-   fills your power meter. Full, both buttons together hit a comet: a shot
-   so heavy that getting a racket on it knocks them back. The keys you're
-   holding when you hit aim it: left and right, deep and short. Serve with
-   F to toss and F again near the top of the toss.
+   The buttons are the ones tennis games have taught everyone: Hit (Space,
+   F or a click) is a topspin drive, Slice (Q or a right click) floats low
+   and skids, Lob (E) goes up over them; a slice aimed short is a drop
+   shot, and Hit and Slice together a flat drive. Press early, as the ball's
+   on its way, and the shot charges while you wait for it (you're a little
+   slower while it does): a charged shot is harder and truer, and fills
+   your power meter. Full, Hit and Slice together hit a comet: a shot so
+   heavy that getting a racket on it knocks them back. The direction you're
+   holding when you hit aims it: left and right, deep and short. Press
+   nothing and a ball that comes right to you is still put back, just
+   softly. Serve with Hit to toss and Hit again at the top of the toss:
+   before the toss you can shuffle along the baseline on your half, and
+   once it's up your feet are set and the keys aim.
 
    The ball here is the game's own (gravity, spin, bounces off the court and
    the net), drawn by Ballgames.tsx as one of the balls; the opponent is a
@@ -45,15 +49,16 @@ export type TennisYou = {
   z: number;
   vx: number;
   vz: number;
-  /** F and Q just pressed; the aim held (−1…1: right, and deep) */
+  /** Hit, Slice and Lob just pressed; the aim held (−1…1: right, and deep) */
   f: boolean;
   q: boolean;
+  lob?: boolean;
   aimX: number;
   aimY: number;
 };
 
-/** Q pressed, from the keys or a button */
-export const tennisInput = { q: false };
+/** Slice and Lob pressed, from the keys or a button (Hit is the throw button) */
+export const tennisInput = { q: false, lob: false };
 
 /* --- The court, in its own frame: u toward their end, v to your right --------------------- */
 
@@ -157,7 +162,9 @@ type Flight = {
   box: number;
 };
 
-type Pending = { shot: 'topspin' | 'slice'; t: number; second: 'topspin' | 'slice' | null; secondT: number };
+/** A shot asked for and charging: which, for how long; Hit and Slice
+    pressed together (within a beat) make it flat */
+type Pending = { shot: 'topspin' | 'slice' | 'lob'; t: number; flat: boolean };
 
 type Tennis = {
   on: boolean;
@@ -173,6 +180,8 @@ type Tennis = {
   flight: Flight | null;
   /** the toss: going up, and how long */
   toss: { t: number; h: number; vh: number } | null;
+  /** where you tossed it from (court frame): your feet stay there */
+  tossAt: [number, number] | null;
   /** your shot asked for, charging */
   pending: Pending | null;
   charge: number;
@@ -208,6 +217,7 @@ export const tennis: Tennis = {
   games: { you: 0, them: 0 },
   flight: null,
   toss: null,
+  tossAt: null,
   pending: null,
   charge: 0,
   power: { you: 0, them: 0 },
@@ -310,6 +320,7 @@ export function startTennis(c: Pitch, x: number, z: number) {
     winner: null,
     flight: null,
     toss: null,
+    tossAt: null,
     pending: null,
     plan: null,
     landing: null,
@@ -371,6 +382,7 @@ function enter(phase: Tennis['phase']) {
     tennis.placeYou = { x, z };
     tennis.flight = null;
     tennis.toss = null;
+    tennis.tossAt = null;
     tennis.pending = null;
     tennis.plan = null;
     tennis.landing = null;
@@ -381,6 +393,33 @@ function enter(phase: Tennis['phase']) {
 
 /** Which side the server stands: right of the centre mark on even points */
 const serveSide = () => ((tennis.points.you + tennis.points.them) % 2 === 0 ? 1 : -1);
+
+/** The box a serve has to land in, across the court from where the score
+    says the server stands (the sign of v): never wherever they wandered to.
+    (The server's right is +v for you, −v for them.) */
+export const serveBox = () => (tennis.server === 'you' ? -serveSide() : serveSide());
+
+/**
+ * Where you're allowed to be, as the game sees it: never over the net (it's
+ * their half), and when you're serving, behind the baseline on the half the
+ * score puts you on, between the centre mark and the sideline, as the rules
+ * have it; with the ball tossed, your feet set. A position (world x, z) to
+ * move you back to, or null if you're fine where you are.
+ */
+export function tennisKeep(x: number, z: number): [number, number] | null {
+  if (!tennis.on || !court.c) return null;
+  const [u, v] = toLocal(x, z);
+  let ku = Math.min(u, -0.5);
+  let kv = v;
+  if (tennis.phase === 'serve' && tennis.server === 'you') {
+    const side = serveSide();
+    ku = clamp(ku, -court.L - 3, -court.L - 0.15);
+    kv = side > 0 ? clamp(kv, 0.2, HALF_W) : clamp(kv, -HALF_W, -0.2);
+    if (tennis.toss && tennis.tossAt) [ku, kv] = tennis.tossAt;
+  }
+  if (Math.abs(ku - u) < 1e-6 && Math.abs(kv - v) < 1e-6) return null;
+  return toWorld(ku, kv);
+}
 
 /* --- One frame --------------------------------------------------------------------------- */
 
@@ -401,9 +440,9 @@ export function stepTennis(dt: number, you: TennisYou) {
   }
   placeCamera(yu, yv, dt);
 
-  // your speed: slowed while a shot charges
-  arena.run = tennis.pending ? 3.6 : 7;
-  arena.sprint = tennis.pending ? 3.6 : 8.2;
+  // your speed: a little slower while a shot charges
+  arena.run = tennis.pending ? 5 : 7;
+  arena.sprint = tennis.pending ? 5.4 : 8.2;
 
   switch (tennis.phase) {
     case 'intro':
@@ -607,11 +646,14 @@ function stepServe(dt: number, you: TennisYou) {
   const b = tennis.ball!;
   const side = serveSide();
   if (tennis.server === 'you') {
-    // you: behind the baseline on your side of the mark (A/D move you along it)
+    // you: behind the baseline on your side of the mark (A/D move you along
+    // it, tennisKeep keeps you there); once it's tossed, your feet are set
     oppTo(court.L + 0.5, side * -2.2, 4, dt);
     setPose(tennis.toss ? arena.pose : 'none');
     arena.face = arena.yaw;
+    if (tennis.toss) arena.run = arena.sprint = 0;
     if (!tennis.toss) {
+      tennis.charge = 0;
       const fx = -Math.sin(arena.yaw);
       const fz = -Math.cos(arena.yaw);
       b.held = 'script';
@@ -620,6 +662,9 @@ function stepServe(dt: number, you: TennisYou) {
       b.y = you.y + 1.0;
       if (tennis.t > 0.2 && (you.f || tennis.t > 12)) {
         tennis.toss = { t: 0, h: 1.6, vh: 5.6 };
+        const [u, v] = toLocal(you.x, you.z);
+        tennis.tossAt = [clamp(u, -court.L - 3, -court.L - 0.15), side > 0 ? clamp(v, 0.2, HALF_W) : clamp(v, -HALF_W, -0.2)];
+        arena.run = arena.sprint = 0;
         setPose('toss');
       }
       return;
@@ -633,17 +678,21 @@ function stepServe(dt: number, you: TennisYou) {
     b.x = you.x + fx * 0.35 + fz * 0.1;
     b.z = you.z + fz * 0.35 - fx * 0.1;
     b.y = you.y + toss.h;
+    // hit at the top of the toss for the fastest, truest serve (the meter
+    // fills as it rises: hit when it's full)
+    const quality = tossQuality(toss);
+    tennis.charge = quality;
     if (you.f && toss.t > 0.15) {
-      // hit at the top of the toss for the fastest, truest serve
-      const top = 1.6 + (5.6 * 5.6) / (2 * 9.81);
-      const quality = clamp(1 - Math.abs(toss.h - top) / 1.1, 0, 1);
       setPose('serve');
       serve('you', quality, you.aimX, you.aimY);
+      tennis.charge = 0;
       return;
     }
     if (toss.h < 1.0) {
       // let it drop: toss again
       tennis.toss = null;
+      tennis.tossAt = null;
+      tennis.charge = 0;
       setPose('none');
     }
   } else {
@@ -669,11 +718,17 @@ function stepServe(dt: number, you: TennisYou) {
   }
 }
 
+/** How good a serve hit now would be: 1 at the very top of the toss,
+    nothing a good metre below it (how far below the top is how far it has
+    still to rise, or has fallen: its speed's v²/2g) */
+export const tossQuality = (toss: { vh: number }) => clamp(1 - (toss.vh * toss.vh) / (2 * 9.81) / 1.1, 0, 1);
+
 function serve(by: Side, quality: number, aimX: number, aimY: number) {
   const b = tennis.ball!;
   const [u, v] = toLocal(b.x, b.z);
   const dir = by === 'you' ? 1 : -1;
-  const box = -Math.sign(v || 1);
+  // the box the score says, whichever side of the mark the ball's on
+  const box = serveBox();
   // into the diagonal box: wide or down the middle, deep or short
   const tu = dir * clamp(SERVICE - 1.1 + aimY * 0.8, 3.4, SERVICE - 0.3);
   const tv = box * clamp(2.1 + aimX * box * 1.6 * dir, 0.4, HALF_W - 0.3);
@@ -892,18 +947,23 @@ function fault(what: string) {
 
 /* --- You ----------------------------------------------------------------------------------- */
 
+/** Hit and Slice this close together count as both at once: flat */
+const FLAT_BEAT = 0.15;
+/** Pressing nothing, a ball this close (or going past you in reach) is put back for you */
+const AUTO_REACH = 0.95;
+
 function stepYou(dt: number, you: TennisYou, yu: number, yv: number) {
   const f = tennis.flight!;
-  // shots asked for: F topspin, Q slice; the other button soon after makes it a lob or drop
-  const pd = tennis.pending;
-  if (you.f || you.q) {
-    const now: 'topspin' | 'slice' = you.f && !you.q ? 'topspin' : 'slice';
-    if (you.f && you.q) {
-      tennis.pending = { shot: 'topspin', t: 0, second: 'slice', secondT: 0 };
-    } else if (!pd) tennis.pending = { shot: now, t: 0, second: null, secondT: 0 };
-    else if (!pd.second && pd.shot !== now) {
-      pd.second = now;
-      pd.secondT = pd.t;
+  // shots asked for: Hit topspin, Slice, Lob; Hit and Slice together flat.
+  // Another press before the ball's there changes your mind
+  const now = you.lob ? 'lob' : you.f && you.q ? 'flat' : you.f ? 'topspin' : you.q ? 'slice' : null;
+  if (now) {
+    const pd = tennis.pending;
+    if (!pd) tennis.pending = now === 'flat' ? { shot: 'topspin', t: 0, flat: true } : { shot: now, t: 0, flat: false };
+    else if (now === 'flat' || (pd.t < FLAT_BEAT && !pd.flat && pd.shot !== 'lob' && now !== 'lob' && pd.shot !== now)) pd.flat = true;
+    else {
+      pd.shot = now;
+      pd.flat = false;
     }
   }
   if (tennis.pending) {
@@ -925,28 +985,33 @@ function stepYou(dt: number, you: TennisYou, yu: number, yv: number) {
   const d = Math.hypot(du, dv);
   const hh = f.h;
   if (d > REACH || hh > 3.2 || (hh < 0.12 && f.bounces > 0)) return;
-  // on the way past: swing if there's a shot asked for, at the last moment if not yet
+  // on the way past: swing with the shot asked for
   const p = tennis.pending;
-  if (!p) return;
-  hitYours(p, yu, yv, you);
+  if (p) {
+    hitYours(p, yu, yv, you, false);
+    return;
+  }
+  // nothing asked for: a ball that comes right to you (or is about to go
+  // past, in reach) is put back, softly; never one that's landing out
+  const passing = du < 0.3 && f.vu < 0;
+  const landingOut = f.bounces === 0 && !!tennis.landing && (tennis.landing.u < -court.L - R || Math.abs(tennis.landing.v) > HALF_W + R);
+  if ((d < AUTO_REACH || passing) && hh > 0.2 && hh < 2.2 && !landingOut) hitYours({ shot: 'topspin', t: 0, flat: false }, yu, yv, you, true);
 }
 
-function hitYours(p: Pending, yu: number, yv: number, you: TennisYou) {
+function hitYours(p: Pending, yu: number, yv: number, you: TennisYou, auto: boolean) {
   const f = tennis.flight!;
-  let shot: Shot = p.shot;
-  if (p.second) {
-    if (p.secondT < 0.09) shot = 'flat';
-    else shot = p.shot === 'topspin' ? 'lob' : 'drop';
-  }
-  if (p.second && p.secondT < 0.09 && tennis.power.you >= 1) shot = 'comet';
+  // Hit and Slice together: flat, or with the power meter full a comet;
+  // a slice aimed short drops just over the net
+  let shot: Shot = p.flat ? (tennis.power.you >= 1 ? 'comet' : 'flat') : p.shot;
+  if (shot === 'slice' && you.aimY < -0.5) shot = 'drop';
   if (f.h > 2.3 && shot !== 'lob' && shot !== 'drop') shot = 'smash';
-  const charge = tennis.charge;
+  const charge = auto ? 0 : tennis.charge;
   // reaching for it: off the sweet spot, less control
   const off = Math.hypot(f.u - yu, f.v - yv);
   const stretch = clamp((off - 0.6) / (REACH - 0.6), 0, 1);
   const forehand = f.v - yv >= 0;
   setPose(shot === 'smash' ? 'serve' : forehand ? 'forehand' : 'backhand');
-  hit('you', shot, charge, stretch, you.aimX, you.aimY, f.u, f.v, f.h);
+  hit('you', shot, charge, stretch, you.aimX, you.aimY, f.u, f.v, f.h, auto);
   tennis.pending = null;
   tennis.charge = 0;
   // a comet's weight
@@ -958,7 +1023,7 @@ function hitYours(p: Pending, yu: number, yv: number, you: TennisYou) {
 }
 
 /** A shot off either racket, from (u, v, h) in the court's frame */
-function hit(by: Side, shot: Shot, charge: number, stretch: number, aimX: number, aimY: number, u: number, v: number, h: number) {
+function hit(by: Side, shot: Shot, charge: number, stretch: number, aimX: number, aimY: number, u: number, v: number, h: number, soft = false) {
   const b = tennis.ball!;
   const dir = by === 'you' ? 1 : -1;
   const before = tennis.flight;
@@ -970,7 +1035,8 @@ function hit(by: Side, shot: Shot, charge: number, stretch: number, aimX: number
   const boost = 1 + charge * (shot === 'lob' || shot === 'drop' ? 0.1 : 0.4);
   let tu = depth[shot] + aimY * (shot === 'drop' ? 0.8 : 1.6);
   let tv = aimX * 3.2 * dir;
-  let speed = pace[shot] * boost * (heavy ? 0.45 : 1) * (1 - stretch * 0.3);
+  // (put back for you, not swung at: a bit softer)
+  let speed = pace[shot] * boost * (heavy ? 0.45 : 1) * (1 - stretch * 0.3) * (soft ? 0.8 : 1);
   let spin = spins[shot] * (1 + charge * 0.5);
   if (heavy) {
     // only just got it back: a floater

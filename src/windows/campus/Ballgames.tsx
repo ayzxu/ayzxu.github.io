@@ -19,7 +19,7 @@ import { HOOPS } from './venues';
 import { balls, hoopNear, launch, makeBall, scored, shotAt, stepBalls, type Ball, type BallKind } from './ballPhysics';
 import { stepGames } from './fieldPlay';
 import { arena } from './arena';
-import { stepTennis, tennis, tennisCourtNear, tennisInput } from './tennisGame';
+import { stepTennis, tennis, tennisCourtNear, tennisInput, tennisKeep } from './tennisGame';
 import { courtNear, endMatch, match, matchInput, shotCounts, shotPoints, stepMatch } from './hoopsGame';
 import type { PlayerState } from './runner';
 import { sfx } from './sfx';
@@ -262,11 +262,28 @@ export function Ballgames({ player, onNearCourt }: { player: React.RefObject<Pla
         vz: s.vz,
         f: walking && s.throwAsk,
         q: walking && tennisInput.q,
+        lob: walking && tennisInput.lob,
         aimX: Math.max(-1, Math.min(1, k('KeyD') + k('ArrowRight') - k('KeyA') - k('ArrowLeft') + s.joy.x)),
         aimY: Math.max(-1, Math.min(1, k('KeyW') + k('ArrowUp') - k('KeyS') - k('ArrowDown') - s.joy.y)),
       });
       s.throwAsk = false;
       tennisInput.q = false;
+      tennisInput.lob = false;
+      // on your own half, and when you serve, on your mark: walked back there
+      const keep = walking ? tennisKeep(s.x, s.z) : null;
+      if (keep) {
+        const dx = keep[0] - s.x;
+        const dz = keep[1] - s.z;
+        const d = Math.hypot(dx, dz);
+        // (no further into it than you were)
+        const into = d > 1e-6 ? (s.vx * dx + s.vz * dz) / d : 0;
+        if (into < 0) {
+          s.vx -= (into * dx) / d;
+          s.vz -= (into * dz) / d;
+        }
+        s.x = keep[0];
+        s.z = keep[1];
+      }
     }
 
     /* F: a shot (or a throw on ahead) with a ball in hand, or near a hoop, grab

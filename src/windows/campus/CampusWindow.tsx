@@ -921,6 +921,21 @@ export default function CampusWindow() {
           return;
       }
     }
+    if (tennis.on && s.mode === 'walk') {
+      // tennis: Space (or F, or a click) hits, Q (or a right click) slices,
+      // E lobs; no jump, jetpack or ride in the middle of a match
+      switch (e.code) {
+        case 'Space':
+          e.preventDefault();
+          if (!e.repeat) s.throwAsk = true;
+          return;
+        case 'KeyE':
+          if (!e.repeat) tennisInput.lob = true;
+          return;
+        case 'KeyJ':
+          return;
+      }
+    }
     switch (e.code) {
       case 'KeyK':
         if (!e.repeat && nearField) startFieldGoal();
@@ -992,7 +1007,7 @@ export default function CampusWindow() {
           s.throwAsk = true;
           s.keys.add('Mouse0');
         }
-      }
+      } else if (e.button === 2 && tennis.on) tennisInput.q = true;
       return;
     }
     if ((e.target as HTMLElement).tagName !== 'CANVAS') return;
@@ -1099,9 +1114,7 @@ export default function CampusWindow() {
           : hooping
             ? 'hoops'
             : playingTennis
-              ? touch
-                ? 'hoops'
-                : 'tennis'
+              ? 'tennis'
               : mode === 'ride'
                 ? 'ride'
                 : jetOn && !touch
@@ -1126,6 +1139,10 @@ export default function CampusWindow() {
       onKeyUp={onKeyUp}
       onBlur={onBlur}
       onPointerDown={onPointerDown}
+      onContextMenu={(e) => {
+        // (a right click slices in tennis: no menu over the court)
+        if (tennis.on) e.preventDefault();
+      }}
       onPointerMove={onPointerMove}
       onPointerUp={(e) => {
         player.current.keys.delete('Mouse0');
@@ -1809,9 +1826,11 @@ export default function CampusWindow() {
                       Take car
                     </button>
                   )}
-                  <button type="button" className="mac-button" {...holdKey('Space', () => (player.current.jump = true))}>
-                    {jetOn ? 'Jump / fly' : 'Jump'}
-                  </button>
+                  {!playingTennis && (
+                    <button type="button" className="mac-button" {...holdKey('Space', () => (player.current.jump = true))}>
+                      {jetOn ? 'Jump / fly' : 'Jump'}
+                    </button>
+                  )}
                   {jetOn && (
                     <button
                       type="button"
@@ -1834,7 +1853,7 @@ export default function CampusWindow() {
                           player.current.throwAsk = true;
                         }}
                       >
-                        Topspin
+                        Hit
                       </button>
                       <button
                         type="button"
@@ -1845,6 +1864,16 @@ export default function CampusWindow() {
                         }}
                       >
                         Slice
+                      </button>
+                      <button
+                        type="button"
+                        className="mac-button"
+                        onPointerDown={(e) => {
+                          e.preventDefault();
+                          tennisInput.lob = true;
+                        }}
+                      >
+                        Lob
                       </button>
                     </>
                   ) : hooping ? (
