@@ -12,11 +12,19 @@
    catching is by being near it. Your side comes in as YouInput from
    Ballgames.tsx; the camera, your speeds, jumps, dunk flights and arms go
    out through arena.ts. The pickup game that was on the court watches from
-   the sideline. */
+   the sideline.
+
+   The half court has edges: the ball's out the moment it comes down (or
+   bounces off anything) past the lines, or gets past where anyone could
+   reach it, and the camera cuts to follow it away, a short scene you can
+   skip, before whoever didn't touch it last checks it at the top. You and
+   they can run a few metres past the lines and no further. A ball that's
+   lost (gone wild, stuck where nobody can reach, or broken) is brought
+   back too. */
 
 import { Act, knockPerson, people, SHIRTS, type Person } from './crowdSim';
 import { floorAt, PITCHES } from './world';
-import { pitchLocal, type Pitch } from './pitches';
+import { pitchLocal, pitchWorld, type Pitch } from './pitches';
 import { HOOPS, type Hoop } from './venues';
 import { balls, ballClock, launch, makeBall, shotAt, type Ball } from './ballPhysics';
 import { benched, cheerBench, free, hands, holdAt, player, setMove, steer, unbench, yawTo } from './fieldPlay';
@@ -32,6 +40,16 @@ const TURBO_DUNK = 5.4;
 /** three in a row and you're red hot, for up to this many more */
 const HOT_AFTER = 3;
 const HOT_FOR = 4;
+/** how far past the lines (and the half-way line) anyone can run in a game */
+export const APRON = 3;
+/** the out-of-bounds scene: its longest, and when it can be skipped */
+export const OUT_SCENE = 2.4;
+const SKIP_AFTER = 0.3;
+/** a loose ball nobody's got to in this long is a held ball */
+const STUCK = 8;
+/** the court camera's field of view, on a wide screen and a tall one */
+const FOV = 52;
+const FOV_TALL = 66;
 
 export type Side = 'us' | 'them';
 export type Who = Person | 'you';
@@ -53,9 +71,11 @@ export type YouInput = {
   press: boolean;
   pass: boolean;
   turbo: boolean;
+  /** Space just pressed: skips a scene (as F or Q do) */
+  skip?: boolean;
 };
 
-export type Phase = 'intro' | 'check' | 'live' | 'scored' | 'over';
+export type Phase = 'intro' | 'check' | 'live' | 'out' | 'scored' | 'over';
 type Flight = null | { kind: 'shot' | 'pass' | 'loose'; t: number; to?: Who; from?: Who; oop?: boolean };
 
 type Match = {
@@ -101,6 +121,12 @@ type Match = {
   hotLeft: number;
   /** a shove you took: Ballgames pushes you by it */
   shoved: { vx: number; vz: number } | null;
+  /** where to put you (once) as a game starts, if you're off the court */
+  placeYou: [number, number] | null;
+  /** the ball gone out: where it crossed, the way it went, the camera's spot */
+  out: { x: number; z: number; dx: number; dz: number; cx: number; cz: number } | null;
+  /** the ball's vertical speed last frame (a bounce flips it) */
+  lastVy: number;
   banner: { text: string; tone: 'good' | 'bad' | 'info' | 'big'; id: number } | null;
   winner: Side | null;
   version: number;
@@ -140,6 +166,9 @@ export const match: Match = {
   hot: null,
   hotLeft: 0,
   shoved: null,
+  placeYou: null,
+  out: null,
+  lastVy: 0,
   banner: null,
   winner: null,
   version: 0,
@@ -211,6 +240,31 @@ export function inBounds(x: number, z: number, slack = 0.25): boolean {
   const [u, v] = pitchLocal(c, x, z);
   const along = u * frame.end;
   return Math.abs(v) <= c.wid / 2 + slack && along <= c.len / 2 + slack && along >= -slack;
+}
+/** inside the half court and its apron, `slack` past that */
+export function inApron(x: number, z: number, slack = 0): boolean {
+  const c = match.court!;
+  const [u, v] = pitchLocal(c, x, z);
+  const along = u * frame.end;
+  const m = APRON + slack;
+  return Math.abs(v) <= c.wid / 2 + m && along <= c.len / 2 + m && along >= -m;
+}
+const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+/** a point brought back inside the apron (or null if it's in it) */
+function intoApron(x: number, z: number): [number, number] | null {
+  const c = match.court!;
+  const [u, v] = pitchLocal(c, x, z);
+  const along = u * frame.end;
+  const ka = clamp(along, -APRON, c.len / 2 + APRON);
+  const kv = clamp(v, -(c.wid / 2 + APRON), c.wid / 2 + APRON);
+  if (ka === along && kv === v) return null;
+  return pitchWorld(c, ka * frame.end, kv);
+}
+/** While a game's on, where you're kept: in the apron round the half court
+    (or null when you're in it, or it's over and you can walk off) */
+export function hoopsKeep(x: number, z: number): [number, number] | null {
+  if (!match.on || !match.court || match.phase === 'over') return null;
+  return intoApron(x, z);
 }
 const hoopDist = (x: number, z: number) => Math.hypot(x - match.hoop!.x, z - match.hoop!.z);
 const beyondArc = (x: number, z: number) => hoopDist(x, z) > frame.arc + 0.15;
@@ -341,7 +395,9 @@ export function startMatch(h: Hoop) {
   arena.sprint = 9.6;
   arena.jump = 8.4;
   arena.racket = false;
-  arena.cam.fov = 52;
+  arena.cam.fov = FOV;
+  match.placeYou = toWorld(frame.arc + 2.2, 0);
+  match.out = null;
   enter('intro');
   say(`2-on-2 · first to ${TARGET}`, 'big');
   sfx('cheer', h.x, h.y, h.z, 0.8);
@@ -373,6 +429,8 @@ export function endMatch() {
   match.shot = null;
   match.charge = 0;
   match.banner = null;
+  match.placeYou = null;
+  match.out = null;
   changed();
 }
 
@@ -384,6 +442,7 @@ export function rematch() {
   match.streak = new Map();
   match.hot = null;
   match.turbo = 1;
+  match.placeYou = toWorld(frame.arc + 2.2, 0);
   enter('check');
   say('Run it back', 'big');
 }
@@ -399,9 +458,11 @@ function enter(phase: Phase) {
   match.shot = null;
   match.charge = 0;
   match.held = 0;
+  match.lastVy = 0;
   arena.flight = null;
   arena.face = null;
   setPose('none');
+  if (phase !== 'out') match.out = null;
   if (phase === 'check' || phase === 'intro') {
     match.holder = null;
     match.clear = false;
@@ -417,20 +478,45 @@ function placeCamera(you: YouInput) {
   const b = match.ball!;
   // behind the play, toward the top of the key, drifting across with it,
   // looking between the ball and the rim
-  const [ba, bb] = toLocal(b.x, b.z);
+  // (a ball out past the apron, or lost, doesn't drag it off the court)
+  const [ba0, bb0] = toLocal(b.x, b.z);
+  const ba = clamp(ba0, -1, frame.depth + APRON);
+  const bb = clamp(bb0, -frame.halfW - APRON, frame.halfW + APRON);
   const [ya, yb] = toLocal(you.x, you.z);
-  const back = Math.min(Math.max(Math.max(ba, ya) + 6.5, 10), frame.depth + 7);
-  const across = Math.max(-3.5, Math.min(3.5, (bb * 0.4 + yb * 0.6) * 0.6));
+  // on a tall screen, further back, higher and wider, so the sidelines fit
+  const tall = arena.aspect > 0 && arena.aspect < 1;
+  const back = Math.min(Math.max(Math.max(ba, ya) + (tall ? 8.5 : 6.5), tall ? 12 : 10), frame.depth + (tall ? 9 : 7));
+  const across = Math.max(-3.5, Math.min(3.5, (bb * 0.4 + yb * 0.6) * (tall ? 0.75 : 0.6)));
   const [cx, cz] = toWorld(back, across);
   const [lx, lz] = toWorld(Math.max(1, Math.min(ba, ya) * 0.45 + 0.8), (bb * 0.6 + yb * 0.4) * 0.7);
   const c = arena.cam;
   c.x = cx;
   c.z = cz;
-  c.y = frame.floor + 6.2;
+  c.y = frame.floor + (tall ? 7.4 : 6.2);
   c.lx = lx;
   c.lz = lz;
+  c.fov = tall ? FOV_TALL : FOV;
   // up at the rim for a dunk
   c.ly = frame.floor + (arena.flight || match.slam ? 2.9 : 1.9);
+}
+
+/** The ball gone out: from the line it crossed, watching it go */
+function placeOutCamera() {
+  const b = match.ball!;
+  const o = match.out!;
+  const c = arena.cam;
+  c.x = o.cx;
+  c.z = o.cz;
+  c.y = frame.floor + 4.2 + Math.min(1.5, match.t * 0.6);
+  // a little ahead of it, as the view's eased after it
+  c.lx = b.x + b.vx * 0.16;
+  c.lz = b.z + b.vz * 0.16;
+  c.ly = Math.max(frame.floor + 0.3, b.y + b.vy * 0.16);
+  // closing in on it as it goes
+  const d = Math.hypot(b.x - o.cx, b.y - c.y, b.z - o.cz);
+  const tall = arena.aspect > 0 && arena.aspect < 1;
+  const want = (2 * Math.atan(4.5 / Math.max(1, d)) * 180) / Math.PI;
+  c.fov = clamp(want * (tall ? 1.45 : 1), 22, tall ? FOV_TALL : FOV);
 }
 
 /* --- One frame --------------------------------------------------------------------------- */
@@ -451,7 +537,15 @@ export function stepMatch(dt: number, you: YouInput) {
     endMatch();
     return;
   }
-  placeCamera(you);
+  // a broken ball (it shouldn't happen): back to the top with it
+  if (![b.x, b.y, b.z, b.vx, b.vy, b.vz].every(Number.isFinite)) {
+    b.vx = b.vy = b.vz = 0;
+    const [x, z] = toWorld(frame.arc + 1.3, 0);
+    [b.x, b.y, b.z] = [x, frame.floor + 1.1, z];
+    if (match.phase === 'live' || match.phase === 'out') enter('check');
+  }
+  if (match.phase === 'out') placeOutCamera();
+  else placeCamera(you);
 
   // turbo: Shift burns it, it comes back slowly; red hot, it never runs out
   const moving = Math.hypot(you.vx, you.vz) > 2;
@@ -471,6 +565,9 @@ export function stepMatch(dt: number, you: YouInput) {
       break;
     case 'live':
       stepLive(dt, you);
+      break;
+    case 'out':
+      stepOut(dt, you);
       break;
     case 'scored':
       stepLoiter(dt, you);
@@ -515,6 +612,7 @@ function stepCheck(dt: number, you: YouInput) {
     p.speed = 5;
     p.face = yawTo(w.x, w.z, top[0], top[1]);
     steer(w, dt);
+    fence(w);
     setMove(w, p.pace > 0.6 ? 'none' : sideOf(w) === off ? 'ready' : 'defend');
   }
   const giver: Who = off === 'us' ? match.opp[0] : 'you';
@@ -551,6 +649,7 @@ function stepLoiter(dt: number, you: YouInput) {
     p.speed = 2.4;
     p.face = yawTo(w.x, w.z, you.x, you.z);
     steer(w, dt);
+    fence(w);
     if (p.move !== 'cheer') setMove(w, 'none');
   }
 }
@@ -558,6 +657,9 @@ function stepLoiter(dt: number, you: YouInput) {
 function stepLive(dt: number, you: YouInput) {
   const b = match.ball!;
   const h = match.hoop!;
+  // (its speed up or down the frame before: a bounce in between flips it)
+  const prevVy = match.lastVy;
+  match.lastVy = b.vy;
   if (match.holder) match.held += dt;
   if (match.holder && match.holder !== 'you' && knocked(match.holder) && match.slam?.w !== match.holder) fumble(match.holder, 3);
 
@@ -581,10 +683,12 @@ function stepLive(dt: number, you: YouInput) {
       match.flight = { kind: 'loose', t: 0 };
       return;
     }
-    // out of bounds with it, once you've had it in (given it outside, you bring it in)
+    // out of bounds with it, feet down, once you've had it in (checked to
+    // you outside, you bring it in; up for a shot from inside, you can
+    // still let it go)
     const inside = inBounds(you.x, you.z, 0.4);
     if (inside) match.wasIn = true;
-    else if (match.wasIn && !match.jumper) {
+    else if (match.wasIn && !match.jumper && you.up < 0.05) {
       turnover('Out of bounds');
       return;
     }
@@ -630,8 +734,12 @@ function stepLive(dt: number, you: YouInput) {
     if (arena.pose === 'ballUp') setPose('none');
     arena.face = null;
     if (you.pass && match.poss === 'us') {
-      match.called = ballClock();
-      say(hoopDist(you.x, you.z) < 3.6 ? 'Throw it up!' : 'Calling for it', 'info');
+      // (out of bounds, they won't throw it to you there)
+      if (!inBounds(you.x, you.z, 0.3)) say('Get back inbounds for it', 'info');
+      else {
+        match.called = ballClock();
+        say(hoopDist(you.x, you.z) < 3.6 ? 'Throw it up!' : 'Calling for it', 'info');
+      }
     }
     // F on defence: a swipe, or with turbo a shove that puts them down
     if (you.press && match.stealT <= 0) {
@@ -662,16 +770,94 @@ function stepLive(dt: number, you: YouInput) {
     } else {
       if (f?.kind === 'pass' && f.t > 1.6) match.flight = { kind: 'loose', t: 0 };
       if (tryCatch(you)) return;
-      if (!inBounds(b.x, b.z, 0.3) && b.grounded) {
-        const last: Side = b.by === null ? match.poss : sideOf(b.by);
+      // nobody's got to it in all this time (up on the rim, say): a held ball
+      if (match.flight && match.flight.kind === 'loose' && match.flight.t > STUCK) {
+        const last = lastTouch();
         enter('check');
         match.poss = last === 'us' ? 'them' : 'us';
-        say(match.poss === 'us' ? 'Out · your ball' : 'Out · their ball', 'info');
+        say(`Held ball · ${match.poss === 'us' ? 'your ball' : 'their ball'}`, 'info');
         return;
       }
     }
+    // out: down (or off anything) past the lines, or past where anyone could
+    // get to it, in the air or not
+    const bounced = b.grounded || (prevVy < -0.3 && b.vy >= 0);
+    if ((bounced && !inBounds(b.x, b.z, 0.05)) || !inApron(b.x, b.z, 1)) {
+      goneOut();
+      return;
+    }
   }
   stepNpcs(dt, you);
+}
+
+/** Who touched the ball last: whoever sent it, or a player it glanced off since */
+function lastTouch(): Side {
+  const b = match.ball!;
+  const t = b.touch && b.touchT > b.byT && players().includes(b.touch) ? b.touch : b.by;
+  if (t === 'you' || (t && players().includes(t))) return sideOf(t);
+  return match.poss;
+}
+
+/** Out of bounds: the other side's ball, after a look at it going */
+function goneOut() {
+  const b = match.ball!;
+  const last = lastTouch();
+  const h = match.hoop!;
+  // which way it's going (or, near enough stopped, away from the rim)
+  let dx = b.vx;
+  let dz = b.vz;
+  if (Math.hypot(dx, dz) < 1) {
+    dx = b.x - h.x;
+    dz = b.z - h.z;
+  }
+  const l = Math.hypot(dx, dz) || 1;
+  dx /= l;
+  dz /= l;
+  // the camera: back from where it went out, on the court side, and well up
+  let cx = b.x - dx * 7;
+  let cz = b.z - dz * 7;
+  const keep = intoApron(cx, cz);
+  if (keep) [cx, cz] = keep;
+  enter('out');
+  match.out = { x: b.x, z: b.z, dx, dz, cx, cz };
+  match.poss = last === 'us' ? 'them' : 'us';
+  arena.cut = true;
+  for (const w of players()) if (w.play!.move !== 'cheer') setMove(w, 'none');
+  sfx('whistle', h.x, h.y - 1.5, h.z, 0.9);
+  say(`Out of bounds · ${match.poss === 'us' ? 'your ball' : 'their ball'}`, 'info');
+}
+
+/** The ball on its way out: they stop and watch, you can skip it */
+function stepOut(dt: number, you: YouInput) {
+  const b = match.ball!;
+  const h = match.hoop!;
+  for (const w of players()) {
+    const p = w.play!;
+    p.tx = w.home[0];
+    p.tz = w.home[1];
+    p.speed = 0;
+    p.face = yawTo(w.x, w.z, b.x, b.z);
+    steer(w, dt);
+    fence(w);
+  }
+  const skip = match.t > SKIP_AFTER && (you.press || you.pass || !!you.skip);
+  // it's stopped (or as good as) out there, or it's gone right away
+  const settled = match.t > 1.1 && b.grounded && Math.hypot(b.vx, b.vz) < 1.5;
+  const gone = Math.hypot(b.x - h.x, b.z - h.z) > 70 || b.y < frame.floor - 20;
+  if (match.t > OUT_SCENE || skip || settled || gone) {
+    enter('check');
+    // back to the court, cut straight there
+    arena.cut = true;
+  }
+}
+
+/** Keep a player in the apron (a chase, a shove, a guard on you out there) */
+function fence(w: Person) {
+  const at = intoApron(w.home[0], w.home[1]);
+  if (at) {
+    w.home[0] = at[0];
+    w.home[1] = at[1];
+  }
 }
 
 /** knocked about (not just up in the air) */
@@ -686,6 +872,7 @@ function stepNpcs(dt: number, you: YouInput) {
     if (w === match.holder) stepHolder(w, you);
     else stepOffBall(w, dt, you);
     steer(w, dt);
+    fence(w);
   }
   for (const w of players()) {
     const p = w.play!;
@@ -824,7 +1011,7 @@ function stepHolder(w: Person, you: YouInput) {
   if (match.think <= 0) {
     match.think = rand(0.25, 0.5);
     // you've called for it: up it goes (a lob if you're at the rim)
-    if (mate === 'you' && ballClock() - match.called < 1.5) {
+    if (mate === 'you' && ballClock() - match.called < 1.5 && inBounds(you.x, you.z, 0.3)) {
       match.called = -10;
       const oop = hoopDist(you.x, you.z) < 3.6;
       passTo(w, 'you', w.x, w.y + 1.2, w.z, you.x + you.vx * 0.35, you.z + you.vz * 0.35, you, oop);
@@ -844,11 +1031,11 @@ function stepHolder(w: Person, you: YouInput) {
         passTo(w, mate, w.x, w.y + 1.2, w.z, mx, mz, you, true);
         return;
       }
-      if (mateFoe > 2.6 && Math.random() < (mate === 'you' ? 0.3 : 0.25) && match.held > 0.8) {
+      if (mateFoe > 2.6 && Math.random() < (mate === 'you' ? 0.3 : 0.25) && match.held > 0.8 && (mate !== 'you' || inBounds(you.x, you.z, 0))) {
         passTo(w, mate, w.x, w.y + 1.2, w.z, mx, mz, you, false);
         return;
       }
-    } else if (match.held > 6 && mateFoe > 2.5) {
+    } else if (match.held > 6 && mateFoe > 2.5 && (mate !== 'you' || inBounds(you.x, you.z, 0))) {
       passTo(w, mate, w.x, w.y + 1.2, w.z, mx, mz, you, false);
       return;
     }
@@ -1075,7 +1262,9 @@ function tryCatch(you: YouInput): boolean {
   };
   // an alley-oop's catcher meets it in the air
   const oop = f?.kind === 'pass' && f.oop;
-  consider('you', you.x, you.z, you.y, oop && f.to === 'you' ? 4 : 2.6);
+  // (stood out of bounds you'd only knock it out: you leave it, as they do;
+  // up in the air from in bounds, you can save it)
+  if (you.up > 0.1 || inBounds(you.x, you.z, 0.3)) consider('you', you.x, you.z, you.y, oop && f.to === 'you' ? 4 : 2.6);
   for (const w of players()) if ((free(w) || w.hop > 0) && inBounds(w.x, w.z, 0.2)) consider(w, w.x, w.z, w.y + w.hop, oop && f.to === w ? 4 : 2.6);
   if (!best) return false;
   catchBy(best, you);
@@ -1090,7 +1279,8 @@ function catchBy(w: Who, you: YouInput) {
   const oop = f?.kind === 'pass' && f.oop && f.to === w;
   match.holder = w;
   match.held = 0;
-  match.wasIn = false;
+  // (in bounds, or up in the air saving it: either way it's in play)
+  match.wasIn = true;
   match.flight = null;
   match.think = 0.2;
   match.windup = null;

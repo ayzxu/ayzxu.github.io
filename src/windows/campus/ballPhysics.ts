@@ -37,6 +37,9 @@ export type Ball = {
   /** who touched it last, and when; and where a shot was taken from */
   by: null | 'you' | Person;
   byT: number;
+  /** the last person it glanced off (not sent off by), and when */
+  touch: Person | null;
+  touchT: number;
   shotFrom: number;
   /** on the ground, and how long it's sat still */
   grounded: boolean;
@@ -86,6 +89,8 @@ export function makeBall(kind: BallKind, x: number, y: number, z: number, free: 
     held: null,
     by: null,
     byT: -10,
+    touch: null,
+    touchT: -10,
     shotFrom: 0,
     grounded: false,
     still: 0,
@@ -299,6 +304,8 @@ export function stepBalls(dt: number, px: number, pz: number) {
           const d = Math.hypot(ox, oz) || 1;
           const hard = Math.hypot(b.vx, b.vz) > 7;
           if (hard) hitPerson(w, b.vx, b.vz);
+          b.touch = w;
+          b.touchT = clock;
           b.x = w.x + (ox / d) * (0.3 * w.look.size + b.r);
           b.z = w.z + (oz / d) * (0.3 * w.look.size + b.r);
           bounceOff(b, ox / d, 0, oz / d, 0.3);

@@ -20,7 +20,7 @@ import { balls, hoopNear, launch, makeBall, scored, shotAt, stepBalls, type Ball
 import { stepGames } from './fieldPlay';
 import { arena } from './arena';
 import { stepTennis, tennis, tennisCourtNear, tennisInput, tennisKeep } from './tennisGame';
-import { courtNear, endMatch, match, matchInput, shotCounts, shotPoints, stepMatch } from './hoopsGame';
+import { courtNear, endMatch, hoopsKeep, inApron, match, matchInput, shotCounts, shotPoints, stepMatch } from './hoopsGame';
 import type { PlayerState } from './runner';
 import { sfx } from './sfx';
 import { sim, stepOf } from './sim';
@@ -397,7 +397,35 @@ export function Ballgames({ player, onNearCourt }: { player: React.RefObject<Pla
 
     /* the 2-on-2: you as it sees you, and no faster than a hooper runs */
     if (game) {
+      // starting from off the court: put at the top of the key
+      if (match.placeYou && walking) {
+        const [x, z] = match.placeYou;
+        match.placeYou = null;
+        if (!inApron(s.x, s.z)) {
+          arena.cut = true;
+          Object.assign(s, { x, z, vx: 0, vz: 0, speed: 0 });
+          s.y = floorAt(x, z, s.y + 1).y;
+        }
+      }
+      // in the apron round the half court, and no further
+      const keep = walking && !arena.flight ? hoopsKeep(s.x, s.z) : null;
+      if (keep) {
+        const dx = keep[0] - s.x;
+        const dz = keep[1] - s.z;
+        const d = Math.hypot(dx, dz);
+        const into = d > 1e-6 ? (s.vx * dx + s.vz * dz) / d : 0;
+        if (into < 0) {
+          s.vx -= (into * dx) / d;
+          s.vz -= (into * dz) / d;
+        }
+        s.x = keep[0];
+        s.z = keep[1];
+      }
       const floor = floorAt(s.x, s.z, s.y + 0.3).y;
+      // Space, just pressed, skips a scene (as F and Q do)
+      const skipNow = s.keys.has('Space');
+      const skipWas = skipHeld.on;
+      skipHeld.on = skipNow;
       stepMatch(dt, {
         x: s.x,
         y: s.y,
@@ -411,6 +439,7 @@ export function Ballgames({ player, onNearCourt }: { player: React.RefObject<Pla
         press,
         pass: walking && matchInput.pass,
         turbo: s.keys.has('ShiftLeft') || s.keys.has('ShiftRight') || Math.hypot(s.joy.x, s.joy.y) > 0.94,
+        skip: walking && skipNow && !skipWas,
       });
       matchInput.pass = false;
       // a jump shot: up you go
@@ -476,6 +505,9 @@ export function Ballgames({ player, onNearCourt }: { player: React.RefObject<Pla
     </>
   );
 }
+
+/** Space held last frame (a skip is a fresh press) */
+const skipHeld = { on: false };
 
 /** When you last touched each ball (so one touch is one kick) */
 const lastTouch = new Map<Ball, number>();
