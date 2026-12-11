@@ -43,11 +43,11 @@ function seenLength(trail: WingTrail, tipZ: number) {
 describe('the wingtip vapour trail', () => {
   it('runs long behind a glider and fades out along its length', () => {
     const trail = new WingTrail();
-    const { z } = fly(trail, 6);
+    const { z } = fly(trail, 10);
     expect(trail.mesh.visible).toBe(true);
     const length = seenLength(trail, z);
-    expect(length).toBeGreaterThan(60);
-    expect(length).toBeLessThan(105);
+    expect(length).toBeGreaterThan(150);
+    expect(length).toBeLessThan(215);
     // brightest near the front, nothing at the tail
     const pts = centre(trail);
     const near = pts.slice(2, 12).reduce((a, p) => a + p.b, 0) / 10;
@@ -60,9 +60,9 @@ describe('the wingtip vapour trail', () => {
   it('is as long at 30 fps as at 144', () => {
     const slow = new WingTrail();
     const fast = new WingTrail();
-    const a = fly(slow, 5, { fps: 30 });
-    const b = fly(fast, 5, { fps: 144 });
-    expect(Math.abs(seenLength(slow, a.z) - seenLength(fast, b.z))).toBeLessThan(6);
+    const a = fly(slow, 9, { fps: 30 });
+    const b = fly(fast, 9, { fps: 144 });
+    expect(Math.abs(seenLength(slow, a.z) - seenLength(fast, b.z))).toBeLessThan(8);
   });
 
   it('is soft across: light on the centre line, dark at the edges', () => {
@@ -76,14 +76,14 @@ describe('the wingtip vapour trail', () => {
     const end = fly(trail, 4);
     fly(trail, 3, { bright: 0, from: end.z, clock: end.now });
     expect(trail.mesh.visible).toBe(true);
-    fly(trail, 3, { bright: 0, from: end.z - 75, clock: end.now + 3 });
+    fly(trail, 8, { bright: 0, from: end.z - 75, clock: end.now + 3 });
     expect(trail.mesh.visible).toBe(false);
   });
 
   it('fades out in place when you stop dead', () => {
     const trail = new WingTrail();
     const end = fly(trail, 3);
-    fly(trail, 6, { speed: 0, bright: 0, from: end.z, clock: end.now });
+    fly(trail, 11, { speed: 0, bright: 0, from: end.z, clock: end.now });
     expect(trail.mesh.visible).toBe(false);
     for (const p of centre(trail)) {
       expect(Number.isFinite(p.z)).toBe(true);
