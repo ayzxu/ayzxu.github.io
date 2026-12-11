@@ -594,6 +594,23 @@
   font-weight: 700;
 }
 
+:root[data-theme="modern"] .campus-keys dd {
+  font-size: var(--m-text-caption);
+  color: var(--m-label);
+}
+
+:root[data-theme="modern"] .campus-keys kbd {
+  border: 0;
+  border-radius: 6px;
+  box-shadow: var(--lg-rim), var(--lg-edge);
+  background: var(--m-fill);
+  color: var(--m-label);
+  font-family: var(--m-font);
+  font-size: var(--m-text-caption);
+  font-weight: 600;
+  line-height: 1.5;
+}
+
 :root[data-theme="modern"] :is(.campus-slider label, .campus-toggle, .campus-stats dt) {
   font-family: var(--m-font);
   font-size: var(--m-text-caption);
