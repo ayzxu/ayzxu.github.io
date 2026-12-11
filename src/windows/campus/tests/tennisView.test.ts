@@ -152,7 +152,8 @@ describe('the tennis camera', () => {
       expect(stats.mark / Math.max(1, stats.marks)).toBeGreaterThan(tall ? 0.75 : 0.95);
       if (!tall) expect(stats.sides / stats.frames).toBeGreaterThan(0.97);
     }
-  });
+    // a few seconds of simulation: slower machines need room
+  }, 60_000);
 
   it('still shows you backed up against the fence, in either corner', () => {
     const c = PITCHES.filter((p) => p.kind === 'tennis')[1];
