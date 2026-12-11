@@ -114,6 +114,9 @@ type Match = {
   spots: Map<Person, [number, number]>;
   think: number;
   stealT: number;
+  /** F still down from a swipe or a shove: the ball that knocks loose can
+      land in your hands with it held, and that's not a shot (let go first) */
+  fHeld: boolean;
   held: number;
   /** baskets in a row, by scorer; and who's red hot, for how many more */
   streak: Map<Who, number>;
@@ -161,6 +164,7 @@ export const match: Match = {
   spots: new Map(),
   think: 0,
   stealT: 0,
+  fHeld: false,
   held: 0,
   streak: new Map(),
   hot: null,
@@ -379,6 +383,7 @@ export function startMatch(h: Hoop) {
   match.poss = 'us';
   match.winner = null;
   match.turbo = 1;
+  match.fHeld = false;
   match.streak = new Map();
   match.hot = null;
   match.seenScore = ball.scoredT;
@@ -532,6 +537,9 @@ export function stepMatch(dt: number, you: YouInput) {
   match.t += dt;
   match.think -= dt;
   match.stealT -= dt;
+  // F let go (in any phase): the next press is a fresh one, a shot if the
+  // ball's yours
+  if (!you.shoot) match.fHeld = false;
   for (const w of players()) w.play!.t += dt;
   if (hoopDist(you.x, you.z) > frame.depth + 30) {
     endMatch();
@@ -708,7 +716,7 @@ function stepLive(dt: number, you: YouInput) {
         jumpShot(you);
         return;
       }
-    } else if (you.press) {
+    } else if (you.press && !match.fHeld) {
       // turbo and F: a dunk, if there's a way to the rim; F alone: a jumper
       const lane = !laneBlocked('us', you.x, you.z, you);
       if (you.turbo && match.turbo > 0.1 && dist < TURBO_DUNK && (lane || dist < 2)) {
@@ -744,6 +752,8 @@ function stepLive(dt: number, you: YouInput) {
     // F on defence: a swipe, or with turbo a shove that puts them down
     if (you.press && match.stealT <= 0) {
       match.stealT = you.turbo ? 1.1 : 0.8;
+      // (no shot off this same F, held down, when the ball comes to you)
+      match.fHeld = you.shoot;
       if (you.turbo && match.turbo > 0.1) shoveFrom(you);
       else {
         const holder = match.holder;
