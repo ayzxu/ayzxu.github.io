@@ -399,7 +399,7 @@ export default function CampusWindow() {
   const selfUnlock = useRef(false);
   /** what the pointer-lock listener needs to know, kept current */
   const pauseable = useRef(true);
-  const hud = useRef<HudEls>({ speed: null, drift: null, fuel: null, fps: null, hop: null, hopSpeed: null, hopChain: null });
+  const hud = useRef<HudEls>({ speed: null, drift: null, fuel: null, fps: null, hop: null, hopSpeed: null, hopChain: null, online: null });
   const [race, setRace] = useState<Phase>('off');
   const root = useRef<HTMLDivElement>(null);
 
@@ -1068,6 +1068,12 @@ export default function CampusWindow() {
         {!shooting && (
           <p className="campus-place" aria-live="polite">
             {mode === 'fly' ? 'Flyover' : place ?? 'Carnegie Mellon University'}
+            <span
+              className="campus-online"
+              ref={(el) => {
+                hud.current.online = el;
+              }}
+            />
           </p>
         )}
         {graphics.showFps && (

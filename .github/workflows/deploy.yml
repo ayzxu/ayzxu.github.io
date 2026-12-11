@@ -58,6 +58,11 @@ jobs:
           # ~30 req/hr). Add it under Settings → Secrets and variables →
           # Actions → New repository secret, named VITE_NASA_API_KEY.
           VITE_NASA_API_KEY: ${{ secrets.VITE_NASA_API_KEY }}
+          # The address of the campus's online room (the Cloudflare Worker in
+          # server/campus-online), e.g. https://campus-online.NAME.workers.dev.
+          # A repository variable, not a secret: it's public in the page anyway.
+          # Left unset, the campus stays single-player.
+          VITE_CAMPUS_ONLINE_URL: ${{ vars.CAMPUS_ONLINE_URL }}
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
