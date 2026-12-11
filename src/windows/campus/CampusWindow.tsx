@@ -969,8 +969,10 @@ export default function CampusWindow() {
         if (!e.repeat) toggleJet();
         return;
       case 'KeyF':
-        s.throwAsk = true;
-        // (held, in a 2-on-2, for a shot)
+        // held, F keeps throwing snowballs; in a 2-on-2 it's held for a
+        // shot, and the key's repeats aren't more presses (or a swipe or a
+        // shove, with F still down, would go straight up for a shot)
+        if (!e.repeat || !match.on) s.throwAsk = true;
         s.keys.add('KeyF');
         return;
       case 'KeyG':
