@@ -57,6 +57,8 @@ import { animateRunner, buildRunner, fitRig, poseFigure, poseRider, poseSeated, 
 import { chessLive, lastMover } from '../../lib/chessLive';
 import { HumanCrowd, loadHumans } from './humans';
 import { airSteer, HOP_WINDOW, strafeGain } from './hop';
+import { cameraFits, cameraRoom, CAM_CLEAR, nearFor, viewSides } from './camera';
+import { feetOn } from './terrain';
 import { flightPitch, foldWings, GLIDE_MIN_HEIGHT, openWings, stepGlide } from './glide';
 import { WingTrail } from './wingTrail';
 import { Visitors } from './Visitors';
@@ -1319,7 +1321,7 @@ function Runner({
     printClock.current += dt;
     prints.tick(printClock.current);
     // (lying inside a buggy, nobody sees them; lining up a kick, the camera's behind them)
-    rig.root.visible = (view === 'behind' || arena.on || s.mode === 'fly' || s.showroom || photo.on || fieldGoal.phase !== 'off' || !!s.seat) && !(s.mode === 'ride' && body === 'buggy') && !jack.car;
+    rig.root.visible = ((view === 'behind' && !s.camClose) || arena.on || s.mode === 'fly' || s.showroom || photo.on || fieldGoal.phase !== 'off' || !!s.seat) && !(s.mode === 'ride' && body === 'buggy') && !jack.car;
     // in photo mode, the runner holds the pose they were caught in
     if (photo.on) return;
 
@@ -1439,6 +1441,16 @@ function Runner({
 /* --- Photo mode's free camera ----------------------------------------------------- */
 
 const photoAim = new THREE.Euler(0, 0, 0, 'YXZ');
+/** a camera's sides and the way it looks, for fitting its near plane */
+const camSide = { right: new THREE.Vector3(), up: new THREE.Vector3(), forward: new THREE.Vector3() };
+
+/** The near plane for a camera as it stands (camera.ts's nearFor) */
+function fitNear(cam: THREE.PerspectiveCamera, fov: number): number {
+  cam.updateMatrixWorld();
+  cam.matrixWorld.extractBasis(camSide.right, camSide.up, camSide.forward);
+  camSide.forward.negate();
+  return nearFor(cam.position, camSide.forward, camSide.right, camSide.up, fov, cam.aspect, solidAt);
+}
 const hipsAt = new THREE.Vector3();
 const seatCam = new THREE.Vector3();
 
@@ -1480,9 +1492,11 @@ function flyPhoto(s: PlayerState, cam: THREE.PerspectiveCamera, dt: number, dist
   const fov = THREE.MathUtils.clamp(p.fov, PHOTO_FOV[0], PHOTO_FOV[1]);
   const nextFov = cam.fov + (fov - cam.fov) * Math.min(1, dt * 10);
   const far = Math.max(distance, 1200) * 1.06 + 40;
-  if (Math.abs(nextFov - cam.fov) > 0.01 || Math.abs(cam.far - far) > 0.5) {
+  const near = fitNear(cam, nextFov);
+  if (Math.abs(nextFov - cam.fov) > 0.01 || Math.abs(cam.far - far) > 0.5 || cam.near !== near) {
     cam.fov = nextFov;
     cam.far = far;
+    cam.near = near;
     cam.updateProjectionMatrix();
   }
 }
@@ -1545,26 +1559,32 @@ function arenaCamera(camera: THREE.Camera, dt: number, still: boolean) {
 
 /**
  * A camera behind and above a point, looking along the yaw and pitch, that
- * pulls in at once when something is in the way and eases back out
+ * pulls in at once when something is in the way and eases back out. It
+ * keeps a ball of CAM_CLEAR clear round it (camera.ts), so neither it nor
+ * its near plane ever ends up inside a wall, a roof or the hill; in a tight
+ * spot it comes right in to the runner's head (and the runner hides).
  */
 function chase(camera: THREE.Camera, s: PlayerState, aimY: number, want: number, dt: number, settle: number) {
   s.camY += (aimY - s.camY) * Math.min(1, dt * settle);
-  const cp = Math.cos(s.pitch);
-  const dx = -Math.sin(s.yaw) * cp;
-  const dy = Math.sin(s.pitch);
-  const dz = -Math.cos(s.yaw) * cp;
-  let room = want;
-  for (let t = 0.6; t <= want; t += 0.35) {
-    if (solidAt(s.x - dx * t, s.camY - dy * t - 0.3, s.z - dz * t)) {
-      room = Math.max(0.8, t - 0.45);
-      break;
-    }
-  }
+  const sides = viewSides(s.yaw, s.pitch);
+  const { x: dx, y: dy, z: dz } = sides.forward;
+  const cam = camera as THREE.PerspectiveCamera;
+  const at = { x: 0, y: 0, z: 0 };
+  const fits = (x: number, y: number, z: number) => {
+    at.x = x;
+    at.y = y;
+    at.z = z;
+    return cameraFits(at, sides, cam.fov, cam.aspect, solidAt);
+  };
+  const room = cameraRoom(s.x, s.camY, s.z, dx, dy, dz, want, solidAt, CAM_CLEAR, fits);
   s.camDist = room < s.camDist ? room : s.camDist + (room - s.camDist) * Math.min(1, dt * 2.5);
-  const cx = s.x - dx * s.camDist;
-  const cz = s.z - dz * s.camDist;
-  camera.position.set(cx, Math.max(s.camY - dy * s.camDist, groundAt(cx, cz) + 0.3), cz);
-  camera.lookAt(s.x, s.camY, s.z);
+  // easing back out, it can pass something beside the line that the ball
+  // at full room cleared: in again, then
+  while (s.camDist > 0 && !fits(s.x - dx * s.camDist, s.camY - dy * s.camDist, s.z - dz * s.camDist)) s.camDist = Math.max(0, s.camDist - 0.1);
+  s.camClose = s.camDist < 0.7;
+  camera.position.set(s.x - dx * s.camDist, s.camY - dy * s.camDist, s.z - dz * s.camDist);
+  // looking at the aim (set straight, as lookAt can't from the aim itself)
+  camera.rotation.set(s.pitch, s.yaw, 0, 'YXZ');
 }
 
 /**
@@ -1651,6 +1671,8 @@ function Walker({ player, graphics, spec: garageSpec, reducedMotion, onPlace, on
     if (!sim.paused) sim.time += Math.min(delta, 0.05);
     const dt = Math.min(delta, 0.05);
     const cam = camera as THREE.PerspectiveCamera;
+    // (the chase camera says when it's come in to the head)
+    s.camClose = false;
     if (photo.on) {
       flyPhoto(s, cam, Math.min(delta, 0.1), graphics.distance);
       return;
@@ -1931,7 +1953,7 @@ function Walker({ player, graphics, spec: garageSpec, reducedMotion, onPlace, on
         s.airborne = true;
         s.vy = 0;
       } else {
-        s.y += (floor.y - s.y) * Math.min(1, dt * 20);
+        s.y = feetOn(s.y, floor.y, dt);
         s.onDeck = floor.deck;
       }
       // the window to hop again runs on the ground; the held press in the air
@@ -2039,9 +2061,12 @@ function Walker({ player, graphics, spec: garageSpec, reducedMotion, onPlace, on
     const nextFov = cam.fov + (fov - cam.fov) * Math.min(1, dt * 4);
     // render distance: the far plane (the flyover always sees the whole campus)
     const far = (s.mode === 'fly' ? Math.max(graphics.distance, 2200) : graphics.distance) * 1.06 + 40;
-    if (Math.abs(nextFov - cam.fov) > 0.01 || Math.abs(cam.far - far) > 0.5) {
+    // and the near plane in close to a wall, so it never cuts into it
+    const near = fitNear(cam, nextFov);
+    if (Math.abs(nextFov - cam.fov) > 0.01 || Math.abs(cam.far - far) > 0.5 || cam.near !== near) {
       cam.fov = nextFov;
       cam.far = far;
+      cam.near = near;
       cam.updateProjectionMatrix();
     }
 

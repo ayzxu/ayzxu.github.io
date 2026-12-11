@@ -56,6 +56,9 @@ export type PlayerState = {
   /** how far behind the runner the camera would like to be, and is */
   zoom: number;
   camDist: number;
+  /** the chase camera's come right in to the runner's head (a tight spot):
+      the runner hides, as they would fill the view */
+  camClose: boolean;
   /** the camera's aim height, smoothed so steps and jumps don't jolt it */
   camY: number;
   mode: Mode;
@@ -113,6 +116,7 @@ export function initialPlayer(): PlayerState {
     pitch: -0.14,
     zoom: 5.2,
     camDist: 5.2,
+    camClose: false,
     camY: groundAt(x, z) + 1.75,
     mode: 'walk',
     keys: new Set(),

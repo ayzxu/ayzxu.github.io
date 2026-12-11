@@ -13,6 +13,7 @@ import raw from '../../data/campus.json';
 import { sfx } from './sfx';
 import { blockTop } from './blocks';
 import { BOOTHS, WHEEL } from './carnival';
+import { smoothTerrain } from './terrain';
 import { baseFor, layoutPitches, pitchLocal, pitchPosts, pitchWorld, trackLoop, type Pitch } from './pitches';
 
 export type BuildingStyle = 'cmu' | 'stone' | 'house' | 'plain' | 'limestone' | 'aluminium' | 'zinc' | 'glass' | 'concrete';
@@ -128,12 +129,17 @@ function grid<T>(cell: number) {
 
 /* --- Terrain ---------------------------------------------------------------- */
 
-const T = data.terrain;
-const heights = (() => {
-  const bin = atob(T.dm);
+/** The ground is drawn and stood on as triangles this many times finer than
+    the terrain tiles' 8 m grid, on a smooth surface through them (terrain.ts) */
+const REFINE = 2;
+const { heights, T } = (() => {
+  const tiles8 = data.terrain;
+  const bin = atob(tiles8.dm);
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  return Float32Array.from(new Int16Array(bytes.buffer), (v) => v / 10);
+  const tiles = Float32Array.from(new Int16Array(bytes.buffer), (v) => v / 10);
+  const g = smoothTerrain(tiles, tiles8.cols, tiles8.rows, REFINE);
+  return { heights: g.heights, T: { cols: g.cols, rows: g.rows, x0: tiles8.x0, z0: tiles8.z0, cell: tiles8.cell / REFINE } };
 })();
 
 /* --- The playing fields, and the level ground they're laid on ------------------ */
@@ -284,16 +290,18 @@ export function terrainGeometry(): THREE.BufferGeometry {
       pos.set([T.x0 + c * T.cell, heights[i], T.z0 + r * T.cell], i * 3);
     }
   }
-  const index: number[] = [];
+  const index = new Uint32Array((T.rows - 1) * (T.cols - 1) * 6);
+  let k = 0;
   for (let r = 0; r < T.rows - 1; r++) {
     for (let c = 0; c < T.cols - 1; c++) {
       const i = r * T.cols + c;
-      index.push(i, i + T.cols, i + 1, i + 1, i + T.cols, i + T.cols + 1);
+      index.set([i, i + T.cols, i + 1, i + 1, i + T.cols, i + T.cols + 1], k);
+      k += 6;
     }
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  g.setIndex(index);
+  g.setIndex(new THREE.BufferAttribute(index, 1));
   g.computeVertexNormals();
   return g;
 }
