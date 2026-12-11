@@ -75,6 +75,11 @@ const REBOUND = 0.032;
 export const LAUNCH_SPEED = 9.5;
 /* seconds ahead the ground must stay clear below the flight for it to count */
 const CREST_CHECKS = [0.15, 0.3, 0.45];
+/* how far (m) the ground ahead may come up into the flight and still count.
+   The ground is smooth now (terrain.ts), so a brow curves over where it used
+   to break at a sharp fold; this lets the real brows still throw you, about
+   as many as the folds used to at 20 m/s (and no longer any odd bump). */
+const CREST_SLACK = 0.3;
 
 export function initialRide(x: number, z: number, heading: number): RideState {
   return {
@@ -201,7 +206,7 @@ function crestLaunch(r: RideState, dir: { x: number; z: number }): number | null
   const vy = climb + v * REBOUND;
   for (const t of CREST_CHECKS) {
     const ahead = groundAt(r.x + sx * v * t, r.z + sz * v * t) - here;
-    if (ahead > vy * t - 0.5 * AIR_GRAVITY * t * t - 0.15) return null;
+    if (ahead > vy * t - 0.5 * AIR_GRAVITY * t * t + CREST_SLACK) return null;
   }
   return clamp(vy, 0, 10);
 }
