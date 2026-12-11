@@ -1,6 +1,7 @@
 /* TennisHud — the tennis match over the view: games and the point score,
-   who's serving, your shot charging and your power meter (full: both
-   buttons for a comet), what just happened, and at the end who won with a
+   who's serving, your shot charging (and your serve's toss: hit when it's
+   full) and your power meter (full: Hit and Slice together for a comet),
+   what just happened, a line on the buttons, and at the end who won with a
    rematch. Reads tennisGame.ts; the meters are drawn without React. */
 
 import { useEffect, useRef, useSyncExternalStore } from 'react';
@@ -22,7 +23,7 @@ export function TennisHud({ touch, onRematch, onLeave }: Props) {
       raf = requestAnimationFrame(tick);
       const c = charge.current;
       if (c) {
-        const on = !!tennis.pending;
+        const on = !!tennis.pending || (!!tennis.toss && tennis.server === 'you' && tennis.phase === 'serve');
         if (on !== shown) c.hidden = !(shown = on);
         if (on) c.style.setProperty('--charge', tennis.charge.toFixed(3));
       }
@@ -83,11 +84,15 @@ export function TennisHud({ touch, onRematch, onLeave }: Props) {
           </div>
         </div>
       )}
-      {!touch && phase !== 'over' && (
-        <p className="campus-hoops-keys" aria-hidden>
+      {phase !== 'over' && (
+        <p className="campus-hoops-keys" data-touch={touch} aria-hidden>
           {phase === 'serve' && server === 'you'
-            ? 'F to toss, F again at the top to serve · A/D and W/S aim'
-            : 'Press early to charge: F topspin · Q slice · F then Q lob · Q then F drop · F+Q flat (full power: comet) · keys aim'}
+            ? touch
+              ? 'Hit to toss, Hit again when the meter fills · the stick aims'
+              : 'Space to toss, Space again when the meter fills · A/D move along the line, then aim'
+            : touch
+              ? 'Hit · Slice (stick back: drop shot) · Lob · Hit+Slice: flat · the stick aims as you hit'
+              : 'Space hit · Q slice (with S: drop shot) · E lob · Space+Q flat · hold a direction to aim · press early to charge'}
         </p>
       )}
     </>

@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { floorAt, groundAt } from './world';
 import { pitchWorld } from './pitches';
-import { BENCH, BENCHES, ENCLOSURES, FENCE_BAY, fenceRuns, GATE, POOLS, SCOREBOARD, STANDS, TOWERS, type Tower } from './venues';
+import { BENCH, BENCHES, ENCLOSURES, FENCE_BAY, fenceRuns, gateLeaves, POOLS, SCOREBOARD, STANDS, TOWERS, type Tower } from './venues';
 import { snowPatch } from './materials';
 import { tally } from './ballPhysics';
 import type { Lighting } from './graphics';
@@ -306,23 +306,10 @@ function buildFences(metal: THREE.BufferGeometry[], mesh: THREE.BufferGeometry[]
       // the top rail runs on over the gap; the gate stands open, swung out
       const g = groundAt(ax, az);
       metal.push(rod(v3(ax, g + H, az), v3(bx, g + H, bz), 0.025));
-      const dx = (bx - ax) / GATE;
-      const dz = (bz - az) / GATE;
-      // outward: away from the middle of the enclosure
-      let ox = -dz;
-      let oz = dx;
-      if ((ax - e.x) * ox + (az - e.z) * oz < 0) {
-        ox = -ox;
-        oz = -oz;
-      }
-      const swing = 1.25;
-      const lx = dx * Math.cos(swing) + ox * Math.sin(swing);
-      const lz = dz * Math.cos(swing) + oz * Math.sin(swing);
-      const w = GATE - 0.08;
-      const hx = ax + dx * 0.04;
-      const hz = az + dz * 0.04;
-      const fx = hx + lx * w;
-      const fz = hz + lz * w;
+    }
+    for (const [hx, hz, fx, fz] of gateLeaves(e)) {
+      const g = groundAt(hx, hz);
+      const w = Math.hypot(fx - hx, fz - hz);
       const top = 2.1;
       mesh.push(quad(v3(hx, g + 0.08, hz), v3(fx, g + 0.08, fz), v3(fx, g + top, fz), v3(hx, g + top, hz), w / tile, (top - 0.08) / tile));
       for (const y of [0.08, top]) metal.push(rod(v3(hx, g + y, hz), v3(fx, g + y, fz), 0.022));

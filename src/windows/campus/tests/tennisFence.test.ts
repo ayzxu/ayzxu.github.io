@@ -62,6 +62,7 @@ describe('tennis fences', () => {
           const vh = Math.sqrt(Math.max(0, 2 * 9.81 * (box.high - 0.3 - h))) * Math.random();
           launch({ u: (Math.random() - 0.5) * 22, v: (Math.random() - 0.5) * 9, h, vu: Math.cos(a) * speed, vv: Math.sin(a) * speed, vh, by: Math.random() < 0.5 ? 'you' : 'them' });
           let hit = false;
+          const shot = tennis.flight;
           for (let k = 0; k < 240 && tennis.flight; k++) {
             stepTennis(DT, me);
             const b = tennis.ball!;
@@ -72,6 +73,8 @@ describe('tennis fences', () => {
             expect(v).toBeLessThan(box.v1 + 0.02);
             if (Math.abs(u - box.u0) < 0.2 || Math.abs(u - box.u1) < 0.2 || Math.abs(v - box.v0) < 0.2 || Math.abs(v - box.v1) < 0.2) hit = true;
             if (tennis.phase === 'serve') break;
+            // (someone's hit it back: that's another ball, maybe a lob over the top)
+            if (tennis.flight !== shot) break;
           }
           if (hit) fenced++;
         }

@@ -274,6 +274,30 @@ export function fenceRuns(e: Enclosure): { runs: [number, number, number, number
   return { runs, gates };
 }
 
+/** How far a gate stands swung open, outward (radians off closed) */
+export const GATE_SWING = 1.25;
+
+/** Each gate's leaf, standing open: its hinge (just inside the opening's
+    first post) and its free end, swung outward, away from the middle */
+export function gateLeaves(e: Enclosure): [number, number, number, number][] {
+  return fenceRuns(e).gates.map(([ax, az, bx, bz]) => {
+    const dx = (bx - ax) / GATE;
+    const dz = (bz - az) / GATE;
+    let ox = -dz;
+    let oz = dx;
+    if ((ax - e.x) * ox + (az - e.z) * oz < 0) {
+      ox = -ox;
+      oz = -oz;
+    }
+    const lx = dx * Math.cos(GATE_SWING) + ox * Math.sin(GATE_SWING);
+    const lz = dz * Math.cos(GATE_SWING) + oz * Math.sin(GATE_SWING);
+    const w = GATE - 0.08;
+    const hx = ax + dx * 0.04;
+    const hz = az + dz * 0.04;
+    return [hx, hz, hx + lx * w, hz + lz * w];
+  });
+}
+
 /* --- Benches ------------------------------------------------------------------------------ */
 
 /** A bench: its middle, the way it faces, and its ground */
@@ -384,6 +408,11 @@ for (const e of ENCLOSURES) {
   for (const [ax, az, bx, bz] of fenceRuns(e).runs) {
     const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 0.35));
     for (let k = 0; k <= n; k++) addPost(ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n, 0.1, e.high, 'pier');
+  }
+  // and the gates, open: solid where they're drawn, not walked through
+  for (const [ax, az, bx, bz] of gateLeaves(e)) {
+    const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 0.3));
+    for (let k = 1; k <= n; k++) addPost(ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n, 0.08, 2.1, 'pier');
   }
 }
 for (const t of TOWERS) addPost(t.x, t.z, t.big ? 0.45 : 0.16, t.high, 'pier');

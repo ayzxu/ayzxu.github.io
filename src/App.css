@@ -4804,6 +4804,23 @@
   pointer-events: none;
 }
 
+/* on a phone: over the buttons, wrapped to fit */
+.campus-hoops-keys[data-touch="true"] {
+  bottom: 196px;
+  left: 18px;
+  transform: none;
+  max-width: min(360px, calc(100% - 36px));
+  white-space: normal;
+}
+
+@media (max-width: 760px) {
+  .campus-hoops-keys {
+    max-width: calc(100% - 32px);
+    white-space: normal;
+    text-align: center;
+  }
+}
+
 .campus-hoops-final {
   position: absolute;
   z-index: 3;

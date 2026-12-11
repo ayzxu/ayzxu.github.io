@@ -1,0 +1,335 @@
+import { describe, expect, it } from 'vitest';
+import { ENCLOSURES, fenceRuns, GATE, gateLeaves } from '../venues';
+import { people, stepCrowd } from '../crowdSim';
+import { initialPlayer } from '../runner';
+import { joinGames } from '../fieldPlay';
+import { clearOfBuildings, floorAt, groundAt, isFree, outOfPosts, postAt, PITCHES } from '../world';
+import { pitchLocal, pitchWorld } from '../pitches';
+import { arena } from '../arena';
+import { endTennis, serveBox, startTennis, stepTennis, tennis, tennisKeep, tossQuality, type TennisYou } from '../tennisGame';
+
+/* Serving by the rules, the shot buttons doing what they say, and you
+   kept on your side of the net and the fence. */
+
+const DT = 1 / 60;
+const L = 23.77 / 2;
+const HALF_W = 8.23 / 2;
+const c = PITCHES.filter((p) => p.kind === 'tennis')[1];
+
+/** A game on court c from its −u end; you as the game sees you, moved as
+    Ballgames.tsx moves you (put on your mark, kept where you're allowed) */
+function game() {
+  people.length = 0;
+  joinGames();
+  const [x, z] = pitchWorld(c, -(c.len / 2 + 1), 0);
+  startTennis(c, x, z);
+  const me: TennisYou = { x, y: floorAt(x, z).y, z, vx: 0, vz: 0, f: false, q: false, lob: false, aimX: 0, aimY: 0 };
+  const s = initialPlayer();
+  const local = (px: number, pz: number) => pitchLocal(c, px, pz);
+  const put = (u: number, v: number) => {
+    [me.x, me.z] = pitchWorld(c, u, v);
+  };
+  const frame = () => {
+    if (tennis.placeYou) {
+      me.x = tennis.placeYou.x;
+      me.z = tennis.placeYou.z;
+      tennis.placeYou = null;
+    }
+    stepTennis(DT, me);
+    Object.assign(s, { x: me.x, y: me.y, z: me.z });
+    stepCrowd(DT, s, () => true);
+    me.f = me.q = me.lob = false;
+    const keep = tennisKeep(me.x, me.z);
+    if (keep) [me.x, me.z] = keep;
+  };
+  return { me, local, put, frame };
+}
+
+/** Run frames until `done`, or give up */
+function until(frame: () => void, done: () => boolean, seconds = 20) {
+  for (let t = 0; t < seconds && !done(); t += DT) frame();
+  return done();
+}
+
+/** Your serve: toss, then hit at the top */
+function yourServe(g: ReturnType<typeof game>, aimX: number, aimY: number) {
+  until(g.frame, () => tennis.t > 0.25, 1);
+  g.me.f = true;
+  g.frame();
+  expect(tennis.toss).not.toBeNull();
+  until(g.frame, () => !!tennis.toss && tossQuality(tennis.toss) > 0.97, 3);
+  g.me.aimX = aimX;
+  g.me.aimY = aimY;
+  g.me.f = true;
+  g.frame();
+}
+
+describe('tennis serves', () => {
+  it('serves into the box across from where the score puts you, wherever you wandered', () => {
+    const g = game();
+    expect(until(g.frame, () => tennis.phase === 'serve')).toBe(true);
+    let ins = 0;
+    let n = 0;
+    for (const [a, b] of [
+      [0, 0],
+      [1, 0],
+      [2, 1],
+      [0, 3],
+      [3, 3],
+      [3, 2],
+    ]) {
+      for (let k = 0; k < 4; k++) {
+        Object.assign(tennis, { server: 'you', phase: 'serve', t: 0, toss: null, tossAt: null, flight: null, faults: 0 });
+        tennis.points = { you: a, them: b };
+        const side = (a + b) % 2 === 0 ? 1 : -1;
+        // on the wrong half, inside the court: walked back to your mark
+        g.put(-5, -side * 2);
+        g.frame();
+        const [u, v] = g.local(g.me.x, g.me.z);
+        expect(u).toBeLessThanOrEqual(-L - 0.1);
+        expect(v * side).toBeGreaterThan(0.1);
+        expect(Math.abs(v)).toBeLessThanOrEqual(HALF_W + 0.01);
+        yourServe(g, Math.random() * 2 - 1, Math.random() * 2 - 1);
+        const f = tennis.flight!;
+        expect(f.serve).toBe(true);
+        // the diagonal: across the centre line from you
+        expect(f.box).toBe(-side);
+        expect(serveBox()).toBe(-side);
+        expect(Math.sign(tennis.landing!.v)).toBe(-side);
+        n++;
+        until(g.frame, () => tennis.phase !== 'rally' || (tennis.flight?.bounces ?? 0) > 0, 4);
+        if (tennis.phase === 'rally' || tennis.banner?.text.startsWith('Ace')) ins++;
+      }
+    }
+    // a serve hit at the top of the toss nearly always goes in
+    expect(ins / n).toBeGreaterThan(0.8);
+    endTennis();
+  });
+
+  it('sets your feet once the ball is tossed, and lets the keys aim', () => {
+    const g = game();
+    until(g.frame, () => tennis.phase === 'serve' && tennis.t > 0.25);
+    g.me.f = true;
+    g.frame();
+    expect(tennis.toss).not.toBeNull();
+    expect(arena.run).toBe(0);
+    const at = g.local(g.me.x, g.me.z);
+    // trying to walk off: put straight back
+    g.put(at[0] + 2, at[1] + 2);
+    g.frame();
+    const now = g.local(g.me.x, g.me.z);
+    expect(Math.hypot(now[0] - at[0], now[1] - at[1])).toBeLessThan(0.01);
+    endTennis();
+  });
+
+  it('has them serve to the box across from them, the one you are standing in front of', () => {
+    const g = game();
+    until(g.frame, () => tennis.phase === 'serve');
+    for (const [a, b] of [
+      [0, 0],
+      [1, 0],
+      [1, 1],
+      [0, 3],
+    ]) {
+      Object.assign(tennis, { server: 'them', phase: 'serve', t: 0, toss: null, tossAt: null, flight: null, faults: 0 });
+      tennis.points = { you: a, them: b };
+      const side = (a + b) % 2 === 0 ? 1 : -1;
+      expect(until(g.frame, () => !!tennis.flight && tennis.flight.serve, 8)).toBe(true);
+      const f = tennis.flight!;
+      // their right is your left: on even points they serve from −v, to your right
+      expect(Math.sign(f.v)).toBe(-side);
+      expect(f.box).toBe(side);
+      expect(serveBox()).toBe(side);
+      expect(Math.sign(tennis.landing!.v)).toBe(side);
+    }
+    endTennis();
+  });
+});
+
+describe('tennis controls', () => {
+  /** A ball coming straight at you from the far side, bounced */
+  function incoming(g: ReturnType<typeof game>, off = 0) {
+    g.put(-L, 0);
+    Object.assign(tennis, { phase: 'rally', t: 0, server: 'you', pending: null, charge: 0, plan: null, landing: null });
+    tennis.flight = { u: -L + 4, v: off, h: 1, vu: -12, vv: 0, vh: 0.5, spin: 0, shot: 'topspin', by: 'them', charge: 0, bounces: 1, serve: false, box: 0 };
+  }
+  const press = (g: ReturnType<typeof game>, keys: Partial<TennisYou>) => {
+    Object.assign(g.me, keys);
+    g.frame();
+  };
+
+  it('puts back a ball that comes right to you, softly, with nothing pressed', () => {
+    const g = game();
+    until(g.frame, () => tennis.phase === 'serve');
+    incoming(g);
+    until(g.frame, () => tennis.flight?.by === 'you' || tennis.phase !== 'rally', 1);
+    expect(tennis.flight?.by).toBe('you');
+    expect(tennis.lastShot).toBe('topspin');
+    // softer than a swing
+    const auto = Math.hypot(tennis.flight!.vu, tennis.flight!.vv);
+    incoming(g);
+    press(g, { f: true });
+    until(g.frame, () => tennis.flight?.by === 'you' || tennis.phase !== 'rally', 1);
+    expect(Math.hypot(tennis.flight!.vu, tennis.flight!.vv)).toBeGreaterThan(auto);
+    endTennis();
+  });
+
+  it('leaves a ball that is landing out alone, for the point', () => {
+    const g = game();
+    until(g.frame, () => tennis.phase === 'serve');
+    g.put(-L + 1, 0);
+    Object.assign(tennis, { phase: 'rally', t: 0, pending: null, plan: null });
+    tennis.points = { you: 0, them: 0 };
+    // waist high past you, landing a few metres long
+    tennis.flight = { u: -L + 3, v: 0, h: 1.1, vu: -14, vv: 0, vh: 0.2, spin: 0, shot: 'flat', by: 'them', charge: 0, bounces: 0, serve: false, box: 0 };
+    tennis.landing = { u: -L - 3, v: 0 };
+    until(g.frame, () => tennis.phase !== 'rally', 2);
+    expect(tennis.points.you).toBe(1);
+    endTennis();
+  });
+
+  it('does what each button says: Hit, Slice, Lob, a short slice drops, both at once go flat', () => {
+    const g = game();
+    until(g.frame, () => tennis.phase === 'serve');
+    const cases: [Partial<TennisYou>[], string][] = [
+      [[{ f: true }], 'topspin'],
+      [[{ q: true }], 'slice'],
+      [[{ lob: true }], 'lob'],
+      [[{ q: true, aimY: -1 }], 'drop'],
+      [[{ f: true, q: true }], 'flat'],
+      // a beat apart is still together
+      [[{ f: true }, { q: true }], 'flat'],
+      // later: a change of mind
+      [[{ f: true }, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, { q: true }], 'slice'],
+      [[{ q: true }, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, { lob: true }], 'lob'],
+    ];
+    for (const [presses, shot] of cases) {
+      incoming(g, 0.4);
+      // pressed early, as the ball comes (the frames before it's there)
+      Object.assign(tennis.flight!, { u: -L + 6, vh: 2.5 });
+      tennis.power.you = 0;
+      for (const p of presses) press(g, { aimY: 0, ...p });
+      g.me.aimY = presses.find((p) => p.aimY !== undefined)?.aimY ?? 0;
+      until(g.frame, () => tennis.flight?.by === 'you' || tennis.phase !== 'rally', 1.5);
+      g.me.aimY = 0;
+      expect(tennis.lastShot, JSON.stringify(presses)).toBe(shot);
+    }
+    // with Power full, both at once: a comet
+    incoming(g, 0.4);
+    Object.assign(tennis.flight!, { u: -L + 6, vh: 2.5 });
+    tennis.power.you = 1;
+    press(g, { f: true, q: true });
+    until(g.frame, () => tennis.flight?.by === 'you' || tennis.phase !== 'rally', 1.5);
+    expect(tennis.lastShot).toBe('comet');
+    endTennis();
+  });
+
+  it('keeps you on your own side of the net', () => {
+    const g = game();
+    until(g.frame, () => tennis.phase === 'serve');
+    Object.assign(tennis, { phase: 'rally', t: 0 });
+    tennis.flight = { u: 5, v: 0, h: 1, vu: 0, vv: 0, vh: 0, spin: 0, shot: 'topspin', by: 'you', charge: 0, bounces: 0, serve: false, box: 0 };
+    const keep = tennisKeep(...pitchWorld(c, 4, 1));
+    expect(keep).not.toBeNull();
+    const [u, v] = g.local(...keep!);
+    expect(u).toBeCloseTo(-0.5, 3);
+    expect(v).toBeCloseTo(1, 3);
+    expect(tennisKeep(...pitchWorld(c, -3, 1))).toBeNull();
+    endTennis();
+  });
+});
+
+/* Your legs, as CampusScene.tsx moves you on foot: in steps of under 0.4 m,
+   each axis only if you can stand there, then out of any post you overlap */
+const BODY = 0.25;
+function walk(p: { x: number; z: number; vx: number; vz: number }, dt: number) {
+  const y = groundAt(p.x, p.z);
+  const canStand = (x: number, z: number) => isFree(x, z, 0.38, y, -1) && !postAt(x, z, BODY, y);
+  const steps = Math.max(1, Math.ceil((Math.hypot(p.vx, p.vz) * dt) / 0.4));
+  const h = dt / steps;
+  for (let i = 0; i < steps; i++) {
+    if (canStand(p.x + p.vx * h, p.z)) p.x += p.vx * h;
+    if (canStand(p.x, p.z + p.vz * h)) p.z += p.vz * h;
+  }
+  const out = outOfPosts(p.x, p.z, BODY, y);
+  if (out && clearOfBuildings(p.x + out[0], p.z + out[1], 0.38, y)) {
+    p.x += out[0];
+    p.z += out[1];
+  }
+}
+
+describe('you and the tennis fences', () => {
+  it('never runs through the chain-link, flat out or knocked back, at a slow frame rate', () => {
+    let blocked = 0;
+    for (const e of ENCLOSURES) {
+      const gates = fenceRuns(e).gates.map(([ax, az, bx, bz]) => pitchLocal(e, (ax + bx) / 2, (az + bz) / 2));
+      const byGate = (x: number, z: number) => {
+        const [u, v] = pitchLocal(e, x, z);
+        return gates.some(([gu, gv]) => Math.hypot(gu - u, gv - v) < GATE / 2 + 0.6);
+      };
+      const inside = (u: number, v: number) => Math.abs(u) < e.hu && Math.abs(v) < e.hv;
+      for (let k = 0; k < 72; k++) {
+        const a = (k / 72) * Math.PI * 2 + 0.013;
+        for (const [speed, from] of [
+          [8.2, 'in'],
+          [14, 'in'],
+          [9, 'out'],
+        ] as const) {
+          // from the middle out, or from outside in
+          const du = Math.cos(a);
+          const dv = Math.sin(a);
+          const reach = Math.min(Math.abs(e.hu / (du || 1e-9)), Math.abs(e.hv / (dv || 1e-9)));
+          const hitU = du * reach;
+          const hitV = dv * reach;
+          // (a gate's an opening: through one is fine)
+          if (gates.some(([gu, gv]) => Math.hypot(gu - hitU, gv - hitV) < GATE / 2 + 0.7)) continue;
+          const [su, sv] = from === 'in' ? [0, 0] : [hitU + du * 2.5, hitV + dv * 2.5];
+          const sgn = from === 'in' ? 1 : -1;
+          const [x, z] = pitchWorld(e, su, sv);
+          const [tx, tz] = pitchWorld(e, su + du * sgn, sv + dv * sgn);
+          if (!isFree(x, z, 0.38, groundAt(x, z), BODY)) continue;
+          const p = { x, z, vx: (tx - x) * speed, vz: (tz - z) * speed };
+          const vx = p.vx;
+          const vz = p.vz;
+          let gate = false;
+          for (let t = 0; t < 4; t += 0.05) {
+            p.vx = vx;
+            p.vz = vz;
+            walk(p, 0.05);
+            // (slid along the fence to a gate and out through it: that's what gates are for)
+            gate ||= byGate(p.x, p.z);
+          }
+          if (gate) continue;
+          const [u, v] = pitchLocal(e, p.x, p.z);
+          expect(inside(u, v), `${from} at ${speed} m/s, angle ${a.toFixed(2)}`).toBe(from === 'in');
+          blocked++;
+        }
+      }
+    }
+    expect(blocked).toBeGreaterThan(200);
+  });
+
+  it('can’t walk through a gate standing open, from either side', () => {
+    let tried = 0;
+    for (const e of ENCLOSURES) {
+      for (const [hx, hz, fx, fz] of gateLeaves(e)) {
+        const mx = (hx + fx) / 2;
+        const mz = (hz + fz) / 2;
+        // across the leaf, from either face
+        const nx = -(fz - hz);
+        const nz = fx - hx;
+        const n = Math.hypot(nx, nz);
+        for (const s of [-1, 1]) {
+          const p = { x: mx + (s * nx * 1.2) / n, z: mz + (s * nz * 1.2) / n, vx: (-s * nx * 9) / n, vz: (-s * nz * 9) / n };
+          if (!isFree(p.x, p.z, 0.38, groundAt(p.x, p.z), BODY)) continue;
+          for (let t = 0; t < 1; t += 0.05) walk(p, 0.05);
+          const side = (p.x - mx) * nx + (p.z - mz) * nz;
+          expect(Math.sign(side)).toBe(s);
+          tried++;
+        }
+      }
+    }
+    // (every gate, from at least one side: the other may be up against the fence)
+    expect(tried).toBeGreaterThanOrEqual(ENCLOSURES.reduce((n, e) => n + gateLeaves(e).length, 0));
+  });
+});
