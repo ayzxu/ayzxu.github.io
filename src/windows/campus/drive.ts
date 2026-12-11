@@ -213,9 +213,10 @@ export const driftLine = (into: number) => (into >= 0 ? 0.68 + 0.5 * into : 0.68
 
 /**
  * One frame of the ride. `input` is null when nobody is riding: then it
- * just coasts to a stop where it is.
+ * just coasts to a stop where it is. `own` is the traffic car this ride is
+ * (one you've taken: carjack.ts), which it mustn't bump into.
  */
-export function stepRide(r: RideState, spec: Spec, input: RideInput | null, dt: number) {
+export function stepRide(r: RideState, spec: Spec, input: RideInput | null, dt: number, own: Car | null = null) {
   if (dt <= 0) return;
   const inp = input ?? { throttle: 0, brake: 0, steer: 0, drift: false };
 
@@ -348,7 +349,7 @@ export function stepRide(r: RideState, spec: Spec, input: RideInput | null, dt: 
      onto it) doesn't hold it: the ride can drive out, and is shoved clear */
   const stuckIn = new Set<Car>();
   for (const [a, rad] of spec.footprint) {
-    const car = carAt(r.x + body.x * a, r.z + body.z * a, rad, r.y);
+    const car = carAt(r.x + body.x * a, r.z + body.z * a, rad, r.y, own);
     if (car) stuckIn.add(car);
   }
   const hit = (x: number, z: number): Post | 'wall' | null => {
@@ -357,7 +358,7 @@ export function stepRide(r: RideState, spec: Spec, input: RideInput | null, dt: 
     for (const [a, rad] of spec.footprint) {
       const p = postAt(x + body.x * a, z + body.z * a, rad, r.y);
       if (p) return p;
-      const car = carAt(x + body.x * a, z + body.z * a, rad, r.y);
+      const car = carAt(x + body.x * a, z + body.z * a, rad, r.y, own);
       if (car && !stuckIn.has(car)) {
         struck ??= car;
         return 'wall';
@@ -423,7 +424,7 @@ export function stepRide(r: RideState, spec: Spec, input: RideInput | null, dt: 
   for (const [a, rad] of spec.footprint) {
     const ax = body.x * a;
     const az = body.z * a;
-    for (const out of [outOfPosts(r.x + ax, r.z + az, rad, r.y), outOfCars(r.x + ax, r.z + az, rad, r.y, (x, z) => clear(x - ax, z - az))]) {
+    for (const out of [outOfPosts(r.x + ax, r.z + az, rad, r.y), outOfCars(r.x + ax, r.z + az, rad, r.y, (x, z) => clear(x - ax, z - az), own)]) {
       if (out && clear(r.x + out[0], r.z + out[1])) {
         r.x += out[0];
         r.z += out[1];

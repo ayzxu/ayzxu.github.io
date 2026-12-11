@@ -9,16 +9,17 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { buildVehicle, specFor, type Body, type Garage, type VehicleRig } from './vehicle';
+import { buildVehicle, specFor, type Garage, type Spec, type VehicleRig } from './vehicle';
 import { along, type RideState } from './drive';
 import { Particles } from './particles';
 import { SkidMarks } from './skids';
 import { onSnow, SNOW_MARK } from './snowy';
 import type { PlayerState } from './runner';
 import { sim } from './sim';
+import { jack } from './carjack';
 
 /** How wide each body's back tyres lay rubber (metres) */
-const TYRE = { sport: 0.15, scooter: 0.11, kart: 0.2, buggy: 0.07 } as const;
+const TYRE = { sport: 0.15, scooter: 0.11, kart: 0.2, buggy: 0.07, car: 0.22 } as const;
 
 /** Spark colours for each mini-turbo: none yet, blue, orange, purple */
 const TIER = ['#ffe6b0', '#3fa9ff', '#ff8a1f', '#c74bff'].map((c) => new THREE.Color(c));
@@ -50,7 +51,8 @@ export function Ride({
   useFrame((_, delta) => {
     const s = player.current;
     if (!s) return;
-    const r = s.ride;
+    // (while you drive a car you took, the ride waits where you left it)
+    const r = jack.bike ?? s.ride;
     const dt = Math.min(delta, 0.05);
     seat.current = rig.seat;
     if (sim.paused) return;
@@ -67,7 +69,7 @@ export function Ride({
     clock.current += dt;
     skids.tick(clock.current);
     tracks.tick(clock.current);
-    trail.emit(rig, r, garage.body, dt, modern ? 1 : 0.4, s.mode === 'ride');
+    trail.emit(rig, r, garage.body, dt, modern ? 1 : 0.4, s.mode === 'ride' && !jack.bike);
     sparks.update(dt);
   }, -1);
 
@@ -106,7 +108,7 @@ export class RideTrail {
 
   /** One frame: `glow` scales how bright the sparks are; `riding` is
       false for a ride left standing (it lays no rubber) */
-  emit(rig: VehicleRig, r: RideState, body: Body, dt: number, glow: number, riding: boolean) {
+  emit(rig: VehicleRig, r: RideState, body: Spec['body'], dt: number, glow: number, riding: boolean) {
     const { at, sparks, skids, tracks } = this;
     // rubber: a hard stop from speed, or any drift, on the ground; in snow,
     // a track pressed by every turn of the wheels instead

@@ -378,6 +378,39 @@ export function knockPerson(w: Person, vx: number, vz: number, hard: boolean) {
 }
 
 /**
+ * A car's driver thrown out of the door at (x, y, z) as you take the car,
+ * going (vx, vz): a cartoon tumble, head over heels, to land sprawled on
+ * the road, lie there a moment, pick themselves up and run off or shake a
+ * fist. The driver is one of the walkers furthest from you (somewhere out
+ * of sight, and about to be brought back nearer anyway), put on the
+ * nearest path so they walk back to it after. Null if nobody's free.
+ */
+export function ejectDriver(x: number, y: number, z: number, vx: number, vz: number, face: number): Person | null {
+  let w: Person | null = null;
+  for (const o of people) if (o.kind === 'walk' && !o.play && !floored(o) && (!w || o.far > w.far)) w = o;
+  if (!w) return null;
+  const net = network(false);
+  let spot = null;
+  for (const far of [8, 20, 45, 100]) if ((spot = spotAround(net, x, z, 0, far))) break;
+  if (!spot) return null;
+  placeWalker(w, net, spot.route, spot.d);
+  w.ox = x - w.rx;
+  w.oz = z - w.rz;
+  w.x = x;
+  w.z = z;
+  w.y = y;
+  w.yaw = face;
+  w.far = 0;
+  // out of the seat, not off the ground
+  w.hop = 0.45;
+  knockPerson(w, vx, vz, true);
+  // and more of a tumble than being run into: higher, spinning faster
+  w.vy = 4.4;
+  w.spinRate = Math.sign(w.spinRate || 1) * 7.5;
+  return w;
+}
+
+/**
  * Something solid (the ride, or you on foot) of radius r at (x, z), feet at
  * y, going (vx, vz): knock over (`hard`) or shove anyone it's run into.
  * Only those near the player are checked. How many it hit.

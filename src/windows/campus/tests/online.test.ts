@@ -1,0 +1,287 @@
+import { describe, expect, it } from 'vitest';
+import { CampusOnline, DELAY, roomAddress, stateOf } from '../online';
+import { cleanState, FLAG, readFromRoom, readFromVisitor, ROOMS, S, STATE_LENGTH, type State } from '../onlineProtocol';
+
+const still = (x = 0, z = 0, flags: number = FLAG.shown): State => {
+  const s = new Array(STATE_LENGTH).fill(0);
+  s[S.x] = x;
+  s[S.z] = z;
+  s[S.flags] = flags;
+  return s;
+};
+
+describe('what the room accepts', () => {
+  it('takes a good state, rounded', () => {
+    const s = still(1.23456, -7.891);
+    expect(cleanState(s)).toEqual([1.23, 0, -7.89, 0, 0, 0, FLAG.shown, 0, 0, 0, 0, 0, 0]);
+  });
+
+  it('turns away anything that is not a state', () => {
+    for (const bad of [null, 'hi', {}, [1, 2, 3], new Array(STATE_LENGTH).fill('1'), [...still().slice(0, 12), NaN], [...still().slice(0, 12), Infinity], [...still(), 0]])
+      expect(cleanState(bad)).toBeNull();
+  });
+
+  it('clamps numbers to sense', () => {
+    const s = still(1e9, -1e9);
+    s[S.speed] = 1e6;
+    s[S.flags] = 99999;
+    s[S.open] = 7;
+    s[S.facing] = 10;
+    const c = cleanState(s)!;
+    expect(c[S.x]).toBe(6000);
+    expect(c[S.z]).toBe(-6000);
+    expect(c[S.speed]).toBe(120);
+    expect(c[S.flags]).toBe(15);
+    expect(c[S.open]).toBe(1);
+    expect(Math.abs(c[S.facing])).toBeLessThanOrEqual(Math.PI);
+  });
+
+  it('ignores long or broken messages from a visitor', () => {
+    expect(readFromVisitor(JSON.stringify({ s: still(5, 5) }))).not.toBeNull();
+    expect(readFromVisitor('{')).toBeNull();
+    expect(readFromVisitor(JSON.stringify({ s: still(), pad: 'x'.repeat(1000) }))).toBeNull();
+    expect(readFromVisitor('null')).toBeNull();
+  });
+
+  it('checks what the room says', () => {
+    expect(readFromRoom('{"t":"bye","id":3}')).toEqual({ t: 'bye', id: 3 });
+    expect(readFromRoom('{"t":"join","id":3,"look":99}')).toBeNull();
+    expect(readFromRoom('{"t":"s","id":3,"s":[1]}')).toBeNull();
+    expect(readFromRoom('{"t":"evil"}')).toBeNull();
+    expect(readFromRoom('nope')).toBeNull();
+  });
+});
+
+/* --- the client, against a pretend room ------------------------------------------- */
+
+class FakeSocket {
+  readyState = 0;
+  sent: string[] = [];
+  closed = false;
+  onopen: ((e: unknown) => void) | null = null;
+  onmessage: ((e: { data: unknown }) => void) | null = null;
+  onclose: ((e: unknown) => void) | null = null;
+  onerror: ((e: unknown) => void) | null = null;
+  constructor(readonly url: string) {}
+  send(d: string) {
+    this.sent.push(d);
+  }
+  close() {
+    this.closed = true;
+    this.readyState = 3;
+  }
+  // the room's side
+  open() {
+    this.readyState = 1;
+    this.onopen?.({});
+  }
+  say(m: unknown) {
+    this.onmessage?.({ data: JSON.stringify(m) });
+  }
+  drop() {
+    this.readyState = 3;
+    this.onclose?.({});
+  }
+}
+
+function setup(firstRoom = 0) {
+  let t = 100;
+  const sockets: FakeSocket[] = [];
+  const waits: { f: () => void; s: number }[] = [];
+  const online = new CampusOnline({
+    url: 'https://campus.example.workers.dev/',
+    now: () => t,
+    open: (u) => {
+      const ws = new FakeSocket(u);
+      sockets.push(ws);
+      return ws;
+    },
+    later: (f, s) => {
+      const w = { f, s };
+      waits.push(w);
+      return () => waits.splice(waits.indexOf(w), 1);
+    },
+    firstRoom,
+  });
+  return {
+    online,
+    sockets,
+    waits,
+    tick: (dt: number) => (t += dt),
+    get t() {
+      return t;
+    },
+  };
+}
+
+describe('online play', () => {
+  it('finds the room at a ws address', () => {
+    expect(roomAddress('https://a.workers.dev/', 2)).toBe('wss://a.workers.dev/room/2');
+    expect(roomAddress('http://localhost:8787', 0)).toBe('ws://localhost:8787/room/0');
+    expect(roomAddress('wss://a.dev', 1)).toBe('wss://a.dev/room/1');
+  });
+
+  it('joins, lists the others, and drops those who leave', () => {
+    const r = setup();
+    r.online.start();
+    const ws = r.sockets[0];
+    ws.open();
+    ws.say({ t: 'hi', id: 7, look: 2, peers: [[3, 1, still(10, 10)], [4, 0, null]] });
+    expect(r.online.status).toBe('on');
+    expect(r.online.count).toBe(2);
+    ws.say({ t: 'join', id: 9, look: 5 });
+    expect(r.online.count).toBe(3);
+    ws.say({ t: 'bye', id: 3 });
+    expect([...r.online.peers.keys()].sort()).toEqual([4, 9]);
+  });
+
+  it('never lists itself', () => {
+    const r = setup();
+    r.online.start();
+    const ws = r.sockets[0];
+    ws.open();
+    ws.say({ t: 'hi', id: 7, look: 2, peers: [[7, 2, null]] });
+    ws.say({ t: 's', id: 7, s: still() });
+    expect(r.online.count).toBe(0);
+  });
+
+  it('sends often while moving and rarely while still', () => {
+    const r = setup();
+    r.online.start();
+    const ws = r.sockets[0];
+    ws.open();
+    ws.say({ t: 'hi', id: 1, look: 0, peers: [] });
+    const moving = still();
+    moving[S.speed] = 5;
+    for (let i = 0; i < 60; i++, r.tick(1 / 60)) r.online.offer(moving);
+    expect(ws.sent.length).toBeGreaterThanOrEqual(9);
+    expect(ws.sent.length).toBeLessThanOrEqual(11);
+    ws.sent.length = 0;
+    for (let i = 0; i < 300; i++, r.tick(1 / 60)) r.online.offer(still());
+    expect(ws.sent.length).toBeGreaterThanOrEqual(4);
+    expect(ws.sent.length).toBeLessThanOrEqual(6);
+    // what goes out is what the room accepts
+    expect(readFromVisitor(ws.sent[0])).not.toBeNull();
+  });
+
+  it('plays others back smoothly between their updates', () => {
+    const r = setup();
+    r.online.start();
+    const ws = r.sockets[0];
+    ws.open();
+    ws.say({ t: 'hi', id: 1, look: 0, peers: [[2, 0, null]] });
+    // they walk 1 m every tenth of a second
+    for (let i = 0; i <= 10; i++) {
+      ws.say({ t: 's', id: 2, s: still(i, 0) });
+      r.tick(0.1);
+    }
+    const out = still();
+    // shown DELAY behind the last update: between the 9th and 10th metre
+    r.tick(-0.1);
+    expect(r.online.sample(2, out)).toBe(true);
+    expect(out[S.x]).toBeCloseTo(10 - DELAY * 10, 1);
+    r.tick(0.05);
+    expect(r.online.sample(2, out)).toBe(true);
+    expect(out[S.x]).toBeCloseTo(10 - (DELAY - 0.05) * 10, 1);
+  });
+
+  it('turns the short way round', () => {
+    const r = setup();
+    r.online.start();
+    const ws = r.sockets[0];
+    ws.open();
+    ws.say({ t: 'hi', id: 1, look: 0, peers: [] });
+    const a = still();
+    a[S.facing] = 3.0;
+    const b = still();
+    b[S.facing] = -3.0;
+    ws.say({ t: 's', id: 2, s: a });
+    r.tick(0.1);
+    ws.say({ t: 's', id: 2, s: b });
+    r.tick(DELAY - 0.05);
+    const out = still();
+    r.online.sample(2, out);
+    // half way from 3.0 to -3.0 across π, not through 0
+    expect(Math.abs(out[S.facing])).toBeGreaterThan(3.0);
+  });
+
+  it('hides someone who stops being heard, or is riding', () => {
+    const r = setup();
+    r.online.start();
+    const ws = r.sockets[0];
+    ws.open();
+    ws.say({ t: 'hi', id: 1, look: 0, peers: [] });
+    ws.say({ t: 's', id: 2, s: still(0, 0, 0) });
+    const out = still();
+    r.tick(1);
+    expect(r.online.sample(2, out)).toBe(false);
+    ws.say({ t: 's', id: 2, s: still() });
+    r.tick(1);
+    expect(r.online.sample(2, out)).toBe(true);
+    r.tick(10);
+    expect(r.online.sample(2, out)).toBe(false);
+  });
+
+  it('tries the next room when one is full, and rests when all are', () => {
+    const r = setup(ROOMS - 1);
+    r.online.start();
+    for (let i = 0; i < ROOMS; i++) {
+      const ws = r.sockets[i];
+      expect(ws.url.endsWith(`/room/${(ROOMS - 1 + i) % ROOMS}`)).toBe(true);
+      ws.open();
+      ws.say({ t: 'full' });
+      expect(ws.closed).toBe(true);
+    }
+    expect(r.sockets.length).toBe(ROOMS);
+    expect(r.waits.length).toBe(1);
+    expect(r.waits[0].s).toBe(60);
+  });
+
+  it('reconnects after a drop, waiting longer each time', () => {
+    const r = setup();
+    r.online.start();
+    r.sockets[0].drop();
+    expect(r.waits[0].s).toBe(1);
+    r.waits.shift()!.f();
+    r.sockets[1].drop();
+    expect(r.waits[0].s).toBe(2);
+    r.waits.shift()!.f();
+    expect(r.sockets.length).toBe(3);
+    // in again: the next drop starts from a short wait
+    r.sockets[2].open();
+    r.sockets[2].say({ t: 'hi', id: 1, look: 0, peers: [] });
+    r.sockets[2].drop();
+    expect(r.waits[0].s).toBe(1);
+  });
+
+  it('stops for good when stopped', () => {
+    const r = setup();
+    r.online.start();
+    r.sockets[0].drop();
+    r.online.stop();
+    expect(r.waits.length).toBe(0);
+    expect(r.online.status).toBe('off');
+  });
+
+  it('describes the player as the room expects', () => {
+    const out = stateOf(
+      {
+        x: 1,
+        y: 2,
+        z: 3,
+        facing: 0.5,
+        speed: 4,
+        turnRate: 0,
+        airborne: true,
+        mode: 'walk',
+        showroom: false,
+        seat: null,
+        jet: { equipped: true, thrust: 0.5 },
+        glide: { on: true, open: 1, boost: 0, climb: 0.1, turn: 0.2, speed: 25 },
+      },
+      new Array(STATE_LENGTH).fill(0),
+    );
+    expect(out[S.flags]).toBe(FLAG.airborne | FLAG.jet | FLAG.gliding | FLAG.shown);
+    expect(cleanState(out)).not.toBeNull();
+  });
+});

@@ -24,6 +24,7 @@ import { launchQuery } from '../../lib/launchQuery';
 import CampusScene, { type HudEls } from './CampusScene';
 import { initialPlayer, parkBeside, type Mode, type PlayerState } from './runner';
 import { dismount, mount, syncRider } from './drive';
+import { carToTake, jack, leaveCar, resetJack, takeCar } from './carjack';
 import { CHESS_SEAT, CHESS_TABLE, LANDMARKS, floorAt, isFree, viewpointFor } from './world';
 import ChessIntro from './ChessIntro';
 import { LANE } from './carnival';
@@ -351,6 +352,8 @@ export default function CampusWindow() {
   // a link to a painted Fence opens in front of it
   const [sharedFence] = useState(() => decodePaint(launchQuery.get('fence')));
   const [first] = useState(() => {
+    // (no car of an earlier visit is still yours)
+    resetJack();
     const s = initialPlayer();
     if (opening) startAt(s, opening);
     else if (sharedFence) {
@@ -370,6 +373,10 @@ export default function CampusWindow() {
   const [nearFence, setNearFence] = useState(false);
   const [nearField, setNearField] = useState(false);
   const [nearChess, setNearChess] = useState(false);
+  /** by a car you could take, and in one you took */
+  const [nearCar, setNearCar] = useState(false);
+  const [inCar, setInCar] = useState(false);
+  useEffect(() => () => resetJack(), []);
   const [nearCourt, setNearCourt] = useState<NearCourt>(null);
   const hooping = useSyncExternalStore(subscribeMatch, () => match.on);
   const playingTennis = useSyncExternalStore(subscribeTennis, () => tennis.on);
@@ -399,7 +406,7 @@ export default function CampusWindow() {
   const selfUnlock = useRef(false);
   /** what the pointer-lock listener needs to know, kept current */
   const pauseable = useRef(true);
-  const hud = useRef<HudEls>({ speed: null, drift: null, fuel: null, fps: null, hop: null, hopSpeed: null, hopChain: null });
+  const hud = useRef<HudEls>({ speed: null, drift: null, fuel: null, fps: null, hop: null, hopSpeed: null, hopChain: null, online: null });
   const [race, setRace] = useState<Phase>('off');
   const root = useRef<HTMLDivElement>(null);
 
@@ -407,6 +414,7 @@ export default function CampusWindow() {
   const onNearFence = useCallback((near: boolean) => setNearFence(near), []);
   const onNearField = useCallback((near: boolean) => setNearField(near), []);
   const onNearChess = useCallback((near: boolean) => setNearChess(near), []);
+  const onNearCar = useCallback((near: boolean) => setNearCar(near), []);
   const onNearCourt = useCallback((near: NearCourt) => setNearCourt(near), []);
   // at the chess table: the Chess app opens on the desktop, the mouse freed for it
   // sat at the chess table, playing whoever's there
@@ -582,8 +590,13 @@ export default function CampusWindow() {
     setPanel(next);
     unlock();
     if (next === 'garage') {
-      // bring the ride over if it's been left across campus
       const s = player.current;
+      // (the garage is for your own ride: out of a car you took)
+      if (jack.car) {
+        getOff(s);
+        setMode('walk');
+      }
+      // bring the ride over if it's been left across campus
       if (s.mode === 'walk' && Math.hypot(s.ride.x - s.x, s.ride.z - s.z) > 10) Object.assign(s.ride, parkBeside(s.x, s.z, s.facing));
     }
   };
@@ -591,14 +604,53 @@ export default function CampusWindow() {
   /* --- Modes: on foot, riding, the flyover; the jetpack -------------------- */
   const focusView = () => root.current?.focus();
 
+  /** Off the ride, or out of a car you took */
+  const getOff = (s: PlayerState) => {
+    if (jack.car) leaveCar(s);
+    else dismount(s);
+    setInCar(false);
+  };
+
+  /** E: by a car, take it; otherwise on or off the ride (or out of the car) */
   const toggleRide = () => {
     const s = player.current;
     if (kick.phase !== 'off') endFieldGoal();
+    const car = s.mode === 'walk' && race === 'off' && !s.seat && !inGame ? carToTake(s) : null;
     if (s.mode === 'ride') {
-      dismount(s);
+      getOff(s);
+      setMode('walk');
+    } else if (car) {
+      takeCar(s, car);
+      setInCar(true);
+      setNearCar(false);
+      setMode('ride');
+    } else if (s.mode === 'walk') {
+      mount(s, specFor(garage));
+      setMode('ride');
+    }
+    focusView();
+  };
+  /** The Ride button: always your own ride, even beside a car */
+  const toggleOwnRide = () => {
+    const s = player.current;
+    if (kick.phase !== 'off') endFieldGoal();
+    if (s.mode === 'ride') {
+      getOff(s);
       setMode('walk');
     } else if (s.mode === 'walk') {
       mount(s, specFor(garage));
+      setMode('ride');
+    }
+    focusView();
+  };
+  const takeNearCar = () => {
+    const s = player.current;
+    const car = s.mode === 'walk' && race === 'off' && !s.seat && !inGame ? carToTake(s) : null;
+    if (car) {
+      if (kick.phase !== 'off') endFieldGoal();
+      takeCar(s, car);
+      setInCar(true);
+      setNearCar(false);
       setMode('ride');
     }
     focusView();
@@ -662,6 +714,7 @@ export default function CampusWindow() {
     endTennis();
     s.jet.equipped = false;
     setJetOn(false);
+    if (jack.car) getOff(s);
     startTrial(s);
     setMode('ride');
     setPanel(null);
@@ -676,7 +729,7 @@ export default function CampusWindow() {
 
   const switchMode = (next: Mode) => {
     const s = player.current;
-    if (s.mode === 'ride') dismount(s);
+    if (s.mode === 'ride') getOff(s);
     s.mode = next;
     setMode(next);
     focusView();
@@ -707,6 +760,8 @@ export default function CampusWindow() {
     const behind = graphics.view === 'behind';
     const floor = floorAt(v.x, v.z);
     const s = player.current;
+    // (a car you took stays on its road: you go on foot)
+    if (jack.car) getOff(s);
     const riding = s.mode === 'ride';
     Object.assign(s, {
       x: v.x,
@@ -1011,8 +1066,8 @@ export default function CampusWindow() {
     mode === 'fly'
       ? `${locked ? 'Move the mouse' : 'Click, then move the mouse'} to turn and climb · scroll to zoom`
       : mode === 'ride'
-        ? `${locked ? '' : 'Click to look around · '}W go · S brake · A D steer · hold Shift to drift, let go to boost · E get off${locked ? (full ? ' · Esc pauses' : ' · Esc frees the cursor') : ''}`
-        : `${locked ? '' : 'Click to look around · '}WASD run · Shift sprint · Space ${jetOn ? 'jump, hold to fly, Shift in the air to glide' : 'jump (hold it and swap A/D in the air to bhop)'} · ${hooping ? 'F shoot · Shift+F dunk · Q pass · Shift turbo · B leave' : playingTennis ? 'F topspin · Q slice · F→Q lob · Q→F drop · B leave' : nearCourt ? `F throw · B ${nearCourt === 'tennis' ? 'play tennis' : 'play 2-on-2'}` : 'F throw'} · E ride · J jetpack · V view · P photo · M ${muted ? 'unmute' : 'mute'}${locked ? (full ? ' · Esc pauses' : ' · Esc frees the cursor') : ''}`;
+        ? `${locked ? '' : 'Click to look around · '}W go · S brake · A D steer · hold Shift to drift, let go to boost · E ${inCar ? 'get out' : 'get off'}${locked ? (full ? ' · Esc pauses' : ' · Esc frees the cursor') : ''}`
+        : `${locked ? '' : 'Click to look around · '}${nearCar && race === 'off' && !inGame ? 'E take the car · ' : ''}WASD run · Shift sprint · Space ${jetOn ? 'jump, hold to fly, Shift in the air to glide' : 'jump (hold it and swap A/D in the air to bhop)'} · ${hooping ? 'F shoot · Shift+F dunk · Q pass · Shift turbo · B leave' : playingTennis ? 'F topspin · Q slice · F→Q lob · Q→F drop · B leave' : nearCourt ? `F throw · B ${nearCourt === 'tennis' ? 'play tennis' : 'play 2-on-2'}` : 'F throw'} · E ride · J jetpack · V view · P photo · M ${muted ? 'unmute' : 'mute'}${locked ? (full ? ' · Esc pauses' : ' · Esc frees the cursor') : ''}`;
 
   return (
     <div
@@ -1023,9 +1078,9 @@ export default function CampusWindow() {
       aria-roledescription="3D campus"
       aria-label={
         mode === 'walk'
-          ? 'Carnegie Mellon campus. Click to look around with the mouse; Escape gives the cursor back. Run with W A S D or the arrow keys, hold Shift to sprint, Space to jump (hold it and swap between A and D in the air to bunny hop, faster with every hop), F to throw a snowball (by a basketball court, B starts a 2-on-2: hold F and let go in the green to shoot, Q to pass, F on defence to steal, Space to block), E to ride, J for the jetpack (in the air with it on, Shift opens its wings to glide: look down to dive, up to climb, Space to boost), G for the garage, V to switch between the view from behind and first person, P for photo mode, M to mute.'
+          ? 'Carnegie Mellon campus. Click to look around with the mouse; Escape gives the cursor back. Run with W A S D or the arrow keys, hold Shift to sprint, Space to jump (hold it and swap between A and D in the air to bunny hop, faster with every hop), F to throw a snowball (by a basketball court, B starts a 2-on-2: hold F and let go in the green to shoot, Q to pass, F on defence to steal, Space to block), E to ride (or, beside a car on the road, to take it), J for the jetpack (in the air with it on, Shift opens its wings to glide: look down to dive, up to climb, Space to boost), G for the garage, V to switch between the view from behind and first person, P for photo mode, M to mute.'
           : mode === 'ride'
-            ? 'Carnegie Mellon campus, riding. W to go, S to brake, A and D to steer; hold Shift while steering to drift and let go to boost. E to get off.'
+            ? `Carnegie Mellon campus, ${inCar ? 'driving a car you took' : 'riding'}. W to go, S to brake, A and D to steer; hold Shift while steering to drift and let go to boost. E to ${inCar ? 'get out' : 'get off'}.`
             : 'Carnegie Mellon campus, flyover. Move the mouse to turn and climb; scroll to come closer.'
       }
       onKeyDown={onKeyDown}
@@ -1060,6 +1115,7 @@ export default function CampusWindow() {
           onNearFence={onNearFence}
           onNearField={onNearField}
           onNearChess={onNearChess}
+          onNearCar={onNearCar}
           onNearCourt={onNearCourt}
         />
       </Canvas>
@@ -1068,6 +1124,12 @@ export default function CampusWindow() {
         {!shooting && (
           <p className="campus-place" aria-live="polite">
             {mode === 'fly' ? 'Flyover' : place ?? 'Carnegie Mellon University'}
+            <span
+              className="campus-online"
+              ref={(el) => {
+                hud.current.online = el;
+              }}
+            />
           </p>
         )}
         {graphics.showFps && (
@@ -1135,9 +1197,14 @@ export default function CampusWindow() {
                   <option value={CARNIVAL}>Spring Carnival</option>
                 </select>
               </label>
+              {mode === 'walk' && nearCar && race === 'off' && !inGame && (
+                <button type="button" className="mac-button" onClick={takeNearCar}>
+                  Take car
+                </button>
+              )}
               {mode !== 'fly' && (
-                <button type="button" className="mac-button" onClick={toggleRide}>
-                  {mode === 'ride' ? 'Get off' : 'Ride'}
+                <button type="button" className="mac-button" onClick={toggleOwnRide}>
+                  {mode === 'ride' ? (inCar ? 'Get out' : 'Get off') : 'Ride'}
                 </button>
               )}
               {mode === 'walk' && (
@@ -1673,6 +1740,11 @@ export default function CampusWindow() {
                 </div>
               ) : mode === 'walk' ? (
                 <div className="campus-touch-buttons">
+                  {nearCar && race === 'off' && !inGame && (
+                    <button type="button" className="mac-button" onClick={takeNearCar}>
+                      Take car
+                    </button>
+                  )}
                   <button type="button" className="mac-button" {...holdKey('Space', () => (player.current.jump = true))}>
                     {jetOn ? 'Jump / fly' : 'Jump'}
                   </button>
@@ -1745,6 +1817,11 @@ export default function CampusWindow() {
                 </div>
               ) : (
                 <div className="campus-touch-buttons">
+                  {inCar && (
+                    <button type="button" className="mac-button" onClick={toggleOwnRide}>
+                      Get out
+                    </button>
+                  )}
                   <button type="button" className="mac-button" {...holdKey('Drift')}>
                     Drift
                   </button>

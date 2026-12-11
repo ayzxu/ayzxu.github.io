@@ -59,6 +59,7 @@ import { HumanCrowd, loadHumans } from './humans';
 import { airSteer, HOP_WINDOW, strafeGain } from './hop';
 import { flightPitch, foldWings, GLIDE_MIN_HEIGHT, openWings, stepGlide } from './glide';
 import { WingTrail } from './wingTrail';
+import { Visitors } from './Visitors';
 import { arena, flightAt } from './arena';
 import { SkidMarks } from './skids';
 import { paintCanvas, type FencePaint } from './fencePaint';
@@ -76,7 +77,8 @@ import { Sports } from './Sports';
 import { Stadium } from './Stadium';
 import { Ballgames, type NearCourt } from './Ballgames';
 import { CourtFx } from './CourtFx';
-import { stepTrial, trialInput } from './trialState';
+import { stepTrial, trial, trialInput } from './trialState';
+import { carToTake, carView, jack, stepLeft } from './carjack';
 import {
   CROWN_SHAPES,
   leafColour,
@@ -157,6 +159,8 @@ export type HudEls = {
   hop: HTMLElement | null;
   hopSpeed: HTMLElement | null;
   hopChain: HTMLElement | null;
+  /** how many others are on the campus with you, when online */
+  online: HTMLElement | null;
 };
 
 type SceneProps = {
@@ -173,6 +177,8 @@ type SceneProps = {
   onNearFence: (near: boolean) => void;
   onNearField: (near: boolean) => void;
   onNearChess: (near: boolean) => void;
+  /** by a car you could take */
+  onNearCar?: (near: boolean) => void;
   /** by a court free for a game: a basketball court or a tennis court */
   onNearCourt?: (near: NearCourt) => void;
 };
@@ -190,6 +196,7 @@ export default function CampusScene({
   onNearFence,
   onNearField,
   onNearChess,
+  onNearCar,
   onNearCourt,
 }: SceneProps) {
   const modern = theme === 'modern';
@@ -215,6 +222,7 @@ export default function CampusScene({
         onNearFence={onNearFence}
         onNearField={onNearField}
         onNearChess={onNearChess}
+        onNearCar={onNearCar}
       />
       <Atmosphere modern={modern} still={reducedMotion} graphics={graphics} season={season} quality={quality} player={player} light={light} />
       <Ground modern={modern} />
@@ -229,6 +237,7 @@ export default function CampusScene({
       <Carnival light={light} />
       <Ride player={player} garage={garage} seat={seat} modern={modern} />
       <Runner player={player} view={graphics.view} seat={seat} body={garage.body} />
+      <Visitors player={player} hud={hud} />
       <Ballgames player={player} onNearCourt={onNearCourt} />
       <CourtFx player={player} />
       <Snowballs player={player} />
@@ -1310,7 +1319,7 @@ function Runner({
     printClock.current += dt;
     prints.tick(printClock.current);
     // (lying inside a buggy, nobody sees them; lining up a kick, the camera's behind them)
-    rig.root.visible = (view === 'behind' || arena.on || s.mode === 'fly' || s.showroom || photo.on || fieldGoal.phase !== 'off' || !!s.seat) && !(s.mode === 'ride' && body === 'buggy');
+    rig.root.visible = (view === 'behind' || arena.on || s.mode === 'fly' || s.showroom || photo.on || fieldGoal.phase !== 'off' || !!s.seat) && !(s.mode === 'ride' && body === 'buggy') && !jack.car;
     // in photo mode, the runner holds the pose they were caught in
     if (photo.on) return;
 
@@ -1489,6 +1498,7 @@ type WalkerProps = {
   onNearFence: (near: boolean) => void;
   onNearField: (near: boolean) => void;
   onNearChess: (near: boolean) => void;
+  onNearCar?: (near: boolean) => void;
 };
 
 /** The shortest way round to an angle */
@@ -1618,12 +1628,13 @@ function lineUpKick(s: PlayerState, camera: THREE.Camera, look: THREE.Vector3, d
   camera.lookAt(look);
 }
 
-function Walker({ player, graphics, spec, reducedMotion, onPlace, onNearFence, onNearField, onNearChess }: WalkerProps) {
+function Walker({ player, graphics, spec: garageSpec, reducedMotion, onPlace, onNearFence, onNearField, onNearChess, onNearCar }: WalkerProps) {
   const { camera } = useThree();
   const lastPlace = useRef<string | null | undefined>(undefined);
   const lastNear = useRef(false);
   const lastField = useRef(false);
   const lastChess = useRef(false);
+  const lastCar = useRef(false);
   /** where the kick camera looks, eased */
   const kickLook = useRef(new THREE.Vector3());
   const since = useRef(1);
@@ -1634,6 +1645,8 @@ function Walker({ player, graphics, spec, reducedMotion, onPlace, onNearFence, o
   useFrame((_, delta) => {
     const s = player.current;
     if (!s) return;
+    // in a car you took, it drives as that car does
+    const spec = jack.spec ?? garageSpec;
     // the world's clock (this runs before everything else that moves)
     if (!sim.paused) sim.time += Math.min(delta, 0.05);
     const dt = Math.min(delta, 0.05);
@@ -1658,7 +1671,9 @@ function Walker({ player, graphics, spec, reducedMotion, onPlace, onNearFence, o
     const riding = s.mode === 'ride';
     const input = riding ? rideInput(s) : null;
     // in a buggy, the race says when the pushers may push
-    stepRide(s.ride, spec, input && spec.roll ? trialInput(input, s.ride) : input, dt);
+    stepRide(s.ride, spec, input && spec.roll ? trialInput(input, s.ride) : input, dt, jack.car);
+    // and a car you got out of rolls to a stop
+    stepLeft(dt);
     stepTrial(s, dt);
 
     // a field goal: only on foot (getting on the ride, or the flyover, ends it)
@@ -1981,7 +1996,9 @@ function Walker({ player, graphics, spec, reducedMotion, onPlace, onNearFence, o
         );
         camera.rotation.set(s.pitch - r.pitch * 0.8, s.yaw, r.lean * 0.7, 'YXZ');
       } else {
-        chase(camera, s, r.y + 1.3, s.zoom * 0.88 + Math.abs(r.speed) * 0.045, dt, r.airborne ? 5 : 12);
+        // (further back and higher for a car, the more so the bigger it is)
+        const view = jack.car ? carView(jack.car.type) : null;
+        chase(camera, s, r.y + (view ? view.aim : 1.3), s.zoom * 0.88 + (view ? view.back : 0) + Math.abs(r.speed) * 0.045, dt, r.airborne ? 5 : 12);
         camera.position.y += Math.sin(r.rolled * 2.3) * shake;
       }
       kick = THREE.MathUtils.smoothstep(Math.abs(r.speed), 8, spec.maxSpeed + 3) * 8 + (r.boost > 0 ? 6 : 0);
@@ -2057,6 +2074,12 @@ function Walker({ player, graphics, spec, reducedMotion, onPlace, onNearFence, o
       if (chess !== lastChess.current) {
         lastChess.current = chess;
         onNearChess(chess);
+      }
+      // by a car you could take, on foot (not in a game, a kick or a race)
+      const car = s.mode === 'walk' && !s.seat && !arena.on && fieldGoal.phase === 'off' && trial.phase === 'off' && !!carToTake(s);
+      if (car !== lastCar.current) {
+        lastCar.current = car;
+        onNearCar?.(car);
       }
     }
   }, -2);
