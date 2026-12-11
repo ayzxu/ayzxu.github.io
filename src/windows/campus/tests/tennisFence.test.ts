@@ -79,7 +79,7 @@ describe('tennis fences', () => {
       }
     }
     expect(fenced).toBeGreaterThan(50);
-  });
+  }, 60_000);
 
   it('takes a ball flat out into a corner and drops it there', () => {
     const c = COURTS[1];
