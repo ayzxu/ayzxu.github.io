@@ -4245,7 +4245,8 @@
 }
 
 .campus-settings,
-.campus-garage {
+.campus-garage,
+.campus-controls {
   width: 300px;
   /* (wider than the column on a small window: it grows to the left) */
   flex-shrink: 1;
@@ -4349,6 +4350,50 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+/* The controls page: each key, then what it does */
+.campus-controls section {
+  display: grid;
+  gap: 6px;
+}
+
+.campus-keys {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+}
+
+.campus-keys div {
+  display: grid;
+  grid-template-columns: 92px 1fr;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.campus-keys dt {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+
+.campus-keys dd {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.15;
+}
+
+.campus-keys kbd {
+  min-width: 18px;
+  padding: 0 4px;
+  border: 1px solid #000000;
+  box-shadow: 1px 1px 0 #000000;
+  background: #ffffff;
+  font-family: "VT323", monospace;
+  font-size: 16px;
+  line-height: 1.2;
+  text-align: center;
+  white-space: nowrap;
 }
 
 .campus-stats {

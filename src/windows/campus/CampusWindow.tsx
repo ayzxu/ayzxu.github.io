@@ -87,14 +87,11 @@ import {
   type TimeOfDay,
   type View,
 } from './graphics';
+import { CONTROLS_KEY, FULL_KEY, keyLabel, MOVE_KEYS, PHOTO_KEYS, type SectionId } from './controls';
+import { ControlsPanel } from './ControlsPanel';
 
 /* Coats of paint the Fence gets, one per press */
 
-const MOVE_KEYS = new Set([
-  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight',
-]);
-/** Photo mode's camera flies on these as well: up and down */
-const PHOTO_KEYS = new Set([...MOVE_KEYS, 'Space', 'KeyE', 'KeyQ', 'KeyC']);
 
 /** A field of view as the lens that gives it on a full-frame camera */
 const lens = (fov: number) => `${Math.round(12 / Math.tan((fov * Math.PI) / 360))} mm`;
@@ -219,7 +216,7 @@ function Toggle({ label, checked, onChange }: { label: string; checked: boolean;
 const VIEW_LABEL: Record<View, string> = { behind: 'Behind', eyes: 'First person' };
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 
-type Panel = 'settings' | 'garage' | 'paint' | null;
+type Panel = 'settings' | 'garage' | 'paint' | 'controls' | null;
 /** the Go to… entries for the chess table and the carnival */
 const CHESS = '__chess';
 const CARNIVAL = '__carnival';
@@ -883,6 +880,11 @@ export default function CampusWindow() {
     if (e.target !== e.currentTarget) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const s = player.current;
+    // O: full screen on or off, whatever you're doing
+    if (e.code === FULL_KEY) {
+      if (!e.repeat && canFull) toggleFull();
+      return;
+    }
     if (shooting) {
       if (e.code === 'KeyP') {
         if (!e.repeat) leavePhoto();
@@ -958,6 +960,9 @@ export default function CampusWindow() {
         return;
       case 'KeyG':
         if (!e.repeat) openPanel('garage');
+        return;
+      case CONTROLS_KEY:
+        if (!e.repeat) openPanel('controls');
         return;
       case 'KeyM':
         if (!e.repeat) setMuted((m) => !m);
@@ -1062,12 +1067,46 @@ export default function CampusWindow() {
   const q = QUALITY[graphics.quality];
   const stats = statsFor(garage);
 
-  const hint =
+  // the line along the bottom: only what matters here and now; every key is
+  // on the controls page (H)
+  const esc = locked ? (full ? 'Esc pauses' : 'Esc frees the cursor') : '';
+  // (muted, say so: nothing else on screen does)
+  const helpKey = `${muted ? 'M unmute · ' : ''}${keyLabel(CONTROLS_KEY)} controls`;
+  const hintParts =
     mode === 'fly'
-      ? `${locked ? 'Move the mouse' : 'Click, then move the mouse'} to turn and climb · scroll to zoom`
+      ? [locked ? 'Move the mouse to turn and climb' : 'Click, then move the mouse to turn and climb', helpKey, esc]
       : mode === 'ride'
-        ? `${locked ? '' : 'Click to look around · '}W go · S brake · A D steer · hold Shift to drift, let go to boost · E ${inCar ? 'get out' : 'get off'}${locked ? (full ? ' · Esc pauses' : ' · Esc frees the cursor') : ''}`
-        : `${locked ? '' : 'Click to look around · '}${nearCar && race === 'off' && !inGame ? 'E take the car · ' : ''}WASD run · Shift sprint · Space ${jetOn ? 'jump, hold to fly, Shift in the air to glide' : 'jump (hold it and swap A/D in the air to bhop)'} · ${hooping ? 'F shoot · Shift+F dunk · Q pass · Shift turbo · B leave' : playingTennis ? 'F topspin · Q slice · F→Q lob · Q→F drop · B leave' : nearCourt ? `F throw · B ${nearCourt === 'tennis' ? 'play tennis' : 'play 2-on-2'}` : 'F throw'} · E ride · J jetpack · V view · P photo · M ${muted ? 'unmute' : 'mute'}${locked ? (full ? ' · Esc pauses' : ' · Esc frees the cursor') : ''}`;
+        ? [locked ? '' : 'Click to look around', 'Shift drift', `E ${inCar ? 'get out' : 'get off'}`, helpKey, esc]
+        : [
+            locked ? '' : 'Click to look around',
+            nearCar && race === 'off' && !inGame ? 'E take the car' : '',
+            jetOn && !inGame ? 'Shift in the air to glide' : '',
+            inGame ? 'B leave the game' : nearCourt && race === 'off' ? `B ${nearCourt === 'tennis' ? 'play tennis' : 'play 2-on-2'}` : '',
+            nearField && kicking === 'off' && race === 'off' && !inGame ? 'K kick a field goal' : '',
+            nearChess && !inGame ? 'C play chess' : '',
+            helpKey,
+            esc,
+          ];
+  const hint = hintParts.filter(Boolean).join(' · ');
+  // the controls page opens on what you're doing now
+  const now: SectionId =
+    mode === 'fly'
+      ? 'fly'
+      : race !== 'off'
+        ? 'race'
+        : kicking !== 'off'
+          ? 'kick'
+          : hooping
+            ? 'hoops'
+            : playingTennis
+              ? touch
+                ? 'hoops'
+                : 'tennis'
+              : mode === 'ride'
+                ? 'ride'
+                : jetOn && !touch
+                  ? 'jet'
+                  : 'walk';
 
   return (
     <div
@@ -1078,10 +1117,10 @@ export default function CampusWindow() {
       aria-roledescription="3D campus"
       aria-label={
         mode === 'walk'
-          ? 'Carnegie Mellon campus. Click to look around with the mouse; Escape gives the cursor back. Run with W A S D or the arrow keys, hold Shift to sprint, Space to jump (hold it and swap between A and D in the air to bunny hop, faster with every hop), F to throw a snowball (by a basketball court, B starts a 2-on-2: hold F and let go in the green to shoot, Q to pass, F on defence to steal, Space to block), E to ride (or, beside a car on the road, to take it), J for the jetpack (in the air with it on, Shift opens its wings to glide: look down to dive, up to climb, Space to boost), G for the garage, V to switch between the view from behind and first person, P for photo mode, M to mute.'
+          ? 'Carnegie Mellon campus. Click to look around with the mouse; Escape gives the cursor back. Run with W A S D or the arrow keys, hold Shift to sprint, Space to jump (hold it and swap between A and D in the air to bunny hop, faster with every hop), F to throw a snowball (by a basketball court, B starts a 2-on-2: hold F and let go in the green to shoot, Q to pass, F on defence to steal, Space to block), E to ride (or, beside a car on the road, to take it), J for the jetpack (in the air with it on, Shift opens its wings to glide: look down to dive, up to climb, Space to boost), G for the garage, V to switch between the view from behind and first person, P for photo mode, M to mute. H opens the controls page with every key; O puts the view in full screen.'
           : mode === 'ride'
-            ? `Carnegie Mellon campus, ${inCar ? 'driving a car you took' : 'riding'}. W to go, S to brake, A and D to steer; hold Shift while steering to drift and let go to boost. E to ${inCar ? 'get out' : 'get off'}.`
-            : 'Carnegie Mellon campus, flyover. Move the mouse to turn and climb; scroll to come closer.'
+            ? `Carnegie Mellon campus, ${inCar ? 'driving a car you took' : 'riding'}. W to go, S to brake, A and D to steer; hold Shift while steering to drift and let go to boost. E to ${inCar ? 'get out' : 'get off'}. H for the controls, O for full screen.`
+            : 'Carnegie Mellon campus, flyover. Move the mouse to turn and climb; scroll to come closer. H for the controls, O for full screen.'
       }
       onKeyDown={onKeyDown}
       onKeyUp={onKeyUp}
@@ -1256,13 +1295,24 @@ export default function CampusWindow() {
               <button type="button" className="mac-button default" onClick={() => switchMode(mode === 'fly' ? 'walk' : 'fly')}>
                 {mode === 'fly' ? 'Return to ground' : 'Flyover'}
               </button>
+              <button
+                type="button"
+                className="mac-button campus-icon-button"
+                aria-expanded={panel === 'controls'}
+                aria-controls="campus-controls"
+                aria-label="Controls"
+                title={touch ? 'Controls' : `Controls (${keyLabel(CONTROLS_KEY)})`}
+                onClick={() => openPanel('controls')}
+              >
+                ?
+              </button>
               {canFull && (
                 <button
                   type="button"
                   className="mac-button campus-icon-button"
                   aria-pressed={full}
                   aria-label={full ? 'Leave full screen' : 'Full screen'}
-                  title={full ? 'Leave full screen' : 'Full screen'}
+                  title={`${full ? 'Leave full screen' : 'Full screen'}${touch ? '' : ` (${keyLabel(FULL_KEY)})`}`}
                   onClick={toggleFull}
                 >
                   <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden>
@@ -1275,6 +1325,20 @@ export default function CampusWindow() {
                 </button>
               )}
             </div>
+
+            {panel === 'controls' && (
+              <ControlsPanel
+                now={now}
+                touch={touch}
+                canFull={canFull}
+                full={full}
+                onFull={toggleFull}
+                onDone={() => {
+                  setPanel(null);
+                  focusView();
+                }}
+              />
+            )}
 
             {panel === 'paint' && (
               <div className="campus-panel campus-paint" id="campus-paint" role="dialog" aria-label="Paint the Fence">

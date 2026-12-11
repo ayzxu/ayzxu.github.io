@@ -1,0 +1,226 @@
+/* The controls page: every key and button in the campus, in one place, so the
+   view itself only needs a short line of what matters right now. Kept apart
+   from the window so a test can hold it against the keys the window binds. */
+
+/** Opens and closes the controls page */
+export const CONTROLS_KEY = 'KeyH';
+/** Puts the view in full screen, and takes it out again */
+export const FULL_KEY = 'KeyO';
+
+/** Walking, riding and photo mode's camera move on these */
+export const MOVE_KEYS = new Set([
+  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight',
+]);
+/** Photo mode's camera flies on these as well: up and down */
+export const PHOTO_KEYS = new Set([...MOVE_KEYS, 'Space', 'KeyE', 'KeyQ', 'KeyC']);
+
+/** The other keys the view answers to (its key handler's cases), besides
+    the two above: a new one belongs here and on the page below */
+export const ACTION_KEYS = [
+  'KeyK', 'KeyC', 'KeyB', 'KeyQ', 'KeyP', 'Space', 'KeyV', 'KeyE', 'KeyJ', 'KeyF', 'KeyG', 'KeyM', 'KeyR', 'Enter', 'Escape',
+] as const;
+
+/** How a key's code reads on the page */
+export const keyLabel = (code: string) =>
+  code.startsWith('Key')
+    ? code.slice(3)
+    : code.startsWith('Arrow')
+      ? { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→' }[code] ?? code
+      : code.startsWith('Shift')
+        ? 'Shift'
+        : code === 'Escape'
+          ? 'Esc'
+          : code;
+
+export type ControlRow = { keys: string[]; what: string };
+export type SectionId = 'window' | 'walk' | 'jet' | 'ride' | 'hoops' | 'tennis' | 'kick' | 'race' | 'fly' | 'photo';
+export type ControlSection = { id: SectionId; title: string; rows: ControlRow[] };
+
+const KEYBOARD: ControlSection[] = [
+  {
+    id: 'walk',
+    title: 'On foot',
+    rows: [
+      { keys: ['W', 'A', 'S', 'D'], what: 'Run (or the arrow keys)' },
+      { keys: ['Shift'], what: 'Sprint' },
+      { keys: ['Space'], what: 'Jump. Hold it and swap A and D in the air to bunny hop' },
+      { keys: ['Mouse'], what: 'Click the view, then move the mouse to look' },
+      { keys: ['Scroll'], what: 'Bring the camera in or out' },
+      { keys: ['F'], what: 'Throw a snowball (a click does too)' },
+      { keys: ['E'], what: 'Ride, or take a car you’re standing by' },
+      { keys: ['J'], what: 'Jetpack on or off' },
+      { keys: ['V'], what: 'View from behind or first person' },
+      { keys: ['G'], what: 'Garage' },
+      { keys: ['P'], what: 'Photo mode' },
+      { keys: ['M'], what: 'Sound off or on' },
+      { keys: ['B'], what: 'By a court: play 2-on-2 or tennis' },
+      { keys: ['K'], what: 'By the field: kick a field goal' },
+      { keys: ['C'], what: 'By the chess table: play chess' },
+    ],
+  },
+  {
+    id: 'jet',
+    title: 'Jetpack',
+    rows: [
+      { keys: ['Space'], what: 'Hold to fly' },
+      { keys: ['Shift'], what: 'In the air: open the wings to glide' },
+      { keys: ['Mouse'], what: 'Gliding: look down to dive, up to climb' },
+      { keys: ['Space'], what: 'Gliding: boost' },
+    ],
+  },
+  {
+    id: 'ride',
+    title: 'Riding and driving',
+    rows: [
+      { keys: ['W'], what: 'Go' },
+      { keys: ['S'], what: 'Brake' },
+      { keys: ['A', 'D'], what: 'Steer' },
+      { keys: ['Shift'], what: 'Hold while steering to drift, let go to boost' },
+      { keys: ['E'], what: 'Get off, or out of a car' },
+    ],
+  },
+  {
+    id: 'hoops',
+    title: '2-on-2',
+    rows: [
+      { keys: ['F'], what: 'Hold for a jumper, let go at the top' },
+      { keys: ['Shift', 'F'], what: 'Near the rim: dunk. On defence: shove' },
+      { keys: ['F'], what: 'On defence: swipe' },
+      { keys: ['Q'], what: 'Pass, or call for the ball' },
+      { keys: ['Shift'], what: 'Turbo' },
+      { keys: ['Space'], what: 'Jump to block' },
+      { keys: ['B'], what: 'Leave the game' },
+    ],
+  },
+  {
+    id: 'tennis',
+    title: 'Tennis',
+    rows: [
+      { keys: ['F'], what: 'Serve: toss, then F again at the top' },
+      { keys: ['F'], what: 'Topspin' },
+      { keys: ['Q'], what: 'Slice' },
+      { keys: ['F', 'Q'], what: 'F then Q: lob. Q then F: drop shot. Both: flat' },
+      { keys: ['W', 'A', 'S', 'D'], what: 'Aim' },
+      { keys: ['B'], what: 'Leave the game' },
+    ],
+  },
+  {
+    id: 'kick',
+    title: 'Field goal',
+    rows: [
+      { keys: ['A', 'D'], what: 'Aim (or the mouse)' },
+      { keys: ['W', 'S'], what: 'Move the ball in or back' },
+      { keys: ['Space'], what: 'Start the meter, then set the power (a click does too)' },
+      { keys: ['K'], what: 'Done kicking' },
+    ],
+  },
+  {
+    id: 'race',
+    title: 'Buggy race',
+    rows: [
+      { keys: ['W'], what: 'Push up the hills' },
+      { keys: ['A', 'D'], what: 'Steer' },
+      { keys: ['R'], what: 'Start the race again' },
+    ],
+  },
+  {
+    id: 'fly',
+    title: 'Flyover',
+    rows: [
+      { keys: ['Mouse'], what: 'Turn and climb' },
+      { keys: ['Scroll'], what: 'Come closer or go higher' },
+    ],
+  },
+  {
+    id: 'photo',
+    title: 'Photo mode',
+    rows: [
+      { keys: ['W', 'A', 'S', 'D'], what: 'Fly the camera' },
+      { keys: ['Space'], what: 'Up' },
+      { keys: ['Q'], what: 'Down' },
+      { keys: ['Shift'], what: 'Faster' },
+      { keys: ['Scroll'], what: 'Zoom' },
+      { keys: ['Enter'], what: 'Take the photo (a click does too)' },
+      { keys: ['P'], what: 'Leave photo mode (or Esc)' },
+    ],
+  },
+];
+
+const TOUCH: ControlSection[] = [
+  {
+    id: 'walk',
+    title: 'On foot',
+    rows: [
+      { keys: ['Stick'], what: 'Run. Push it to the edge to sprint' },
+      { keys: ['Drag'], what: 'Drag the view to look around' },
+      { keys: ['Jump'], what: 'Jump' },
+      { keys: ['Throw'], what: 'Throw a snowball' },
+      { keys: ['Ride'], what: 'Get on your ride' },
+      { keys: ['Take car'], what: 'Take the car you’re standing by' },
+      { keys: ['Jetpack'], what: 'Jetpack on or off, then Jump / fly and Glide' },
+    ],
+  },
+  {
+    id: 'ride',
+    title: 'Riding and driving',
+    rows: [
+      { keys: ['Stick'], what: 'Push up to go, down to brake, sideways to steer' },
+      { keys: ['Drift'], what: 'Hold while steering to drift, let go to boost' },
+      { keys: ['Get off'], what: 'Get off, or out of a car' },
+    ],
+  },
+  {
+    id: 'hoops',
+    title: '2-on-2 and tennis',
+    rows: [
+      { keys: ['Shoot', 'Pass', 'Turbo'], what: 'Basketball' },
+      { keys: ['Topspin', 'Slice'], what: 'Tennis' },
+    ],
+  },
+  {
+    id: 'photo',
+    title: 'Photo mode',
+    rows: [
+      { keys: ['Drag'], what: 'Look' },
+      { keys: ['Stick'], what: 'Fly the camera' },
+      { keys: ['Up', 'Down'], what: 'Up and down' },
+    ],
+  },
+];
+
+/** The window's own keys: the page, full screen, and the cursor */
+function windowSection(canFull: boolean): ControlSection {
+  return {
+    id: 'window',
+    title: 'Window',
+    rows: [
+      { keys: [keyLabel(CONTROLS_KEY)], what: 'This page' },
+      canFull
+        ? { keys: [keyLabel(FULL_KEY)], what: 'Full screen on or off' }
+        : { keys: [keyLabel(FULL_KEY)], what: 'Full screen (this browser doesn’t allow it)' },
+      { keys: ['Esc'], what: 'Free the cursor. In full screen: pause' },
+    ],
+  };
+}
+
+/** On a phone or tablet: the corner button, where full screen is allowed */
+function touchWindow(canFull: boolean): ControlSection {
+  return {
+    id: 'window',
+    title: 'Screen',
+    rows: [
+      canFull
+        ? { keys: ['Full screen'], what: 'The corner button fills the screen, and gives it back' }
+        : { keys: ['Turn sideways'], what: 'This browser doesn’t let a page fill the screen, so turn the phone for the most room' },
+    ],
+  };
+}
+
+/** The page's sections, what you're doing now first. On touch, the buttons
+    and the stick; full screen only where the browser allows it. */
+export function controlsPage(now: SectionId, touch: boolean, canFull: boolean): ControlSection[] {
+  const list = touch ? [...TOUCH, touchWindow(canFull)] : [...KEYBOARD, windowSection(canFull)];
+  const at = list.findIndex((s) => s.id === now);
+  if (at > 0) list.unshift(...list.splice(at, 1));
+  return list;
+}
