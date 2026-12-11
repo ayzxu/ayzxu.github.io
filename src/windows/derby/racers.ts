@@ -76,7 +76,7 @@ export const RIVALS: RacerProfile[] = [
   {
     id: 'builder',
     name: 'Booth Builder',
-    note: 'Two weeks of hammering on the Mall',
+    note: 'Two weeks of hammering on the CFA lot',
     garage: { body: 'kart', wheels: 'standard', paint: 'tartan' },
     figure: { outfit: 'shirt', sex: 'male', skin: '#77492f', hair: '#17120e', top: '#7c2a2a', bottom: '#6b6458', heavy: 0.35 },
     driving: { skill: 0.88, drift: 0.45, lane: -0.4, wobble: 1.3 },
