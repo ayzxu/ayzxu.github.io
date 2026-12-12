@@ -5,7 +5,7 @@
    arms. The Walker and the Runner (CampusScene.tsx) read it each frame.
    No THREE here beyond plain numbers, so the games stay testable. */
 
-export type ArenaPose = 'none' | 'ballUp' | 'dunk' | 'forehand' | 'backhand' | 'serve' | 'toss' | 'charge';
+export type ArenaPose = 'none' | 'ballUp' | 'dunk' | 'cheer' | 'forehand' | 'backhand' | 'serve' | 'toss' | 'charge';
 
 export type ArenaFlight = {
   x0: number;
