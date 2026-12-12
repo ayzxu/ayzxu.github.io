@@ -3370,6 +3370,20 @@
   pointer-events: none;
 }
 
+/* The song a busker near you is playing, under the place's name */
+.campus-music {
+  display: block;
+  margin-top: 3px;
+  font-size: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.campus-music[hidden] {
+  display: none;
+}
+
 /* The buttons, and under them whichever panel is open: one column, so the
    panel clears the buttons however many rows they wrap to */
 .campus-side {

@@ -21,6 +21,7 @@ import { HumanCrowd, Joint, loadHumans, type HumanSet } from './humans';
 import type { PlayerState } from './runner';
 import { sim, stepOf } from './sim';
 import { joinGames, PLAY_ROOM, sportPose } from './fieldPlay';
+import { BUSK_ROOM, buskPose, joinBuskers } from './busking';
 
 /** People further than this aren't drawn */
 const DRAW = 230;
@@ -210,6 +211,7 @@ function poseOf(w: Person, t: number, out: Pose, hipY = HIP[1]): Pose {
   }
 
   if (w.play) sportPose(w, out);
+  if (w.busk) buskPose(w, t, out);
   const jig = (k: number) => Math.sin(t * k + seed);
   switch (w.react) {
     case Act.Dodge:
@@ -279,7 +281,7 @@ export function Crowd({ player, walkers, near, still }: Props) {
   const kit = useMemo(() => {
     const geos = parts();
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, envMapIntensity: 0.5 });
-    const max = walkers + GROUP_ROOM + PLAY_ROOM;
+    const max = walkers + GROUP_ROOM + PLAY_ROOM + BUSK_ROOM;
     const white = new THREE.Color(1, 1, 1);
     const make = (geo: THREE.BufferGeometry, n: number, shadow = true) => {
       const m = new THREE.InstancedMesh(geo, mat, n);
@@ -335,6 +337,7 @@ export function Crowd({ player, walkers, near, still }: Props) {
     if (!s) return;
     populate(walkers, s.x, s.z);
     joinGames();
+    joinBuskers();
     ready.current = true;
     return () => {
       people.length = 0;
@@ -408,6 +411,7 @@ export function Crowd({ player, walkers, near, still }: Props) {
       const L = w.look;
       const model = human ? Math.floor(L.body * human.models.length) : -1;
       const sk = human ? human.models[model].skeleton : null;
+      if (w.busk) w.busk.sk = sk;
       poseOf(w, t, pose, sk ? sk.hip[1] : HIP[1]);
       // the figures are made at their own heights, so vary them less
       const size = sk ? 1 + (L.size - 1) * 0.6 : L.size;
@@ -417,6 +421,11 @@ export function Crowd({ player, walkers, near, still }: Props) {
       tmp.e.set(pose.lean - f * w.fallBack * (Math.PI / 2), w.yaw + w.spin, 0, 'YXZ');
       tmp.q.setFromEuler(tmp.e);
       tmp.base.compose(tmp.v.set(w.x, w.y + w.hop + (pose.lift * (1 - f) + 0.12 * f) * size, w.z), tmp.q, tmp.sc.setScalar(size));
+      if (w.busk) {
+        // for the instrument in their hands (Buskers.tsx)
+        w.busk.frame.copy(tmp.base);
+        w.busk.seen = sim.time;
+      }
 
       const pants = palette.pants[L.pants];
       const shirt = palette.shirts[L.shirt];
