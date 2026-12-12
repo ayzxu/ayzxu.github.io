@@ -49,6 +49,7 @@ import { bumpPeople, outOfPeople } from './crowdSim';
 import { Traffic } from './Traffic';
 import { Crowd } from './Crowd';
 import { Shatter } from './Shatter';
+import { Buskers } from './Buskers';
 import { Sound } from './Sound';
 import { sfx } from './sfx';
 import { sim } from './sim';
@@ -163,6 +164,8 @@ export type HudEls = {
   hopChain: HTMLElement | null;
   /** how many others are on the campus with you, when online */
   online: HTMLElement | null;
+  /** the song a busker near you is playing */
+  music: HTMLElement | null;
 };
 
 type SceneProps = {
@@ -251,6 +254,7 @@ export default function CampusScene({
       {modern && quality.grass > 0 && season !== 'winter' && <Grass count={quality.grass} still={reducedMotion} season={season} />}
       <HudFeed player={player} hud={hud} />
       <Sound player={player} garage={garage} light={light} volume={volume} />
+      <Buskers hud={hud} volume={volume * graphics.music} />
       <Anisotropy level={graphics.aniso} modern={modern} garage={garage} />
       {modern ? <ModernEffects quality={quality} light={light} finish={finish} /> : <OneBitEffects finish={finish} />}
     </>

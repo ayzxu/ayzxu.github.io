@@ -403,7 +403,7 @@ export default function CampusWindow() {
   const selfUnlock = useRef(false);
   /** what the pointer-lock listener needs to know, kept current */
   const pauseable = useRef(true);
-  const hud = useRef<HudEls>({ speed: null, drift: null, fuel: null, fps: null, hop: null, hopSpeed: null, hopChain: null, online: null });
+  const hud = useRef<HudEls>({ speed: null, drift: null, fuel: null, fps: null, hop: null, hopSpeed: null, hopChain: null, online: null, music: null });
   const [race, setRace] = useState<Phase>('off');
   const root = useRef<HTMLDivElement>(null);
 
@@ -1188,6 +1188,13 @@ export default function CampusWindow() {
                 hud.current.online = el;
               }}
             />
+            <span
+              className="campus-music"
+              hidden
+              ref={(el) => {
+                hud.current.music = el;
+              }}
+            />
           </p>
         )}
         {graphics.showFps && (
@@ -1571,6 +1578,14 @@ export default function CampusWindow() {
                   max={100}
                   format={(v) => (v ? `${v}%` : 'Off')}
                   onChange={(v) => setCampusGraphics({ volume: v / 100 })}
+                />
+                <Slider
+                  label="Buskers' music"
+                  value={Math.round(graphics.music * 100)}
+                  min={0}
+                  max={100}
+                  format={(v) => (v ? `${v}%` : 'Off')}
+                  onChange={(v) => setCampusGraphics({ music: v / 100 })}
                 />
 
                 <p className="campus-panel-title">Controls</p>

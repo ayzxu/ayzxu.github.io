@@ -17,6 +17,7 @@ import { CAR_TYPES, carAt } from './trafficSim';
 import type { PlayerState } from './runner';
 import { sfx } from './sfx';
 import type { Play } from './fieldPlay';
+import type { Busk } from './busking';
 
 export const SKINS = ['#f3d6c1', '#eac0a0', '#d9a57f', '#c08a62', '#9b6744', '#77492f', '#55331f'];
 export const HAIRS = ['#17120e', '#2b1d15', '#47301f', '#6a4a2c', '#a47a48', '#d3b27c', '#8c8c8c', '#7c321e'];
@@ -125,6 +126,8 @@ export type Person = {
   seed: number;
   /** a player on the fields: their spot is moved by fieldPlay.ts */
   play?: Play;
+  /** playing music at a spot, or sat listening (busking.ts) */
+  busk?: Busk;
 };
 
 /** Everyone on campus now (Crowd.tsx fills this and steps it) */

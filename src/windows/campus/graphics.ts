@@ -48,6 +48,8 @@ export type CampusGraphics = {
   showFps: boolean;
   /** 0 silent … 1 full */
   volume: number;
+  /** the buskers' music, against the rest: 0 off … 1 full */
+  music: number;
 };
 
 export type QualitySpec = {
@@ -132,6 +134,7 @@ function defaults(): CampusGraphics {
     clouds: true,
     showFps: false,
     volume: 0.7,
+    music: 0.7,
   };
 }
 
@@ -161,6 +164,7 @@ function load(): CampusGraphics {
       clouds: bool(saved.clouds, base.clouds),
       showFps: bool(saved.showFps, base.showFps),
       volume: clampTo(saved.volume, 0, 1, base.volume),
+      music: clampTo(saved.music, 0, 1, base.music),
     };
   } catch {
     return base;
