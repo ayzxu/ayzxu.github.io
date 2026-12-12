@@ -166,6 +166,14 @@ const BODY_TONE: Record<Spec['body'], { base: number; span: number; wave: Oscill
   buggy: { base: 30, span: 60, wave: 'sine', sub: 'sine', bright: 0 },
 };
 
+/* How loud flying is: the jetpack's roar at full thrust, its whoomph as it
+   lights, and the wind's rush and whistle at speed (about half what they
+   were: flying drowned out everything else) */
+const JET_LOUD = 0.17;
+const IGNITE_LOUD = 0.6;
+const RUSH_LOUD = 0.2;
+const WHISTLE_LOUD = 0.14;
+
 class Soundscape {
   readonly synth = new Synth();
   private engine: Engine;
@@ -421,7 +429,7 @@ class Soundscape {
     /* the jetpack */
     const thrust = s.jet.thrust;
     this.jet.voice.at(s.x, s.y + 1.1, s.z);
-    level(this.jet.voice, thrust * 0.34, t, 0.03);
+    level(this.jet.voice, thrust * JET_LOUD, t, 0.03);
     param(this.jet.hiss.frequency, 500 + thrust * 2200 * (0.85 + this.synth.rand() * 0.3), t, 0.02);
 
     /* wind, from how fast the camera moves and how high it is */
@@ -429,9 +437,9 @@ class Soundscape {
     w.gust = clamp(w.gust + (this.synth.rand() - 0.5) * dt * 1.6, 0.6, 1.4);
     const rush = smooth(this.camSpeed, 3, 40);
     const breeze = 0.025 + 0.07 * smooth(height, 15, 220);
-    level(w.voice, (breeze + rush * 0.32) * w.gust, t, 0.12);
+    level(w.voice, (breeze + rush * RUSH_LOUD) * w.gust, t, 0.12);
     param(w.band.frequency, 260 + this.camSpeed * 16 + (w.gust - 1) * 120, t, 0.1);
-    level(w.whistleGain, smooth(this.camSpeed, 18, 45) * 0.25, t, 0.2);
+    level(w.whistleGain, smooth(this.camSpeed, 18, 45) * WHISTLE_LOUD, t, 0.2);
     param(w.whistle.frequency, 700 + this.camSpeed * 18 * w.gust, t, 0.15);
 
     /* the city's hum, the crickets at night, birds by day (not up in the air) */
@@ -821,8 +829,8 @@ class Soundscape {
     const sy = this.synth;
     const t = sy.now + 0.005;
     const p = sy.place(x, y, z, 4);
-    sy.burst(p, t, { type: 'lowpass', f: 700, f2: 2600, gain: 0.26, decay: 0.16, brown: true });
-    sy.crackle(p, t, 4, 0.08, 1500, 4000, 0.05);
+    sy.burst(p, t, { type: 'lowpass', f: 700, f2: 2600, gain: 0.26 * IGNITE_LOUD, decay: 0.16, brown: true });
+    sy.crackle(p, t, 4, 0.08, 1500, 4000, 0.05 * IGNITE_LOUD);
     this.release(p, 0.4);
   }
 

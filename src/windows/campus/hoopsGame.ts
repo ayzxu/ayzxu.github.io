@@ -20,7 +20,12 @@
    skip, before whoever didn't touch it last checks it at the top. You and
    they can run a few metres past the lines and no further. A ball that's
    lost (gone wild, stuck where nobody can reach, or broken) is brought
-   back too. */
+   back too.
+
+   A made basket gets a short scene of its own: a moment watching it drop,
+   then a cut to whoever scored, close in with the rim behind them, as they
+   leap and spin (you) or hop about (them) and their teammate comes over.
+   It's skippable the same way as the out-of-bounds one. */
 
 import { Act, knockPerson, people, SHIRTS, type Person } from './crowdSim';
 import { floorAt, PITCHES } from './world';
@@ -45,6 +50,9 @@ export const APRON = 3;
 /** the out-of-bounds scene: its longest, and when it can be skipped */
 export const OUT_SCENE = 2.4;
 const SKIP_AFTER = 0.3;
+/** a made basket's scene: when it cuts to the scorer, and when it's over */
+export const CELEBRATE_CUT = 0.45;
+export const CELEBRATE = 2.9;
 /** a loose ball nobody's got to in this long is a held ball */
 const STUCK = 8;
 /** the court camera's field of view, on a wide screen and a tall one */
@@ -128,6 +136,10 @@ type Match = {
   placeYou: [number, number] | null;
   /** the ball gone out: where it crossed, the way it went, the camera's spot */
   out: { x: number; z: number; dx: number; dz: number; cx: number; cz: number } | null;
+  /** a made basket's scene: who scored, which way the camera swings round
+      (and they spin), whether it's cut to them yet, how many jumps so far,
+      and whether their teammate's hopped with them */
+  celebrate: { who: Who; swing: 1 | -1; cut: boolean; jumps: number; pal: boolean } | null;
   /** the ball's vertical speed last frame (a bounce flips it) */
   lastVy: number;
   banner: { text: string; tone: 'good' | 'bad' | 'info' | 'big'; id: number } | null;
@@ -172,6 +184,7 @@ export const match: Match = {
   shoved: null,
   placeYou: null,
   out: null,
+  celebrate: null,
   lastVy: 0,
   banner: null,
   winner: null,
@@ -436,6 +449,7 @@ export function endMatch() {
   match.banner = null;
   match.placeYou = null;
   match.out = null;
+  match.celebrate = null;
   changed();
 }
 
@@ -468,6 +482,7 @@ function enter(phase: Phase) {
   arena.face = null;
   setPose('none');
   if (phase !== 'out') match.out = null;
+  match.celebrate = null;
   if (phase === 'check' || phase === 'intro') {
     match.holder = null;
     match.clear = false;
@@ -524,6 +539,44 @@ function placeOutCamera() {
   c.fov = clamp(want * (tall ? 1.45 : 1), 22, tall ? FOV_TALL : FOV);
 }
 
+/** A made basket: close on whoever scored, the rim behind them, swinging
+    slowly round */
+function placeCelebrateCamera(you: YouInput) {
+  const c = match.celebrate!;
+  const [x, z] = posOf(c.who, you);
+  const up = c.who === 'you' ? Math.max(0, you.up) : c.who.hop;
+  const [a, b] = toLocal(x, z);
+  // out from the rim through them (straight out, right under it)
+  let ua = 1;
+  let ub = 0;
+  const l = Math.hypot(a, b);
+  if (l > 1.5) {
+    ua = a / l;
+    ub = b / l;
+  }
+  const r = c.swing * (0.3 + (match.t - CELEBRATE_CUT) * 0.14);
+  const ra = ua * Math.cos(r) - ub * Math.sin(r);
+  const rb = ua * Math.sin(r) + ub * Math.cos(r);
+  const tall = arena.aspect > 0 && arena.aspect < 1;
+  const back = tall ? 5.4 : 4.4;
+  let [cx, cz] = toWorld(a + ra * back, b + rb * back);
+  const keep = intoApron(cx, cz);
+  if (keep) [cx, cz] = keep;
+  const cam = arena.cam;
+  cam.x = cx;
+  cam.z = cz;
+  cam.y = frame.floor + (tall ? 2.4 : 2.0);
+  cam.lx = x;
+  cam.lz = z;
+  cam.ly = frame.floor + 1.3 + up * 0.6;
+  cam.fov = tall ? 56 : 42;
+  if (!c.cut) {
+    c.cut = true;
+    arena.cut = true;
+    changed();
+  }
+}
+
 /* --- One frame --------------------------------------------------------------------------- */
 
 export function stepMatch(dt: number, you: YouInput) {
@@ -553,6 +606,7 @@ export function stepMatch(dt: number, you: YouInput) {
     if (match.phase === 'live' || match.phase === 'out') enter('check');
   }
   if (match.phase === 'out') placeOutCamera();
+  else if (match.celebrate && match.t >= CELEBRATE_CUT) placeCelebrateCamera(you);
   else placeCamera(you);
 
   // turbo: Shift burns it, it comes back slowly; red hot, it never runs out
@@ -577,9 +631,14 @@ export function stepMatch(dt: number, you: YouInput) {
     case 'out':
       stepOut(dt, you);
       break;
-    case 'scored':
+    case 'scored': {
+      const c = match.celebrate;
       stepLoiter(dt, you);
-      if (match.t > 1.9) {
+      if (c) stepCelebrate(you);
+      const skip = !!c?.cut && match.t > CELEBRATE_CUT + SKIP_AFTER && (you.press || you.pass || !!you.skip);
+      if (match.t > (c ? CELEBRATE : 1.9) || skip) {
+        // from the scorer, cut straight back to the court
+        if (c?.cut) arena.cut = true;
         if (match.winner) {
           enter('over');
           sfx('buzzer', h.x, h.y, h.z);
@@ -589,6 +648,7 @@ export function stepMatch(dt: number, you: YouInput) {
         } else enter('check');
       }
       break;
+    }
     case 'over':
       stepLoiter(dt, you);
       for (const w of players()) {
@@ -648,6 +708,12 @@ function stepCheck(dt: number, you: YouInput) {
 }
 
 function stepLoiter(dt: number, you: YouInput) {
+  // a made basket's scene: the scorer stays put, facing the camera, and
+  // their teammate comes over to them
+  const c = match.celebrate;
+  const star = c && c.cut ? c.who : null;
+  const pal = star ? teammateOf(star) : null;
+  const [sx, sz] = star ? posOf(star, you) : [you.x, you.z];
   for (const w of players()) {
     const p = w.play!;
     const at = match.spots.get(w) ?? toWorld(rand(1.5, 5), rand(-3, 3));
@@ -655,7 +721,27 @@ function stepLoiter(dt: number, you: YouInput) {
     p.tx = at[0];
     p.tz = at[1];
     p.speed = 2.4;
-    p.face = yawTo(w.x, w.z, you.x, you.z);
+    p.face = yawTo(w.x, w.z, sx, sz);
+    if (w === star) {
+      p.tx = w.x;
+      p.tz = w.z;
+      p.speed = 0;
+      p.face = yawTo(w.x, w.z, arena.cam.x, arena.cam.z);
+    } else if (w === pal) {
+      const dx = w.x - sx;
+      const dz = w.z - sz;
+      const d = Math.hypot(dx, dz) || 1;
+      p.tx = sx + (dx / d) * 1.1;
+      p.tz = sz + (dz / d) * 1.1;
+      p.speed = 4.5;
+      // there: a hop with them
+      if (d < 1.6 && !c!.pal && free(w)) {
+        c!.pal = true;
+        setMove(w, 'cheer');
+        w.vy = 2.6;
+        w.hop = 0.01;
+      }
+    }
     steer(w, dt);
     fence(w);
     if (p.move !== 'cheer') setMove(w, 'none');
@@ -1439,9 +1525,45 @@ function scoredOn(b: Ball) {
   if (won) match.winner = side;
   enter('scored');
   match.poss = side === 'us' ? 'them' : 'us';
+  match.celebrate = { who: by ?? (side === 'us' ? 'you' : match.opp[0]), swing: Math.random() < 0.5 ? 1 : -1, cut: false, jumps: 0, pal: false };
   const call = shot?.dunk ? pick(['SLAM!', 'THROWN DOWN!', 'RIM ROCKED!', 'HAMMERED HOME!']) : points === 3 ? pick(['From way out!', 'Splash! +3', 'Deep three!']) : pick(['Swish!', 'Bucket!', 'Count it!']);
   const who = name && !shot?.dunk ? `${name}: ` : '';
   say(won ? `Game! ${call}` : heat || `${who}${call}`, side === 'us' ? 'big' : 'bad');
+}
+
+/** A made basket's scene, once it's cut to them: you leap and spin with
+    your arms up; one of them hops about */
+function stepCelebrate(you: YouInput) {
+  const c = match.celebrate!;
+  if (!c.cut) return;
+  const w = c.who;
+  if (w === 'you') {
+    // (still coming down from a dunk: once you're down)
+    if (!c.jumps && !arena.flight && you.up < 0.05) {
+      c.jumps = 1;
+      arena.flight = {
+        x0: you.x,
+        y0: you.y,
+        z0: you.z,
+        x1: you.x,
+        y1: you.y,
+        z1: you.z,
+        peak: 1.1,
+        t: 0,
+        T: 0.85,
+        spin: c.swing,
+        flip: 0,
+        face: yawTo2(you.x, you.z, arena.cam.x, arena.cam.z),
+      };
+      setPose('cheer');
+      sfx('jump', you.x, you.y, you.z, 1.2);
+    }
+  } else if (c.jumps < 2 && match.t > CELEBRATE_CUT + 0.1 + c.jumps * 0.9 && free(w)) {
+    c.jumps++;
+    setMove(w, 'cheer');
+    w.vy = 3.2;
+    w.hop = 0.01;
+  }
 }
 
 /* --- Off the ball ------------------------------------------------------------------------ */

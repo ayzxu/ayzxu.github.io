@@ -844,7 +844,7 @@ export function poseGlider(rig: Rig, open: number, boost: number, time: number) 
 /**
  * A game's pose for the arms, over whatever the legs are doing: a ball
  * over the head for a jump shot, both hands up for a dunk (and the slam
- * down at the end), a tennis forehand, backhand, serve or the toss before
+ * down at the end), both flung up in a V after a made basket, a tennis forehand, backhand, serve or the toss before
  * it, or the racket drawn back while a shot charges. `t` is seconds in.
  */
 export function poseArena(rig: Rig, pose: string, t: number) {
@@ -868,6 +868,15 @@ export function poseArena(rig: Rig, pose: string, t: number) {
       set(L, mix(-3.05, -1.2, slam), 0.15, mix(-0.15, -0.3, slam));
       set(R, mix(-3.05, -1.2, slam), -0.15, mix(-0.15, -0.3, slam));
       rig.neck.rotation.x = -0.25;
+      break;
+    }
+    case 'cheer': {
+      // a made basket: both arms flung up in a V, pumping
+      const k = smooth(0, 0.18, t);
+      const pump = Math.sin(t * 11) * 0.18 * k;
+      set(L, mix(-0.2, -2.6 + pump, k), mix(0.1, 0.55, k), -0.35);
+      set(R, mix(-0.2, -2.6 - pump, k), mix(-0.1, -0.55, k), -0.35);
+      rig.neck.rotation.x = -0.3 * k;
       break;
     }
     case 'charge':

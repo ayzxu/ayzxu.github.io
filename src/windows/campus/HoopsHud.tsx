@@ -2,7 +2,7 @@
    ball it is, who's red hot, whether it has to go back out past the arc,
    your turbo, the jump-shot meter while you're up with it (let go at the
    top), what just happened, the bars and a skip hint while a ball that's
-   gone out is followed, and at the end who won with a rematch. Reads
+   gone out is followed or a made basket's scene plays, and at the end who won with a rematch. Reads
    hoopsGame.ts's match; the meters are drawn every frame without React. */
 
 import { useEffect, useRef, useSyncExternalStore } from 'react';
@@ -50,7 +50,8 @@ export function HoopsHud({ touch, onRematch, onLeave }: Props) {
   const clear = match.clear && phase === 'live' && match.poss === 'us' && (yours || match.holder === match.mate);
   const point = (n: number) => n >= TARGET - 3 && n < TARGET;
   const hot = match.hot ? nameOf(match.hot) : '';
-  const out = phase === 'out';
+  // a scene: a ball gone out followed, or a made basket's scorer up close
+  const out = phase === 'out' || (phase === 'scored' && !!match.celebrate?.cut);
   return (
     <>
       {out && <div className="campus-hoops-cinema" aria-hidden />}

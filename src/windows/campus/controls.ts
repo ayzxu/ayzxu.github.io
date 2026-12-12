@@ -89,7 +89,7 @@ const KEYBOARD: ControlSection[] = [
       { keys: ['Q'], what: 'Pass, or call for the ball' },
       { keys: ['Shift'], what: 'Turbo' },
       { keys: ['Space'], what: 'Jump to block' },
-      { keys: ['F', 'Q', 'Space'], what: 'Ball out of bounds: skip the replay' },
+      { keys: ['F', 'Q', 'Space'], what: 'Ball out of bounds or a basket: skip the replay' },
       { keys: ['B'], what: 'Leave the game' },
     ],
   },
@@ -181,7 +181,7 @@ const TOUCH: ControlSection[] = [
       { keys: ['Turbo', 'Shoot'], what: 'Near the rim: dunk. On defence: shove' },
       { keys: ['Pass'], what: 'Pass, or call for the ball' },
       { keys: ['Jump'], what: 'Jump to block' },
-      { keys: ['Shoot', 'Pass'], what: 'Ball out of bounds: skip the replay' },
+      { keys: ['Shoot', 'Pass'], what: 'Ball out of bounds or a basket: skip the replay' },
     ],
   },
   {
