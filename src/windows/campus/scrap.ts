@@ -23,6 +23,7 @@ import { FightBody, J, type Drawing, type Place } from './fightBody';
 import type { PlayerState } from './runner';
 import { fighting, scraps } from './scrapList';
 import { sfx } from './sfx';
+import { lock } from './lock';
 import { knockOff } from './thrown';
 
 export type Scrap = {
@@ -65,7 +66,7 @@ export const MOST = 3;
 export const SPIRIT = 0.62;
 /** Whoever they were with, joining in: how near (m), and how likely */
 const MATES = 3.2;
-const LOYAL = 0.3;
+const LOYAL = 0.45;
 /** How far off you they keep, and come in to (m) */
 const OFF = 1.75;
 const IN = 1.12;
@@ -133,7 +134,7 @@ export function hitScrap(w: Person, down: boolean) {
       if (fighting() >= MOST) break;
       if (Math.random() > LOYAL) continue;
       rile(o);
-      o.scrap!.wait = rand(1, 2);
+      o.scrap!.wait = rand(0.5, 1.1);
       o.react = Act.Fight;
       o.reactT = 0;
     }
@@ -258,20 +259,22 @@ export function stepScraps(s: PlayerState, dt: number, able: boolean) {
       tx = ux * v;
       tz = uz * v;
     } else {
-      sc.wait -= dt;
+      // (your hands are full with somebody else: now's the time)
+      const busy = !!lock.on && lock.on !== w && brawl.count > 0 && brawl.last < 1;
+      sc.wait -= busy ? dt * 2.5 : dt;
       if ((sc.turnIn -= dt) <= 0) {
         sc.turnIn = rand(1.1, 2.6);
         if (Math.random() < 0.6) sc.ring = sc.ring > 0 ? -1 : 1;
       }
-      const ready = able && !s.thrown && sc.wait <= 0 && pause <= 0 && (!turn || turn === w);
+      const ready = able && !s.thrown && sc.wait <= 0 && (pause <= 0 || busy) && (!turn || turn === w);
       if (ready) turn = w;
       const want = s.thrown ? OFF + 0.6 : ready ? IN : OFF;
-      const along = clamp((d - want) * 3, -1.5, d > 4 ? 4.8 : d > 2.4 ? 3 : ready ? 2.2 : 1.3);
+      const along = clamp((d - want) * 3, -1.5, d > 4 ? 4.8 : d > 2.4 ? (busy ? 4 : 3) : ready ? (busy ? 3.6 : 2.2) : 1.3);
       const round = sc.cover > 0 ? 0 : (d < 3.5 ? 0.5 : 0) * sc.ring;
       tx = ux * along + uz * round;
       tz = uz * along - ux * round;
       if (ready && d < IN + 0.32 && sc.cover <= 0 && Math.abs(s.y - w.y) < 0.9) {
-        Object.assign(sc, { mode: 'throw', combo: pickCombo(), i: 0, bt: 0, landed: false, wind: sc.counter ? 0.1 : rand(0.3, 0.42), dash: 0, counter: false });
+        Object.assign(sc, { mode: 'throw', combo: pickCombo(), i: 0, bt: 0, landed: false, wind: sc.counter ? 0.1 : busy ? rand(0.16, 0.28) : rand(0.3, 0.42), dash: 0, counter: false });
       }
     }
     // (and not through each other)

@@ -157,6 +157,8 @@ export type Person = {
   rocked?: { side: 1 | -1; hard: number; front: number } | null;
   /** how high up their neck is, as they're drawn (m: Crowd.tsx) */
   neck?: number;
+  /** and the middle of their head, wherever that is just now, while they're near you (Crowd.tsx) */
+  head?: [x: number, y: number, z: number] | null;
   /** a ragdoll, while they're one, and till they're up from it */
   limp?: Limp | null;
   /** out in a city: the path they're on is one of its (cityWalks.ts), not the campus's */

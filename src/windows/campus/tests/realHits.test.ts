@@ -40,15 +40,36 @@ function combo(real: boolean, key?: string) {
 }
 
 describe('hit, for real', () => {
-  it('a kick puts them on their back a few steps off, not across the lawn; and from outside it’s as it was', () => {
-    for (const key of [undefined, 'KeyW', 'KeyS']) {
+  it('a sweep or a spinning kick puts them down a step or two off, not across the lawn; and from outside a kick’s as it was', () => {
+    for (const key of ['KeyW', 'KeyS']) {
       const real = combo(true, key);
       expect([Act.Knocked, Act.Down, Act.GetUp] as number[], key).toContain(real.react);
       expect(real.far, key).toBeLessThan(4);
       expect(real.high, key).toBeLessThan(0.9);
     }
-    expect(combo(true).far).toBeGreaterThan(0.6);
+    expect(combo(true, 'KeyS').far).toBeGreaterThan(0.4);
     expect(combo(false).far).toBeGreaterThan(5);
+  });
+
+  it('punch, punch, kick, and they’re still up, and still in it: it’s the ones after that put them down', () => {
+    const { s, them } = ring(7);
+    brawl.real = true;
+    const w = them[0];
+    const thrown: string[] = [];
+    let downAt = 0;
+    let n = 0;
+    for (let f = 0; f < 60 * 5 && !downAt; f++) {
+      if (f % 9 === 0) askBlow();
+      frame(s);
+      if (brawl.on && brawl.n !== n) {
+        n = brawl.n;
+        thrown.push(brawl.blow);
+      }
+      if (w.react === Act.Knocked) downAt = brawl.count;
+    }
+    expect(thrown.slice(0, 4)).toEqual(['jab', 'cross', 'kick', 'jab']);
+    expect(downAt).toBeGreaterThanOrEqual(4);
+    expect(downAt).toBeLessThanOrEqual(6);
   });
 
   it('nobody’s juggled: an uppercut lifts them off their feet, and that’s all', () => {

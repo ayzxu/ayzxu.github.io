@@ -81,7 +81,8 @@ export function strike(rig: Rig, x: number, z: number) {
   const w = aimed(t, hit) * (1 - ease(1.35, 1.75, d));
   if (w <= 0.001) return;
   faceOf(at, x, z, blow === 'rise', spot);
-  const back = GIVES * ease(hit, hit + 0.08, t);
+  // (their head as it's drawn has gone back already)
+  const back = (at.head ? 0.02 : GIVES) * ease(hit, hit + 0.08, t);
   spot.x += ((at.x - x) / (d || 1)) * back;
   spot.z += ((at.z - z) / (d || 1)) * back;
   // (an uppercut comes up under it, and on)
