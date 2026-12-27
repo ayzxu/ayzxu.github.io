@@ -23,6 +23,9 @@ import { useSettings } from '../../lib/settings';
 import { launchQuery } from '../../lib/launchQuery';
 import CampusScene, { type HudEls } from './CampusScene';
 import BootWatch from './BootWatch';
+import QualityWatch from './QualityWatch';
+import { useRenderDpr } from './renderScale';
+import { suggestedHere, lesser } from './suggest';
 import { useBoot } from './bootContext';
 import { loadHumans } from './humans';
 import { initialPlayer, parkBeside, type Mode, type PlayerState } from './runner';
@@ -2238,6 +2241,9 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: Win
 
   const modern = theme === 'modern';
   const q = QUALITY[graphics.quality];
+  const dpr = useRenderDpr(root, q, modern);
+  /** the quality this machine would be on if none had been picked */
+  const suggested = graphics.qualityCap ? lesser(suggestedHere(), graphics.qualityCap) : suggestedHere();
   const stats = barsFor(garage);
   /** in a sports car: your own, or one you took */
   const sporty = mode === 'ride' && race === 'off' && isCarBody((inCar && jack.spec?.body) || garage.body);
@@ -2656,11 +2662,12 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: Win
       <Canvas
         className="campus-canvas"
         shadows="percentage"
-        dpr={modern ? q.dpr : 1}
+        dpr={dpr}
         gl={{ antialias: false, powerPreference: 'high-performance', stencil: false }}
         camera={{ fov: graphics.fov, near: 0.25, far: 3200, position: [0, 30, 0] }}
       >
         <BootWatch boot={boot} ground={standing} />
+        <QualityWatch boot={boot} />
         <CampusScene
           theme={theme}
           graphics={graphics}
@@ -3102,8 +3109,20 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: Win
                             label="Quality"
                             value={graphics.quality}
                             options={QUALITY_LABEL}
-                            onChange={(quality) => setCampusGraphics(forQuality(quality, graphics))}
+                            onChange={(quality) => setCampusGraphics({ ...forQuality(quality, graphics), qualityAuto: false })}
                           />
+                          <p className="campus-panel-note">
+                            {graphics.qualityAuto ? (
+                              `${QUALITY_LABEL[graphics.quality]} is what’s suggested for this machine. It comes down a step if the campus runs slowly.`
+                            ) : (
+                              <>
+                                Suggested for this machine: {QUALITY_LABEL[suggested]}.{' '}
+                                <button type="button" className="campus-suggested" onClick={() => setCampusGraphics({ ...forQuality(suggested, graphics), qualityAuto: true })}>
+                                  Use it
+                                </button>
+                              </>
+                            )}
+                          </p>
                           <Segmented<TimeOfDay> label="Time of day" value={graphics.time} options={TIME_LABEL} onChange={(time) => setCampusGraphics({ time })} />
                           <Segmented<SeasonSetting> label="Season" value={graphics.season} options={SEASON_LABEL} onChange={(season) => setCampusGraphics({ season })} />
                           <Segmented<View> label="Camera" value={graphics.view} options={VIEW_LABEL} onChange={(view) => setCampusGraphics({ view })} />

@@ -176,6 +176,7 @@ import { CulledInstances, SHADOW_ONLY_LAYER, shadowFrustum, shadowLight, viewFru
 import {
   QUALITY,
   bounce,
+  detailed,
   brightnessScale,
   easeLighting,
   lightingFor,
@@ -364,8 +365,8 @@ export default function CampusScene({
         <Sports />
         <Stadium modern={modern} light={light} />
         <Skatepark modern={modern} light={light} />
-        <Buildings modern={modern} light={light} detail={graphics.quality !== 'balanced'} />
-        <Outskirts modern={modern} light={light} reach={graphics.distance} season={season} detail={graphics.quality !== 'balanced'} grass={quality.grass} still={reducedMotion} water={graphics.water} people={graphics.quality === 'balanced' ? 14 : graphics.quality === 'high' ? 30 : 48} fog={graphics.seaFog && modern} />
+        <Buildings modern={modern} light={light} detail={detailed(graphics.quality)} />
+        <Outskirts modern={modern} light={light} reach={graphics.distance} season={season} detail={detailed(graphics.quality)} grass={quality.grass} still={reducedMotion} water={graphics.water} people={graphics.quality === 'balanced' ? 14 : graphics.quality === 'high' ? 30 : 48} fog={graphics.seaFog && modern} />
         {season === 'winter' && graphics.clouds && <Snowfall still={reducedMotion} light={light} />}
         <Landmarks fencePaint={fencePaint} />
         <ChessTable still={reducedMotion} />
