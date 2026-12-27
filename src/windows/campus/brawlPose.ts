@@ -147,13 +147,14 @@ const FLIPS: Partial<Record<Blow, (t: number) => number>> = {
 export const SETTLED = 11;
 
 /** Where a blow has a body `t` into it, and how quickly it's to be there */
-export function during(blow: Blow, t: number): { as: Drawing; quick: number } {
+export function during(blow: Blow, t: number, own = false): { as: Drawing; quick: number } {
   const keys = KEYS[blow];
   let i = keys.length - 1;
   while (i > 0 && keys[i][0] > t) i--;
   said.as = keys[i][1];
   said.quick = keys[i][2];
-  const spin = SPINS[blow];
+  // (in your own eyes an uppercut's only that: not your arm going round and round them)
+  const spin = own && blow === 'rise' ? undefined : SPINS[blow];
   const flip = FLIPS[blow];
   if (spin || flip) {
     turned.j.set(said.as.j);
@@ -271,7 +272,8 @@ export class RigFight {
     // (in your own eyes, a hand that's up by your chin would be up your nose: out to where you can see it)
     const hand = (i: 0 | 1, x: J, o: J, e: J) => {
       const tucked = own ? Math.min(1, Math.max(0, (-a[e] - 1.2) / 0.6)) * (1 - Math.min(1, Math.max(0, a[J.Kick]))) : 0;
-      set(rig.shoulder[i], a[x] - up - (i ? 0.2 : 0) * tucked, 0, a[o] + (i ? -0.02 : 0.2) * tucked);
+      // (nor straight up past your own ears: up in front of you)
+      set(rig.shoulder[i], (own ? Math.max(-2, a[x]) : a[x]) - up * (own && a[x] < -1.9 ? 0 : 1) - (i ? 0.2 : 0) * tucked, 0, a[o] + (i ? -0.02 : 0.2) * tucked);
       set(rig.elbow[i], Math.min(0, a[e] * (1 - (i ? 0.3 : 0.08) * tucked)), 0, 0);
     };
     hand(0, J.ArmL, J.OutL, J.ElbL);

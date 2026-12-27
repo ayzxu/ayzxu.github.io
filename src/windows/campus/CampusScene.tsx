@@ -79,7 +79,7 @@ import { playChessSound, type ChessSound } from '../../lib/sounds';
 import { SEAT_FOV, TOP as CHESS_TOP_Y, seatView, stepTable, tablePlay } from './chessPlay';
 import { poseAtTable, seated } from './chessSeat';
 import { pondering } from './chessNet';
-import { HumanCrowd, limbsOf, loadHumans, withHair, type HumanSet } from './humans';
+import { bodyOf, HumanCrowd, limbsOf, loadHumans, withHair, type HumanSet } from './humans';
 import { FITS, HAIRS, type Baked, type Closet } from './closet';
 import { airSteer, HOP_WINDOW, strafeGain } from './hop';
 import { ballClear, cameraFits, cameraRoom, CAM_CLEAR, nearFor, shoulder, viewSides } from './camera';
@@ -152,6 +152,7 @@ import { stepTrial, trial, trialInput } from './trialState';
 import { leaveCar, carToTake, carView, jack, stepLeft } from './carjack';
 import { CarDamage } from './CarDamage';
 import { shake, stepBlasts } from './blasts';
+import { strike } from './strike';
 import { brawl, brawlPush, dazed, pull, squaredUp, stepBrawl } from './brawl';
 import { BrawlFx } from './BrawlFx';
 import { GUARD, PITCHED, REELS, RigFight, SETTLED, during } from './brawlPose';
@@ -172,6 +173,7 @@ import {
   windPatch,
 } from './materials';
 import { CONIFER, CROWN_KINDS, CROWN_SHAPES, TREE_DETAIL, bareCrown, barkPatch, coniferCrown, foliagePatch, leafyCrown, trunkGeometry } from './trees';
+import { DOWN, eyesFrom, hold, letGo, nearYou, newStance, standAstride, stepStance, WITH } from './ownBody';
 import { CulledInstances, SHADOW_ONLY_LAYER, shadowFrustum, shadowLight, viewFrustum } from './instanceCull';
 import {
   QUALITY,
@@ -1596,7 +1598,7 @@ function yourMove(s: PlayerState): { as: Drawing; quick: number } | null {
     if (h.t < 0.15) return { as: from > 0 ? PITCHED : REELS[h.blow][h.side > 0 ? 0 : 1], quick: 24 };
     return { as: GUARD, quick: SETTLED };
   }
-  if (brawl.on) return during(brawl.blow, brawl.t);
+  if (brawl.on) return during(brawl.blow, brawl.t, brawl.real);
   // (off somewhere, they come down)
   return !s.airborne && s.speed < 4 && brawl.n > 0 && squaredUp(bothered()) ? { as: GUARD, quick: SETTLED } : null;
 }
@@ -1662,6 +1664,9 @@ function Runner({
   // your body, in a fight; and your hands closed, for when you're throwing them
   const fight = useMemo(() => new RigFight(), []);
   const fists = useMemo(() => new Fists(), []);
+  // on foot in your own eyes: whether there's any of you to see, and your legs under you
+  const ownEyes = useRef(false);
+  const stance = useMemo(newStance, []);
   useEffect(() => () => fists.dispose(), [fists]);
   useEffect(() => fists.colour(closet.skin), [fists, closet.skin]);
   // a move of yours at the chess table: the reach out to the board
@@ -1696,7 +1701,9 @@ function Runner({
     const whole = spliced ?? worn.lods[0];
     // (and what they see of themselves on a skateboard)
     const limbs = limbsOf(whole);
-    const human = new HumanCrowd({ models: [{ ...worn, lods: [whole, limbs] }], atlas: people.atlas }, 1);
+    // (and, on foot, all of them there is below the neck)
+    const headless = bodyOf(whole, worn.skeleton.neck[1]);
+    const human = new HumanCrowd({ models: [{ ...worn, lods: [whole, limbs, headless] }], atlas: people.atlas }, 1);
     human.meshes[0][1].castShadow = false;
     // (in its colours before it's ever drawn)
     human.colours(0, new THREE.Color(closet.skin), new THREE.Color(closet.hairColour), new THREE.Color(closet.top), new THREE.Color(closet.bottom), 0.15, kitted);
@@ -1704,6 +1711,7 @@ function Runner({
     return () => {
       human.dispose();
       limbs.dispose();
+      headless.dispose();
       spliced?.dispose();
     };
     // (a change of colour alone is the next effect's)
@@ -1738,8 +1746,10 @@ function Runner({
     rig.root.visible = ((view === 'behind' ? !s.camClose : s.camOut) || arena.on || s.mode === 'fly' || s.showroom || dressingNow(s) || photo.on || fieldGoal.phase !== 'off' || !!s.seat) && (boarding || (!(s.mode === 'ride' && on === 'buggy') && !inCar)) && !topple.on;
     // (posed for this: over from whatever you were doing the frame before,
     // if anyone could see it)
+    ownEyes.current =
+      view === 'eyes' && !rig.root.visible && s.mode === 'walk' && !arena.on && !s.thrown && !s.swim && !s.glide.on && !topple.on && !wheel.ride && fieldGoal.phase === 'off';
     const posed = (what: string, T?: number) => {
-      if (!rig.root.visible) doing.key = '';
+      if (!rig.root.visible && !ownEyes.current) doing.key = '';
       else flowBody(rig, doing, what, dt, T);
     };
     // on the Ferris wheel: in your car as it goes round (even in a photo,
@@ -1870,7 +1880,12 @@ function Runner({
       return;
     }
     rig.root.position.set(s.x, s.y, s.z);
-    rig.root.rotation.set(0, s.facing + Math.PI, 0);
+    // (in your own eyes you're facing the way you're looking, whichever way you're going: your legs see to that)
+    const fighting = brawl.on || brawl.hurt.t < 0.6 || fight.showing;
+    if (ownEyes.current) stepStance(stance, s.facing, s.vx, s.vz, s.airborne || (fighting && !running(s)), dt);
+    else Object.assign(stance, { turn: 0, rate: 0, step: -1, back: false, fresh: true });
+    anim.current.back = stance.back;
+    rig.root.rotation.set(0, s.facing + Math.PI + stance.turn * WITH, 0);
     rig.body.position.z = 0;
     const feet = s.y;
     const before = anim.current.phase;
@@ -1883,7 +1898,8 @@ function Runner({
     // (a game's landings are poseFlow's)
     anim.current.give = arena.on ? 0 : 1;
     // (stepping into the wheel's car, its floor's under you)
-    animateRunner(rig, anim.current, gait, s.airborne, s.turnRate, dt, onWheel ? () => feet : (x, z) => standAt(x, z, feet).y);
+    animateRunner(rig, anim.current, gait, s.airborne, ownEyes.current ? 0 : s.turnRate, dt, onWheel ? () => feet : (x, z) => standAt(x, z, feet).y);
+    if (stance.turn) standAstride(rig, stance);
     poseThrow(rig, s.throwT);
     // a punch or a kick, or being hit: over the run, turned and tipped as it has you (fightBody.ts)
     rig.fist[0] = rig.fist[1] = 0;
@@ -1891,7 +1907,7 @@ function Runner({
     else {
       const at = fight.step(rig, yourMove(s), s.x, feet, s.z, s.facing + Math.PI, s.vx, s.vz, s.airborne || running(s), dt * brawl.rate, view === 'eyes' ? s.pitch : NaN);
       if (at) {
-        rig.root.rotation.set(at.tip, s.facing + Math.PI + at.turn, at.roll, 'YXZ');
+        rig.root.rotation.set(at.tip, s.facing + Math.PI + at.turn + stance.turn * WITH, at.roll, 'YXZ');
         if (at.tip && (s.airborne || Math.abs(at.tip) > 0.4)) {
           // (in the air, over about the hips)
           hipsAt.set(0, 0.95, 0).applyEuler(rig.root.rotation);
@@ -1899,6 +1915,8 @@ function Runner({
         }
       }
     }
+    // (a fist, to their face: in your own eyes, once you're stood under them)
+    if (fight.showing && !ownEyes.current) strike(rig, s.x, s.z);
     // (another throw, before the arm's back from the last one or not: up from where it is)
     if (s.throwT < throws.current.t) throws.current.n++;
     throws.current.t = s.throwT;
@@ -2083,7 +2101,9 @@ function Runner({
     // a footstep as each heel comes down (a quarter and three quarters round the stride)
     const after = anim.current.phase;
     if (s.mode === 'walk' && !s.airborne && s.speed > 0.3 && after !== before) {
-      const crossed = (at: number) => (after > before ? before < at && after >= at : before < at || after >= at);
+      // (or the other way round it, going backwards)
+      const [a, b] = anim.current.back ? [after, before] : [before, after];
+      const crossed = (at: number) => (b > a ? a < at && b >= at : a < at || b >= at);
       const left = crossed(Math.PI / 2);
       if (left || crossed(Math.PI * 1.5)) {
         sfx('step', s.x, s.y, s.z, s.speed);
@@ -2109,11 +2129,14 @@ function Runner({
       poseFigure(rig, rest, human, 0);
       human.draw(0, 0, 0);
       seen = true;
-    } else if (view === 'eyes' && player.current?.mode === 'walk' && !arena.on && fight.showing) {
-      // (your own fists, and your foot going out in front of you)
-      rig.root.updateMatrixWorld(true);
+    } else if (ownEyes.current && player.current) {
+      // (in your own eyes, all of you that's under them; and the shadow's of all of you)
+      const s = player.current;
+      hold(rig, camera.position, s.yaw, eyesFrom(s.pitch, eyesAt).ahead);
+      strike(rig, s.x, s.z);
       poseFigure(rig, rest, human, 0);
-      human.draw(0, 1, 0);
+      human.draw(0, 2, 0);
+      human.draw(0, 0, 0);
       seen = true;
     } else if (skateEyes.on) {
       // (posed, though it's not there to be seen: noteHead's brought it up to date)
@@ -2121,7 +2144,9 @@ function Runner({
       human.draw(0, 1, 0);
     }
     human.end();
+    figure.human.meshes[0][0].layers.set(seen && !rig.root.visible ? SHADOW_ONLY_LAYER : 0);
     fists.draw(rig, rest.fore, seen);
+    if (seen && !rig.root.visible) letGo(rig);
   });
 
   return (
@@ -2133,6 +2158,7 @@ function Runner({
       <primitive object={trails[1].mesh} />
       {figure && <primitive object={figure.human.meshes[0][0]} />}
       {figure && <primitive object={figure.human.meshes[0][1]} />}
+      {figure && <primitive object={figure.human.meshes[0][2]} />}
     </>
   );
 }
@@ -2159,6 +2185,7 @@ const seatTurn = new THREE.Quaternion();
 const wheelAxle = new THREE.Vector3();
 const seatCam = new THREE.Vector3();
 const camAt = { x: 0, y: 0, z: 0 };
+const eyesAt = { ahead: 0, up: 0 };
 
 /** Fly the loose camera: WASD along the view, Space or E up, Q or C down,
     Shift for faster; never into the ground */
@@ -2704,6 +2731,7 @@ function Walker({ player, graphics, spec: garageSpec, reducedMotion, onPlace, on
     const bobbing = graphics.bobbing && !reducedMotion;
     s.lookIdle = s.lookDX || s.lookDY ? 0 : s.lookIdle + dt;
     s.throwT += dt;
+    brawl.real = eyes;
     stepBrawl(s, dt, s.mode === 'walk' && !arena.on && !s.seat && !s.swim && !s.thrown && !s.glide.on && !topple.on && !aboard() && !photo.on && fieldGoal.phase === 'off');
     /** degrees to widen the view by, for speed */
     let kick = 0;
@@ -2869,7 +2897,7 @@ function Walker({ player, graphics, spec: garageSpec, reducedMotion, onPlace, on
         arena.poseT += dt;
       } else {
         s.yaw -= s.lookDX * LOOK;
-        s.pitch = THREE.MathUtils.clamp(s.pitch - s.lookDY * LOOK, eyes ? -1.25 : -1.1, eyes ? 1.25 : 0.5);
+        s.pitch = THREE.MathUtils.clamp(s.pitch - s.lookDY * LOOK, eyes ? DOWN : -1.1, eyes ? 1.25 : 0.5);
       }
       s.lookDX = s.lookDY = 0;
 
@@ -2909,7 +2937,7 @@ function Walker({ player, graphics, spec: garageSpec, reducedMotion, onPlace, on
       if (gliding) {
         // the keys steer too: A/D turn, W/S dive and climb
         s.yaw -= side * 1.9 * dt;
-        s.pitch = THREE.MathUtils.clamp(s.pitch - fwd * 1.1 * dt, eyes ? -1.25 : -1.1, eyes ? 1.25 : 0.5);
+        s.pitch = THREE.MathUtils.clamp(s.pitch - fwd * 1.1 * dt, eyes ? DOWN : -1.1, eyes ? 1.25 : 0.5);
         const boosting = held(s, 'Space') && jet.fuel > 0;
         if (boosting) jet.fuel = Math.max(0, jet.fuel - (dt / JET_FUEL) * 1.3);
         const v = stepGlide(gl, s.yaw, flightPitch(s.pitch, eyes), boosting, dt);
@@ -3167,8 +3195,23 @@ function Walker({ player, graphics, spec: garageSpec, reducedMotion, onPlace, on
       if (inArena) arenaCamera(camera, real, reducedMotion);
       else if (eyes) {
         const right = { x: Math.cos(s.yaw), z: -Math.sin(s.yaw) };
-        camera.position.set(s.x + right.x * sway * 0.035, s.y + 1.66 - dip * 0.06, s.z + right.z * sway * 0.035);
+        // (out in front of your neck, and further looking down: ownBody.ts. But never into what you're up against)
+        const { ahead, up } = eyesFrom(s.pitch, eyesAt);
+        let out = Math.max(0, ahead);
+        while (out > 0 && solidAt(s.x + right.z * (out + 0.14), s.y + up, s.z - right.x * (out + 0.14))) out -= 0.03;
+        if (ahead < 0) out = ahead;
+        camera.position.set(s.x + right.z * out + right.x * sway * 0.035, s.y + up - dip * 0.06, s.z - right.x * out + right.z * sway * 0.035);
         camera.rotation.set(s.pitch + dip * 0.012, s.yaw, sway * 0.012, 'YXZ');
+        // (down with you, for a sweep, and to see it; and your head goes with your shoulders, throwing one)
+        if (brawl.duck > 0.001) {
+          camera.position.y -= 0.34 * brawl.duck;
+          if (!reducedMotion) camera.rotateX(-0.42 * brawl.duck * THREE.MathUtils.smoothstep(s.pitch, -1, -0.3));
+        }
+        if (brawl.put > 0.001 && !reducedMotion) {
+          camera.translateZ(-0.045 * brawl.put);
+          camera.translateX(-0.02 * brawl.side * brawl.put);
+          camera.rotateZ(0.028 * brawl.side * brawl.put);
+        }
         if (s.thrown) eyesThrown(camera, s.thrown, reducedMotion);
       } else {
         // aim over the runner's head and back off along the view
@@ -3374,7 +3417,7 @@ function Walker({ player, graphics, spec: garageSpec, reducedMotion, onPlace, on
     const far = farPlane(s.mode === 'fly' || swooping ? Math.max(graphics.distance, 2200) : graphics.distance, regionAt(cam.position.x, cam.position.z)?.climate);
     // and the near plane in close to a wall, so it never cuts into it
     // (nor into your own sleeve, in your own eyes with a hand to a skateboard)
-    const near = Math.min(fitNear(cam, nextFov), skateEyes.on ? nearArm(s.ride) : Infinity);
+    const near = Math.min(fitNear(cam, nextFov), skateEyes.on ? nearArm(s.ride) : which === 'walk eyes' ? nearYou(s.pitch, brawl.on || brawl.since < 1.5 || brawl.hurt.t < 0.8, brawl.blow === 'rise' && (brawl.on || brawl.since < 0.5)) : Infinity);
     if (Math.abs(nextFov - cam.fov) > 0.01 || Math.abs(cam.far - far) > 0.5 || cam.near !== near) {
       cam.fov = nextFov;
       cam.far = far;

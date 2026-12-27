@@ -372,15 +372,29 @@ export function hangOver(g: THREE.BufferGeometry): THREE.BufferGeometry {
     is at your hands and your knees, not at the inside of your hood. (The
     same figure, with fewer of its triangles: the caller's to dispose.) */
 export function limbsOf(g: THREE.BufferGeometry): THREE.BufferGeometry {
-  const bones = g.getAttribute('boneIndex').array;
-  const weights = g.getAttribute('boneWeight').array;
   const part = g.getAttribute('partId').array;
   // (a hem hangs on the thighs, but it's the top's)
+  return only(g, (i, bone) => bone >= Joint.UpperL || (bone >= Joint.ThighL && part[i] !== 2));
+}
+
+/** All of them but their head, for the same on foot (ownBody.ts): the hair's
+    gone, and whatever goes with the head, and what there is of a neck.
+    `neck`: how high up them that is, as made. (The caller's to dispose.) */
+export function bodyOf(g: THREE.BufferGeometry, neck: number): THREE.BufferGeometry {
+  const part = g.getAttribute('partId').array;
+  const pos = g.getAttribute('position').array;
+  const arm = (bone: number) => bone >= Joint.UpperL;
+  return only(g, (i, bone) => part[i] !== 1 && (arm(bone) || (bone !== Joint.Head && pos[3 * i + 1] < neck + (part[i] === 2 ? 0.03 : -0.02))));
+}
+
+/** The same figure, with only the triangles all of whose corners are `kept`, by which joint each goes with most */
+function only(g: THREE.BufferGeometry, keep: (i: number, bone: number) => boolean): THREE.BufferGeometry {
+  const bones = g.getAttribute('boneIndex').array;
+  const weights = g.getAttribute('boneWeight').array;
   const limb = (i: number) => {
     let most = 4 * i;
     for (let k = 4 * i; k < 4 * i + 4; k++) if (weights[k] > weights[most]) most = k;
-    const bone = bones[most];
-    return bone >= Joint.UpperL || (bone >= Joint.ThighL && part[i] !== 2);
+    return keep(i, bones[most]);
   };
   const out = new THREE.BufferGeometry();
   for (const [name, attr] of Object.entries(g.attributes)) out.setAttribute(name, attr);

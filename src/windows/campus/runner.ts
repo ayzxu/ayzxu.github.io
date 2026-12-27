@@ -240,6 +240,8 @@ export type RunnerAnim = {
   swing?: number;
   /** out on your own (not in a game's own stance): the hips turn with the stride */
   loose?: boolean;
+  /** going backwards: the same stride, the other way round */
+  back?: boolean;
   /** how hard they're speeding up or pulling up (m/s², smoothed), the speed
       that's from, and how fast the lean into a turn's changing (rad/s) */
   push?: number;
@@ -753,7 +755,7 @@ export function animateRunner(
   st.move = move;
   const run = smooth(2.4, 5.2, swing);
   const sprint = smooth(7.5, 11.5, swing);
-  a.phase = (a.phase + Math.PI * 2 * cadenceAt(pace) * dt) % (Math.PI * 2);
+  a.phase = a.back ? (a.phase + Math.PI * 2 * (1 - cadenceAt(pace) * dt)) % (Math.PI * 2) : (a.phase + Math.PI * 2 * cadenceAt(pace) * dt) % (Math.PI * 2);
   const p = a.phase;
   const t = a.time;
   const air = a.air;
@@ -788,8 +790,8 @@ export function animateRunner(
     if (!airborne) {
       const down = c < stride.duty;
       // how far on the body will be when it comes down, and the foot from there
-      const on = down ? 0 : ((1 - c) / stride.cadence) * pace;
-      const z = down ? stride.ahead - (stride.ahead + stride.behind) * (c / stride.duty) : stride.ahead;
+      const on = down ? 0 : a.back ? ((stride.duty - c) / stride.cadence) * pace : ((1 - c) / stride.cadence) * pace;
+      const z = down ? stride.ahead - (stride.ahead + stride.behind) * (c / stride.duty) : a.back ? -stride.behind : stride.ahead;
       const x = rig.hip[i].position.x;
       const under = groundUnder(rig, floor, 0, on, down);
       want = THREE.MathUtils.clamp(groundUnder(rig, floor, x, rig.hip[i].position.z + z * steps + on, false) - under, -STEP, STEP) - x * Math.sin(a.bank);

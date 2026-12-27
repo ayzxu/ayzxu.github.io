@@ -363,6 +363,7 @@ export function Crowd({ player, walkers, near, still }: Props) {
       const L = w.look;
       const model = human ? modelOf(w) : -1;
       const { sk, size } = lookOf(w);
+      if (sk) w.neck = sk.neck[1] * size;
       if (w.busk) w.busk.sk = sk;
       if (w.aloft) w.aloft.sk = sk;
       poseOf(w, t, pose, sk ? sk.hip[1] : HIP[1], sk ?? undefined);

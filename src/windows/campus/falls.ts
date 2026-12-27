@@ -250,7 +250,7 @@ function begin(w: Person, s: PlayerState, t: number, sk: Skeleton | null, size: 
   const doll = letGo(buildOf(sk), size, standing(w, t, sk, size), w.vx * 0.15, 0, w.vz * 0.15, w.seed);
   const top = heightOf(s, hit.by);
   const floor = w.y;
-  const lift = hit.up ? hit.up : hit.by === 'door' ? 3.6 : Math.min(3.2, 0.7 + speed * 0.075);
+  const lift = hit.at !== undefined ? (hit.up ?? 0) : hit.up ? hit.up : hit.by === 'door' ? 3.6 : Math.min(3.2, 0.7 + speed * 0.075);
   for (let i = 0; i < doll.bodies.length; i++) {
     const b = doll.bodies[i];
     const y = b.y - floor;
@@ -258,7 +258,12 @@ function begin(w: Person, s: PlayerState, t: number, sk: Skeleton | null, size: 
     if (hit.by === 'ride' || hit.by === 'car') k = 0.92 - 0.62 * smooth(top - 0.25, top + 0.4, y);
     else if (hit.by === 'you') k = 0.3 + 0.55 * smooth(0.6, 1.3, y);
     // (kicked in the chest: all of them goes, and the arms and legs come along after)
-    if (hit.by === 'kick') {
+    if (hit.at !== undefined) {
+      // (just there: the rest of them's what that pulls along, and they come down in a heap over it)
+      const far = (y - hit.at * size) / 0.42;
+      const near = 0.12 + 0.88 * Math.exp(-far * far);
+      push(doll, i, hit.vx * near, lift * near, hit.vz * near);
+    } else if (hit.by === 'kick') {
       const trail = i === Part.Hips || i === Part.Chest || i === Part.Head ? 1 : 0.72;
       push(doll, i, hit.vx * trail, lift * (0.8 + 0.2 * trail), hit.vz * trail);
     } else push(doll, i, hit.vx * k, lift * (0.75 + 0.5 * k), hit.vz * k);
@@ -271,6 +276,11 @@ function begin(w: Person, s: PlayerState, t: number, sk: Skeleton | null, size: 
   if (hit.by === 'ride' || hit.by === 'car') wound(doll, hit.vx * 1.4, hit.vz * 1.4);
   // (over backwards, for a kick)
   if (hit.by === 'kick') wound(doll, hit.vx * 0.8, hit.vz * 0.8);
+  // (as it comes: nobody's spun over by it)
+  if (hit.at !== undefined) {
+    tumble(doll, 0, 0.8 * side, 0);
+    return { doll, now: stance(), weight: 1, ridden: 0, jolted: 0 };
+  }
   const over = hit.by === 'door' ? 4 : hit.by === 'kick' ? 5.5 : 0;
   tumble(doll, (hit.vz / n) * over, turn, (-hit.vx / n) * over);
   return { doll, now: stance(), weight: 1, ridden: 0, jolted: 0 };

@@ -155,6 +155,8 @@ export type Person = {
   scrap?: Scrap | null;
   /** rocked by a punch, while they're staggering from it: which way their head went, how hard (0 … 1), and from which way as they're stood */
   rocked?: { side: 1 | -1; hard: number; front: number } | null;
+  /** how high up their neck is, as they're drawn (m: Crowd.tsx) */
+  neck?: number;
   /** a ragdoll, while they're one, and till they're up from it */
   limp?: Limp | null;
   /** out in a city: the path they're on is one of its (cityWalks.ts), not the campus's */
@@ -170,7 +172,7 @@ export type Person = {
   dog?: Dog;
 };
 /** What knocked someone over, going (vx, vz) m/s: what you're riding, you, a car, or being pulled out of a car's door */
-export type Struck = { vx: number; vz: number; by: 'ride' | 'you' | 'car' | 'door' | 'kick'; /** kicked: how fast up, too */ up?: number };
+export type Struck = { vx: number; vz: number; by: 'ride' | 'you' | 'car' | 'door' | 'kick'; /** kicked: how fast up, too */ up?: number; /** and how high up them it took them, if that's where it's to start (m) */ at?: number };
 
 /** Everyone on campus now (Crowd.tsx fills this and steps it) */
 export const people: Person[] = [];
@@ -483,7 +485,7 @@ const HARDEST = 32;
     them, if they're to be a ragdoll for it (near enough to you, and if
     there's room for another: falls.ts); without it, or past that, they go
     over in one piece */
-export function knockPerson(w: Person, vx: number, vz: number, hard: boolean, sound = true, by?: Struck['by'], up = 0) {
+export function knockPerson(w: Person, vx: number, vz: number, hard: boolean, sound = true, by?: Struck['by'], up = 0, at?: number) {
   let speed = Math.hypot(vx, vz) || 1;
   // (however fast a car's going, nobody's thrown further than across the street)
   if (speed > HARDEST) {
@@ -502,7 +504,7 @@ export function knockPerson(w: Person, vx: number, vz: number, hard: boolean, so
     // hit from in front, they go over backwards; from behind, face first
     w.fallBack = Math.sin(w.yaw) * vx + Math.cos(w.yaw) * vz > 0 ? -1 : 1;
     w.react = Act.Knocked;
-    w.struck = by ? { vx, vz, by, up } : null;
+    w.struck = by ? { vx, vz, by, up, at } : null;
     w.thrown = true; // no snowball from this one: they'll run or shake a fist
   } else {
     // shoved along, stumbling
