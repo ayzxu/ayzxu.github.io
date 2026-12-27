@@ -152,10 +152,12 @@ import { stepTrial, trial, trialInput } from './trialState';
 import { leaveCar, carToTake, carView, jack, stepLeft } from './carjack';
 import { CarDamage } from './CarDamage';
 import { shake, stepBlasts } from './blasts';
-import { strike } from './strike';
-import { armsLength, brawl, brawlPush, dazed, pull, squaredUp, stepBrawl } from './brawl';
+import { letGoOf, strike } from './strike';
+import { armsLength, brawl, brawlPush, dazed, pull, squaredUp, stepBrawl, upNext } from './brawl';
 import { BrawlFx } from './BrawlFx';
-import { GUARD, PITCHED, REELS, RigFight, SETTLED, during } from './brawlPose';
+import { HadoFx } from './HadoFx';
+import { RushFx } from './RushFx';
+import { PITCHED, REELS, RigFight, during, opens, ready } from './brawlPose';
 import type { Drawing } from './fightBody';
 import { bothered } from './scrap';
 import { Fists } from './fists';
@@ -388,6 +390,8 @@ export default function CampusScene({
         <CampusLife player={player} />
         <Snowballs player={player} />
         <BrawlFx player={player} />
+        <RushFx />
+        <HadoFx />
         <Trial />
         <Pushers player={player} />
         <FieldGoal />
@@ -1597,11 +1601,18 @@ function yourMove(s: PlayerState): { as: Drawing; quick: number } | null {
   if (h.t < 0.6) {
     const from = -Math.sin(s.facing) * h.vx - Math.cos(s.facing) * h.vz;
     if (h.t < 0.15) return { as: from > 0 ? PITCHED : REELS[h.blow][h.side > 0 ? 0 : 1], quick: 24 };
-    return { as: GUARD, quick: SETTLED };
+    return ready(sim.time);
   }
-  if (brawl.on) return during(brawl.blow, brawl.t, brawl.real);
+  if (brawl.on) {
+    const d = during(brawl.blow, brawl.t, brawl.real);
+    // (it's landed, and there's another to come: on the way to that already, and not back to where it started first)
+    const then = upNext(s);
+    if (then) return { as: opens(then), quick: brawl.rush ? 24 : 19 };
+    d.quick *= brawl.pace;
+    return d;
+  }
   // (off somewhere, they come down)
-  return !s.airborne && s.speed < 4 && brawl.n > 0 && squaredUp(bothered()) ? { as: GUARD, quick: SETTLED } : null;
+  return !s.airborne && s.speed < 4 && brawl.n > 0 && squaredUp(bothered()) ? ready(sim.time) : null;
 }
 
 function Runner({
@@ -1929,7 +1940,9 @@ function Runner({
       }
     }
     // (a fist, to their face: in your own eyes, once you're stood under them)
-    if (fight.showing && !ownEyes.current) strike(rig, s.x, s.z);
+    fight.palms = brawl.on && brawl.blow === 'hado';
+    if (!fight.showing) letGoOf();
+    else if (!ownEyes.current) strike(rig, s.x, s.z, dt);
     // (another throw, before the arm's back from the last one or not: up from where it is)
     if (s.throwT < throws.current.t) throws.current.n++;
     throws.current.t = s.throwT;
@@ -2135,7 +2148,7 @@ function Runner({
   });
 
   // after the pose: the figure follows the rig's joints
-  useFrame(() => {
+  useFrame((_, delta) => {
     if (!figure) return;
     const { human, rest } = figure;
     human.begin();
@@ -2149,7 +2162,7 @@ function Runner({
       // (in your own eyes, all of you that's under them; and the shadow's of all of you)
       const s = player.current;
       hold(rig, camera.position, s.yaw, eyesFrom(s.pitch, eyesAt).ahead);
-      strike(rig, s.x, s.z);
+      if (fight.showing) strike(rig, s.x, s.z, Math.min(delta, 0.05) * sim.rate);
       poseFigure(rig, rest, human, 0);
       human.draw(0, 2, 0);
       human.draw(0, 0, 0);

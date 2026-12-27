@@ -6,7 +6,7 @@
 import { useEffect, useMemo } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { BLOWS, brawl, lastOf, type Hit } from './brawl';
+import { ARM, BLOWS, brawl, lastOf, type Hit } from './brawl';
 import { splash } from './blood';
 import { getCampusGraphics } from './graphics';
 import { Particles } from './particles';
@@ -131,7 +131,7 @@ export function BrawlFx({ player }: { player: React.RefObject<PlayerState> }) {
       s.hit = h;
       s.age = 0;
       s.star.material.rotation = Math.random() * Math.PI * 2;
-      const n = Math.round(h.dull ? 8 : 10 + 26 * h.power);
+      const n = Math.round(h.dull || h.small ? 7 : 10 + 26 * h.power);
       for (let i = 0; i < n; i++) {
         // off the far side, in a cone
         const a = Math.random() * Math.PI * 2;
@@ -148,7 +148,7 @@ export function BrawlFx({ player }: { player: React.RefObject<PlayerState> }) {
       const k = s.age / STAR;
       // (right in your face, in your own eyes: no bigger than it need be)
       const near = Math.min(1, camera.position.distanceTo(s.star.position.set(h.x, h.y, h.z)) / 2.6);
-      const size = near * (h.first ? 1 : 0.65) * (h.dull ? 0.35 : 0.55 + 1.25 * h.power) * (0.6 + 0.4 * Math.min(1, s.age / 0.03));
+      const size = near * (h.small ? 0.52 : 1) * (h.first ? 1 : 0.65) * (h.dull ? 0.35 : 0.55 + 1.25 * h.power) * (0.6 + 0.4 * Math.min(1, s.age / 0.03));
       s.star.visible = k < 1;
       s.star.scale.setScalar(size * (1 - 0.35 * k * k));
       s.star.material.opacity = k < 0.55 ? 1 : Math.max(0, 1 - (k - 0.55) / 0.45);
@@ -180,12 +180,13 @@ export function BrawlFx({ player }: { player: React.RefObject<PlayerState> }) {
     const rig = yourself.rig;
     const { on, blow, t } = brawl;
     const m = BLOWS[blow];
-    const foot = !['jab', 'cross', 'rise'].includes(blow);
+    const arm = ARM[blow];
+    const foot = arm === undefined;
     // (not off the end of your own arm, in your own eyes)
-    const swinging = on && !!rig && getCampusGraphics().view !== 'eyes' && t > m.hit[0] - 0.07 && t < lastOf(blow) + (foot ? 0.1 : 0.02);
+    const swinging = on && blow !== 'hado' && !!rig && getCampusGraphics().view !== 'eyes' && t > m.hit[0] - 0.07 && t < lastOf(blow) + (foot ? 0.1 : 0.02);
     for (let i = 0; i < 2; i++) {
       const tr = fx.trails[i];
-      const mine = swinging && (blow === 'jab' ? i === 0 : i === 1);
+      const mine = swinging && i === (arm ?? 1);
       const { been } = fx;
       if (mine) {
         const { p } = been[i];

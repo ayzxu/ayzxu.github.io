@@ -15,7 +15,7 @@
    a fightBody.ts of their own, and crowdSim.ts moves them about. */
 
 import { BLOWS, brawl, hitYou, type Blow } from './brawl';
-import { BUCKLED, COVERED, GUARD, PITCHED, REELS, SETTLED, WINDED, WOUND, during } from './brawlPose';
+import { BUCKLED, COVERED, GUARD, PITCHED, REELS, SETTLED, WINDED, WOUND, during, ready } from './brawlPose';
 import { Act, cryOut, floored, people, type Person } from './crowdSim';
 import type { Pose } from './crowdPose';
 import type { Legs } from './contact';
@@ -23,6 +23,7 @@ import { FightBody, J, type Drawing, type Place } from './fightBody';
 import type { PlayerState } from './runner';
 import { fighting, scraps } from './scrapList';
 import { sfx } from './sfx';
+import { sim } from './sim';
 import { knockOff } from './thrown';
 
 export type Scrap = {
@@ -366,10 +367,15 @@ function doing(w: Person, sc: Scrap): typeof want | null {
     // (a kick has them folded over it, or their legs from under them, till they've got their breath back)
     if (reels && (legs || w.reactT > 0.1) && w.reactT < reels - 0.22) {
       want.as = legs ? BUCKLED : WINDED;
-      want.quick = legs ? 20 : 13;
+      want.quick = legs ? 18 : 10.4;
       return want;
     }
     const fresh = w.reactT < 0.16;
+    if (w.rocked.low && fresh) {
+      want.as = WINDED;
+      want.quick = 24;
+      return want;
+    }
     want.as = fresh ? (front < 0 ? PITCHED : REELS[hard > 0.8 ? 'cross' : 'jab'][side > 0 ? 0 : 1]) : GUARD;
     want.quick = fresh ? 26 : 10;
     // (somebody who won't be fighting only gets their balance back)
@@ -384,8 +390,9 @@ function doing(w: Person, sc: Scrap): typeof want | null {
     }
     return Object.assign(want, during(sc.combo[sc.i], sc.bt));
   }
-  want.as = sc.cover > 0 ? COVERED : GUARD;
-  want.quick = sc.cover > 0 ? 28 : SETTLED;
+  if (sc.cover <= 0) return Object.assign(want, ready(sim.time + w.seed * 5));
+  want.as = COVERED;
+  want.quick = 28;
   return want;
 }
 

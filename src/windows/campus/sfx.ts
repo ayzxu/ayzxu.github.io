@@ -20,6 +20,10 @@ export type SfxKind =
   | 'swing'
   | 'punch'
   | 'smash'
+  /** the hadouken (hado.ts): gathered, let go of, and going off (power: how much of it) */
+  | 'hadoGather'
+  | 'hado'
+  | 'hadoHit'
   /** someone knocked down, or just jostled */
   | 'knock'
   | 'bump'

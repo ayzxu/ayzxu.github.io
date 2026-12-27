@@ -6,11 +6,11 @@ import { brawl, subscribeBrawl } from './brawl';
 
 export function BrawlHud() {
   const version = useSyncExternalStore(subscribeBrawl, () => brawl.version);
-  const { count, called } = brawl;
+  const { count, called, rush } = brawl;
   // (one punch isn't anything to shout about)
   if (!version || (count < 2 && !called)) return null;
   return (
-    <p key={version} className="campus-brawl" data-big={count >= 5 || undefined} role="status">
+    <p key={version} className="campus-brawl" data-big={count >= 100 ? 'most' : count >= 30 ? 'more' : count >= 5 ? 'yes' : undefined} data-rush={rush > 2 || undefined} role={rush > 2 ? undefined : 'status'}>
       {called && <span>{called}</span>}
       {count > 1 && (
         <b>

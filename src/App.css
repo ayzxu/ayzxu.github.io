@@ -4769,6 +4769,36 @@ button.chess-move-san.current {
   font-size: 0.5em;
 }
 
+.campus-brawl[data-big='more'] b {
+  font-size: 56px;
+  color: #ff6a3d;
+}
+
+.campus-brawl[data-big='most'] b {
+  font-size: 68px;
+  color: #ff4f7b;
+}
+
+/* (one after another after another: it only jumps, or it'd be a flicker) */
+.campus-brawl[data-rush] {
+  animation-name: campus-brawl-quick;
+}
+
+@keyframes campus-brawl-quick {
+  0% {
+    transform: scale(1.12);
+  }
+  8% {
+    transform: scale(1);
+  }
+  75% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
 @keyframes campus-brawl {
   0% {
     transform: scale(1.35);

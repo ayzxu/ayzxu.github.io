@@ -155,7 +155,7 @@ export type Person = {
   scrap?: Scrap | null;
   /** rocked by a punch, while they're staggering from it: which way their head went, how hard (0 … 1), and from which way as they're stood;
       and by the third of three, how long they're no use to anybody after it (s; 0: only as long as a punch), and whether it's their legs it took */
-  rocked?: { side: 1 | -1; hard: number; front: number; reels: number; legs: boolean } | null;
+  rocked?: { side: 1 | -1; hard: number; front: number; reels: number; legs: boolean; /** in the ribs: it's the middle of them that went, not the head */ low?: boolean } | null;
   /** how high up their neck is, as they're drawn (m: Crowd.tsx) */
   neck?: number;
   /** and the middle of their head, wherever that is just now, while they're near you (Crowd.tsx) */
@@ -465,13 +465,13 @@ export function hitPerson(w: Person, vx: number, vz: number) {
 }
 
 /** Punched, going back at (vx, vz) for it: their head goes with it, to one `side`, and the rest of them after (brawl.ts) */
-export function punchPerson(w: Person, vx: number, vz: number, side: 1 | -1, hard: number, reels = 0, legs = false) {
+export function punchPerson(w: Person, vx: number, vz: number, side: 1 | -1, hard: number, reels = 0, legs = false, low = false) {
   if (floored(w)) return;
   w.vx = vx;
   w.vz = vz;
   // (hit from in front they rock back, from behind forward)
   const front = Math.sin(w.yaw) * vx + Math.cos(w.yaw) * vz;
-  w.rocked = { side, hard, front: vx || vz ? (front < 0 ? 1 : -1) : (w.rocked?.front ?? 1), reels, legs };
+  w.rocked = { side, hard, front: vx || vz ? (front < 0 ? 1 : -1) : (w.rocked?.front ?? 1), reels, legs, low };
   w.react = Act.Stagger;
   w.reactT = 0;
   w.spinRate = 0;

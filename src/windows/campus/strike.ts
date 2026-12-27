@@ -5,9 +5,10 @@
    head does, and lets go. And a kick's sole goes to the middle of their chest. */
 
 import * as THREE from 'three';
-import { BLOWS, brawl, faceOf } from './brawl';
-import { footTo, reachRig, type Legs } from './contact';
-import type { Limb } from './crowdPose';
+import { ARM, BLOWS, brawl, faceOf } from './brawl';
+import { reachRig } from './contact';
+import type { Blow } from './brawlPose';
+import { hado } from './hado';
 import type { Rig } from './runner';
 
 /** How far back a head goes with it, hit (m) */
@@ -18,9 +19,9 @@ const ease = (a: number, b: number, x: number) => {
   return k * k * (3 - 2 * k);
 };
 
-/** How much of the way it's theirs, `t` into it: on as it goes out, held a moment, and off */
-export function aimed(t: number, hit: number): number {
-  return ease(hit * 0.2, hit * 0.95, t) * (1 - ease(hit + 0.075, hit + 0.2, t));
+/** How much of the way it's theirs, `t` into it: on as it goes out (`from` when it does), held a moment (`stays`), and off */
+export function aimed(t: number, hit: number, stays = 0.075, from = hit * 0.05): number {
+  return ease(from, hit * 0.97, t) * (1 - ease(hit + stays, hit + stays * 0.6 + 0.16, t));
 }
 
 /** and how much of the way a foot is, `t` into it, from `from` to `till` of it landing (once for each time round, for one that goes round) */
@@ -28,7 +29,8 @@ export function planted(t: number, m: { hit: readonly [number, number]; more?: r
   let most = 0;
   for (const [from, till] of m.more ? [m.hit, ...m.more] : [m.hit]) {
     const off = Math.min(till, from + 0.1);
-    most = Math.max(most, ease(from - 0.12, from - 0.005, t) * (1 - ease(off, off + (m.more ? 0.07 : 0.14), t)));
+    // (let go of before you're on your way round out of it, or it'd be reaching back for them through yourself)
+    most = Math.max(most, ease(from - 0.15, from - 0.002, t) * (1 - ease(off - 0.02, off + 0.065, t)));
   }
   return most;
 }
@@ -38,8 +40,10 @@ const UNDER = 0.14;
 const SOLE = 0.25;
 
 const spot = new THREE.Vector3();
-const legs: Legs = { hx: 0, hy: 0, hz: 0, thigh: 0, shin: 0 };
-const limb: Limb = { rx: 0, rz: 0, bend: 0, end: 0 };
+const goal = new THREE.Vector3();
+const from = new THREE.Vector3();
+const turn = new THREE.Quaternion();
+const still = new THREE.Quaternion();
 
 /** Your right foot, to the middle of their chest */
 function plant(rig: Rig, x: number, z: number) {
@@ -55,40 +59,110 @@ function plant(rig: Rig, x: number, z: number) {
   rig.root.updateMatrixWorld(true);
   const hip = rig.hip[1];
   hip.parent!.worldToLocal(spot);
-  legs.hx = Math.abs(hip.position.x);
-  legs.hy = hip.position.y;
-  legs.hz = hip.position.z;
-  legs.thigh = -rig.knee[1].position.y;
-  legs.shin = -rig.ankle[1].position.y;
-  Object.assign(limb, { rx: hip.rotation.x, rz: hip.rotation.z, bend: rig.knee[1].rotation.x, end: rig.ankle[1].rotation.x });
-  footTo(limb, -1, legs, spot.x, spot.y, spot.z, w);
-  hip.rotation.set(limb.rx, hip.rotation.y * (1 - w), limb.rz);
-  rig.knee[1].rotation.x = limb.bend;
+  // bent as much as makes it the right length, and then swung over from where it was drawn, the shortest way:
+  // so it's the same leg, only pointed at them, and never turned about its own length on the way
+  const [U, L] = [-rig.knee[1].position.y, -rig.ankle[1].position.y];
+  const to = goal.copy(spot).sub(hip.position);
+  const far = Math.min(Math.max(to.length(), Math.abs(U - L) + 0.05), (U + L) * 0.995);
+  const knee = rig.knee[1].rotation;
+  const bend = knee.x + (Math.PI - Math.acos(Math.max(-1, Math.min(1, (U * U + L * L - far * far) / (2 * U * L)))) - knee.x) * w;
+  knee.x = bend;
+  const now = from.set(0, -U - L * Math.cos(bend), -L * Math.sin(bend)).applyQuaternion(hip.quaternion).normalize();
+  turn.setFromUnitVectors(now, to.normalize());
+  hip.quaternion.premultiply(turn.slerp(still, 1 - w));
   // (the sole flat to them, more or less)
   rig.ankle[1].rotation.x += (-0.1 - rig.ankle[1].rotation.x) * w;
   rig.root.updateMatrixWorld(true);
 }
 
+/** Those that go back a long way first: not to them till they've started forward (s) */
+const WOUND_UP: Partial<Record<Blow, number>> = { finish: 0.15 };
+/** Each arm, being brought to something: how much (0 … 1), and where that is (and where from your chest), and how long since it was let go of (s) */
+const arms = [0, 1].map(() => ({ w: 0, x: 0, y: 0, z: 0, of: new THREE.Vector3(), since: 0 }));
+/** How quickly it's let go of (per second): not all at once, or the arm would jump back to where it was thrown */
+const LETS_GO = 12;
+
+/** Both hands, round the ball: at your hip as it's gathered, and out in front as it's pushed; and where the ball is in them (hado.ts) */
+function cup(rig: Rig, want: number[]) {
+  const { face, t, real } = brawl;
+  const [fx, fz] = [-Math.sin(face), -Math.cos(face)];
+  const [rx, rz] = [Math.cos(face), -Math.sin(face)];
+  const { x, y, z } = rig.root.position;
+  // (from down by your right hip; or where you can see it, in your own eyes)
+  const k = ease(0.305, 0.39, t);
+  const ahead = (real ? 0.58 : 0.02) * (1 - k) + 0.98 * k;
+  const aside = (real ? 0.17 : 0.3) * (1 - k);
+  const high = (real ? 1.4 : 0.9) * (1 - k) + (real ? 1.34 : 1.12) * k;
+  const at = { x: x + fx * ahead + rx * aside, y: y + high, z: z + fz * ahead + rz * aside };
+  const size = 0.06 + 0.07 * hado.charge;
+  // (the left over the top and the right under it, or in your own eyes one either side, so it's to be seen;
+  // and then the two of them side by side, behind it)
+  for (const i of [0, 1] as const) {
+    const side = i ? 1 : -1;
+    const round = side * (0.03 + size) * (1 - k);
+    const [f, r, u] = [(real ? -0.06 : side * -0.05) * (1 - k) - 0.1 * k, side * 0.055 * k + (real ? round : 0), real ? -0.05 * (1 - k) : -round];
+    Object.assign(arms[i], { x: at.x + fx * f + rx * r, y: at.y + u, z: at.z + fz * f + rz * r });
+    want[i] = ease(0, 0.2, t) * (1 - ease(0.66, 0.9, t));
+  }
+  if (t < BLOWS.hado.hit[0]) Object.assign(hado, { x: at.x + fx * 0.06 * k, y: at.y, z: at.z + fz * 0.06 * k });
+}
+
 /** The arm that's throwing it, to them (once the figure's stood where it's to be drawn; its matrices are brought up to date) */
-export function strike(rig: Rig, x: number, z: number) {
+export function strike(rig: Rig, x: number, z: number, dt = 1 / 60) {
   const { on, blow, at, t } = brawl;
-  if (!on || !at) return;
-  if (blow === 'kick' || blow === 'fair' || blow === 'bair' || ((blow === 'whirl' || blow === 'nair') && brawl.real)) return plant(rig, x, z);
-  if (at.limp || (blow !== 'jab' && blow !== 'cross' && blow !== 'rise')) return;
-  const hit = BLOWS[blow].hit[0];
-  const d = Math.hypot(at.x - x, at.z - z);
-  // (out of reach, it's only thrown)
-  const w = aimed(t, hit) * (1 - ease(1.35, 1.75, d));
-  if (w <= 0.001) return;
-  faceOf(at, x, z, blow === 'rise', spot);
-  // (their head as it's drawn has gone back already)
-  const back = (at.head ? 0.02 : GIVES) * ease(hit, hit + 0.08, t);
-  spot.x += ((at.x - x) / (d || 1)) * back;
-  spot.z += ((at.z - z) / (d || 1)) * back;
-  // (an uppercut comes up under it, and on)
-  if (blow === 'rise') spot.y += -0.12 * (1 - ease(0, hit, t)) + 0.5 * ease(hit, hit + 0.2, t);
-  const i = blow === 'jab' ? 0 : 1;
-  rig.root.updateMatrixWorld(true);
-  reachRig(rig.shoulder[i], rig.elbow[i], i === 0 ? 1 : -1, -rig.hands[i].position.y, spot, w, 0, true);
-  rig.root.updateMatrixWorld(true);
+  const want = [0, 0];
+  if (on && blow === 'hado') cup(rig, want);
+  else if (on && at) {
+    if (blow === 'kick' || blow === 'fair' || blow === 'bair' || ((blow === 'whirl' || blow === 'nair') && brawl.real)) plant(rig, x, z);
+    const i = ARM[blow];
+    if (i !== undefined && !at.limp) {
+      const hit = BLOWS[blow].hit[0];
+      const d = Math.hypot(at.x - x, at.z - z);
+      // (out of reach, it's only thrown)
+      const w = aimed(t, hit, brawl.rush ? 0.02 : 0.075, WOUND_UP[blow]) * (1 - ease(1.35, 1.75, d));
+      if (w > 0.001) {
+        const low = blow === 'ribL' || blow === 'ribR';
+        faceOf(at, x, z, blow === 'rise' || blow === 'chinL', spot);
+        // (their head as it's drawn has gone back already)
+        const back = (at.head ? 0.02 : GIVES) * ease(hit, hit + 0.08, t);
+        spot.x += ((at.x - x) / (d || 1)) * back;
+        spot.z += ((at.z - z) / (d || 1)) * back;
+        if (low) spot.y -= 0.42 * at.look.size;
+        // (an uppercut comes up under it, and on)
+        if (blow === 'rise') spot.y += -0.12 * (1 - ease(0, hit, t)) + 0.5 * ease(hit, hit + 0.2, t);
+        // (still on your way round to them, it's held out to where they'll be when you get there, and comes round with you)
+        if (blow === 'spun') {
+          const off = rig.root.rotation.y - brawl.face - Math.PI;
+          const by = Math.atan2(Math.sin(off), Math.cos(off)) * (1 - ease(hit * 0.54, hit * 1.03, t));
+          const [dx, dz] = [spot.x - x, spot.z - z];
+          spot.x = x + dx * Math.cos(by) + dz * Math.sin(by);
+          spot.z = z - dx * Math.sin(by) + dz * Math.cos(by);
+        }
+        want[i] = w;
+        Object.assign(arms[i], { x: spot.x, y: spot.y, z: spot.z });
+      }
+    }
+  }
+  const off = Math.exp(-LETS_GO * dt);
+  arms.forEach((a, i) => {
+    const going = want[i] >= a.w * off;
+    a.w = Math.max(want[i], a.w * off);
+    if (a.w < 0.004) {
+      a.w = 0;
+      return;
+    }
+    rig.root.updateMatrixWorld(true);
+    // (let go of, it's left out in front of you, wherever you turn to next, and not where they were: but not all at once, or it'd be snatched away)
+    const chest = rig.shoulder[i].parent!;
+    a.since = going ? 0 : a.since + dt;
+    if (going) chest.worldToLocal(a.of.set(a.x, a.y, a.z));
+    spot.set(a.x, a.y, a.z).lerp(chest.localToWorld(goal.copy(a.of)), ease(0, 0.14, a.since));
+    reachRig(rig.shoulder[i], rig.elbow[i], i === 0 ? 1 : -1, -rig.hands[i].position.y, spot, a.w, 0, true);
+    rig.root.updateMatrixWorld(true);
+  });
+}
+
+/** Nothing being reached for (the next time there's something, it's from nothing) */
+export function letGoOf() {
+  arms.forEach((a) => (a.w = 0));
 }
