@@ -24,7 +24,7 @@ export type SfxKind =
   | 'hadoGather'
   | 'hado'
   | 'hadoHit'
-  /** up through somebody, and out over the top (ladder.ts; power: how many it's been, and each a note up from the last) */
+  /** up through somebody, and out over the top (ladder.ts; power: how many it's been, each a hair higher than the last) */
   | 'rung'
   /** someone knocked down, or just jostled */
   | 'knock'

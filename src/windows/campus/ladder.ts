@@ -7,7 +7,7 @@
 
    What's here is where the two of you are to be: how fast you're going and how
    fast they are, every frame of it, so it's as sure the twentieth time as the first.
-   Plain numbers: brawlPose.ts is how it looks, LadderFx.tsx what's left hanging behind you. */
+   Plain numbers: brawlPose.ts is how it looks, LadderFx.tsx the puff of air under each. */
 
 import { people, type Person } from './crowdSim';
 import { carry, shove } from './falls';
@@ -18,8 +18,8 @@ import { groundAt, solidAt } from './world';
 export type Rung = 'twist' | 'burner' | 'meteor';
 export const isRung = (blow: string): blow is Rung => blow === 'twist' || blow === 'burner' || blow === 'meteor';
 
-/** Where each was kicked off from: how long ago (s), and which it was */
-export type Mark = { x: number; y: number; z: number; t: number; n: number };
+/** Where each was kicked off from, and how long ago (s) */
+export type Mark = { x: number; y: number; z: number; t: number };
 
 export const ladder = {
   /** how many of them it's been, this time up */
@@ -67,8 +67,8 @@ export const SKY = 150;
 /** Holding a direction, the whole of it goes that way (m/s) */
 const DRIFTS = 3;
 /** A mark's there this long (s), and there are never more than this many */
-export const MARKED = 4.5;
-export const MARKS = 16;
+export const MARKED = 0.4;
+export const MARKS = 4;
 
 /** The middle of somebody who's off their feet, up in the air (m, as y) */
 const middle = (w: Person) => w.y + w.hop + 0.2;
@@ -100,7 +100,7 @@ export function kickOff(s: PlayerState, w: Person): number {
   [l.sx, l.sz] = d > 0.2 ? [dx / d, dz / d] : [Math.sin(s.facing), Math.cos(s.facing)];
   l.n++;
   l.waits = 0;
-  l.marks.push({ x: s.x, y: s.y - 0.05, z: s.z, t: 0, n: l.n });
+  l.marks.push({ x: s.x, y: s.y - 0.05, z: s.z, t: 0 });
   if (l.marks.length > MARKS) l.marks.shift();
   return Math.atan2(l.sx, l.sz);
 }

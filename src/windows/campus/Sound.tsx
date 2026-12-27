@@ -807,14 +807,10 @@ class Soundscape {
         length = 0.8;
         break;
       case 'rung': {
-        // a rush of air going up, and a bell on the end of it: up a scale, for as far as there is one
-        const note = [0, 2, 4, 7, 9][(ev.power - 1) % 5] + 12 * Math.min(2, Math.floor((ev.power - 1) / 5));
-        const f = 392 * 2 ** (note / 12);
-        sy.burst(o, t, { type: 'bandpass', f: 500, f2: 3400, q: 1.4, gain: 0.3, attack: 0.05, decay: 0.2 });
-        sy.tone(o, t + 0.02, { type: 'triangle', f, gain: 0.16, attack: 0.004, decay: 0.42 });
-        sy.tone(o, t + 0.02, { type: 'sine', f: f * 2.01, gain: 0.08, attack: 0.004, decay: 0.6 });
-        sy.tone(o, t + 0.05, { type: 'sine', f: f * 3, gain: 0.03, attack: 0.004, decay: 0.3 });
-        length = 0.8;
+        // only a rush of air going up, and a hair higher each time
+        const up = 1 + 0.03 * Math.min(12, ev.power);
+        sy.burst(o, t, { type: 'bandpass', f: 460 * up, f2: 2400 * up, q: 1.4, gain: 0.2, attack: 0.05, decay: 0.18 });
+        length = 0.4;
         break;
       }
       case 'hadoGather':
