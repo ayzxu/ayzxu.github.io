@@ -274,7 +274,8 @@ describe('a punch', () => {
   });
 
   it('gets nobody who isn’t there, nor anyone twice', () => {
-    w = stood(6);
+    // (further off than you'd go for)
+    w = stood(8);
     on(1.8, (f) => (f === 0 || f === 10 || f === 22) && askBlow());
     expect(brawl.hits.length).toBe(0);
     endBrawl();

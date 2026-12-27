@@ -520,6 +520,10 @@ export function Crowd({ player, walkers, near, still }: Props) {
         const [nx, ny, nz] = sk.neck;
         hung(Part.Head, tmp.a, trunk, nx, ny, nz, pose.nod, pose.turn, 0, 'YXZ');
         human.joint(row, Joint.Head, tmp.a, nx, ny, nz);
+        // (for a fist to find: brawl.ts)
+        if (w.far < 6 && !limp) {
+          tmp.v.set(0, 0.13, 0.02).applyMatrix4(tmp.a).toArray((w.head ??= [0, 0, 0]));
+        } else if (w.head) w.head = null;
         human.colours(row, skin, palette.hairs[L.hair], shirt, pants, Math.max(0, (L.girth - 0.92) / 0.22) ** 1.5 * 0.75, L.kit);
         human.draw(model, far < near ? 0 : far < LOD_MID ? 1 : 2, row);
         if (L.pack >= 0) {
