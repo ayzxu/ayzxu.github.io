@@ -152,8 +152,6 @@ import { stepTrial, trial, trialInput } from './trialState';
 import { leaveCar, carToTake, carView, jack, stepLeft } from './carjack';
 import { CarDamage } from './CarDamage';
 import { shake, stepBlasts } from './blasts';
-import { lock, lookAfter } from './lock';
-import { LockMark } from './LockMark';
 import { strike } from './strike';
 import { armsLength, brawl, brawlPush, dazed, pull, squaredUp, stepBrawl } from './brawl';
 import { BrawlFx } from './BrawlFx';
@@ -390,7 +388,6 @@ export default function CampusScene({
         <CampusLife player={player} />
         <Snowballs player={player} />
         <BrawlFx player={player} />
-        <LockMark />
         <Trial />
         <Pushers player={player} />
         <FieldGoal />
@@ -2917,12 +2914,6 @@ function Walker({ player, graphics, spec: garageSpec, reducedMotion, onPlace, on
       } else {
         s.yaw -= s.lookDX * LOOK;
         s.pitch = THREE.MathUtils.clamp(s.pitch - s.lookDY * LOOK, eyes ? DOWN : -1.1, eyes ? 1.25 : 0.5);
-        // (and round to whoever you're fighting)
-        if (lock.on && !(reducedMotion && !eyes)) {
-          const [round, tip] = lookAfter(s, eyes, s.lookIdle, dt);
-          s.yaw += round;
-          s.pitch += tip;
-        }
       }
       s.lookDX = s.lookDY = 0;
 
@@ -3022,7 +3013,7 @@ function Walker({ player, graphics, spec: garageSpec, reducedMotion, onPlace, on
         const into = s.airborne ? null : brawlPush();
         if (into) {
           const k = 1 - Math.exp(-dt * 24);
-          brawl.ran = brawl.chase > 0 ? Math.hypot(into.vx, into.vz) : Math.hypot(askX, askZ) * into.keep;
+          brawl.ran = Math.hypot(askX, askZ) * into.keep;
           s.vx += (into.vx + askX * into.keep - s.vx) * k;
           s.vz += (into.vz + askZ * into.keep - s.vz) * k;
         }
@@ -3085,8 +3076,7 @@ function Walker({ player, graphics, spec: garageSpec, reducedMotion, onPlace, on
       // barging into someone running knocks them aside (flat out, over),
       // and slows you
       const pace = Math.hypot(s.vx, s.vz);
-      // (not on your way at somebody: you've an eye on where you're going)
-      if (pace > 3.5 && !thrown && !brawl.on && brawl.chase <= 0 && bumpPeople(s.x, s.z, BODY + 0.04, s.y, s.vx, s.vz, pace > 9, 'you', inArena ? standsFirm : undefined)) {
+      if (pace > 3.5 && !thrown && !brawl.on && bumpPeople(s.x, s.z, BODY + 0.04, s.y, s.vx, s.vz, pace > 9, 'you', inArena ? standsFirm : undefined)) {
         s.vx *= 0.7;
         s.vz *= 0.7;
       }
@@ -3118,7 +3108,7 @@ function Walker({ player, graphics, spec: garageSpec, reducedMotion, onPlace, on
         if (s.speed > 0.35) turnTo(Math.atan2(-s.vx, -s.vz), turns, gathers, most);
       } else if (eyes && over.current.key === 'walk eyes' && !over.current.on) s.facing = s.yaw;
       // (round to them as smoothly as anything else)
-      else if ((brawl.on || brawl.chase > 0 || dazed()) && !thrown) turnTo(brawl.face, 17, 260);
+      else if ((brawl.on || dazed()) && !thrown) turnTo(brawl.face, 17, 260);
       else if (eyes || s.throwT < 0.3) turnTo(s.yaw, 18);
       else if (s.airborne) {
         if (s.speed > 0.35) turnTo(Math.atan2(-s.vx, -s.vz), 11);

@@ -65,7 +65,7 @@ export const MOST = 3;
 export const SPIRIT = 0.62;
 /** Whoever they were with, joining in: how near (m), and how likely */
 const MATES = 3.2;
-const LOYAL = 0.45;
+const LOYAL = 0.3;
 /** How far off you they keep, and come in to (m) */
 const OFF = 1.75;
 const IN = 1.12;
@@ -133,7 +133,7 @@ export function hitScrap(w: Person, down: boolean) {
       if (fighting() >= MOST) break;
       if (Math.random() > LOYAL) continue;
       rile(o);
-      o.scrap!.wait = rand(0.5, 1.1);
+      o.scrap!.wait = rand(1, 2);
       o.react = Act.Fight;
       o.reactT = 0;
     }
@@ -148,7 +148,7 @@ export function hitScrap(w: Person, down: boolean) {
 
 /** One of them's just taken one: the rest hang back a moment, and after a kick like that, think twice about it */
 export function hangBack(kicked: boolean) {
-  pause = Math.max(pause, kicked ? rand(0.7, 1.2) : 0.4);
+  pause = Math.max(pause, kicked ? rand(1.1, 1.7) : 0.6);
 }
 
 /** Whether they take this one on their arms (asked as it gets to them) */
@@ -228,9 +228,6 @@ export function stepScraps(s: PlayerState, dt: number, able: boolean) {
       sc.vx = sc.vz = 0;
       sc.mode = 'square';
       if (turn === w) turn = null;
-      // (and up they come, swinging)
-      sc.counter = sc.angry;
-      sc.wait = 0.1;
       continue;
     }
     // (a pace back, from what hit them)

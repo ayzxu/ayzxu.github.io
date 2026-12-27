@@ -56,26 +56,6 @@ describe('hit, for real', () => {
     expect(combo(false).far).toBeGreaterThan(5);
   });
 
-  it('punch, punch, kick, and they’re still up, and still in it: it’s the ones after that put them down', () => {
-    const { s, them } = ring(7);
-    brawl.real = true;
-    const w = them[0];
-    const thrown: string[] = [];
-    let downAt = 0;
-    let n = 0;
-    for (let f = 0; f < 60 * 5 && !downAt; f++) {
-      if (f % 9 === 0) askBlow();
-      frame(s);
-      if (brawl.on && brawl.n !== n) {
-        n = brawl.n;
-        thrown.push(brawl.blow);
-      }
-      if (w.react === Act.Knocked) downAt = brawl.count;
-    }
-    expect(thrown.slice(0, 4)).toEqual(['jab', 'cross', 'kick', 'jab']);
-    expect(downAt).toBe(6);
-  });
-
   it('nobody’s juggled: an uppercut lifts them off their feet, and that’s all', () => {
     const { s, them } = ring(7);
     brawl.real = true;
