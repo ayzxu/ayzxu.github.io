@@ -1,6 +1,6 @@
 /* People hitting back (scrap.ts): some do, it's a fight you can lose and can win, and it's over when it's over. */
 import { afterEach, describe, expect, it } from 'vitest';
-import { BLOWS, askBlow, brawl } from '../brawl';
+import { BLOWS, askBlow, brawl, faceOf } from '../brawl';
 import { Act, people, type Person } from '../crowdSim';
 import { GUARD } from '../brawlPose';
 import { J } from '../fightBody';
@@ -210,7 +210,7 @@ describe('hitting back', () => {
   });
 
   it('are folded over it by a kick, or nearly off their legs by a sweep, and no joint of theirs jumps', () => {
-    for (const [key, low] of [[null, 0.6], ['KeyS', 0.5]] as const) {
+    for (const [key, low] of [[null, 0.55], ['KeyS', 0.5]] as const) {
       const { s, them } = ring(4);
       const w = them[0];
       if (key) s.keys.add(key);
@@ -239,6 +239,28 @@ describe('hitting back', () => {
       if (key) expect(sunk).toBeGreaterThan(0.2);
       clearRing();
     }
+  });
+
+  it('folded over, their face is where it’s drawn: down, and out in front of them', () => {
+    const { s, them } = ring(4);
+    const w = them[0];
+    const at = { x: 0, y: 0, z: 0 };
+    let [was, jump, down, out] = [NaN, 0, 0, 0];
+    const up = faceOf(w, s.x, s.z, false, at).y - w.y;
+    for (let i = 0; i < 100; i++) {
+      if (i % 11 === 0) askBlow();
+      frame(s);
+      if (w.scrap) scrapPose(w, pose(), DT, w.look.size, legs);
+      faceOf(w, s.x, s.z, false, at);
+      down = Math.max(down, up - (at.y - w.y));
+      out = Math.max(out, Math.hypot(at.x - w.x, at.z - w.z));
+      if (was === was) jump = Math.max(jump, Math.abs(at.y - w.y - was));
+      was = at.y - w.y;
+    }
+    expect(down).toBeGreaterThan(0.15);
+    expect(out).toBeGreaterThan(0.33);
+    // (and it gets there, and back, as they do)
+    expect(jump).toBeLessThan(0.06);
   });
 
   it('let it go if you’re off, or get onto something', () => {

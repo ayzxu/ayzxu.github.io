@@ -24,6 +24,7 @@ import type { Blow } from './brawlPose';
 import { hurtCar, carAt } from './trafficSim';
 import { Act, cryOut, floored, knockPerson, people, punchPerson, type Person } from './crowdSim';
 import { shove } from './falls';
+import { J } from './fightBody';
 import type { PlayerState } from './runner';
 import { covers, hangBack, hitScrap, setOnIt, stepScraps } from './scrap';
 import { sfx } from './sfx';
@@ -118,8 +119,9 @@ function enough(w: Person, blow: Blow): boolean {
   return much >= (brawl.real ? REALLY_TAKES : TAKES);
 }
 
-/** How far out from the middle of a head the front of it is (m) */
+/** How far out from the middle of a head the front of it is, and how far up from where they bend it is (m) */
 const FACE = 0.11;
+const UPPER = 0.6;
 
 /** Where a fist gets them, coming from (x, z): the near side of the face, or the chin */
 export function faceOf(w: Person, x: number, z: number, chin: boolean, to: { x: number; y: number; z: number }) {
@@ -130,6 +132,16 @@ export function faceOf(w: Person, x: number, z: number, chin: boolean, to: { x: 
   const neck = w.neck ?? 1.47 * size;
   to.y = w.y + w.hop + (w.limp ? 0.25 : w.kind === 'sit' ? 1.12 * size : neck + (chin ? 0.08 : 0.14) * size);
   to.z = w.z + ((z - w.z) / d) * FACE * size;
+  // (folded over a kick, or half off their legs: it's down there, and out in front of them)
+  const b = w.scrap?.left && !w.limp ? w.scrap.body : null;
+  const over = b ? Math.max(0, b.at[J.Bend] + b.at[J.Tip]) * w.scrap!.left : 0;
+  if (over > 0.2) {
+    const u = Math.min(1, (over - 0.2) / 0.3);
+    const k = u * u * (3 - 2 * u);
+    to.x += Math.sin(w.yaw) * Math.sin(over) * UPPER * size * k;
+    to.y -= ((1 - Math.cos(over)) * UPPER + b!.low * w.scrap!.left) * size * k;
+    to.z += Math.cos(w.yaw) * Math.sin(over) * UPPER * size * k;
+  }
   return to;
 }
 
@@ -315,8 +327,10 @@ function third(s: PlayerState): Blow {
   return k > 0.5 ? 'whirl' : k < -0.5 ? 'sweep' : 'kick';
 }
 
-/** How near you like to be for it (m) */
-const nearTo = (m: Moves) => m.near - (brawl.real ? (m.send ? 0.06 : CLOSER) : 0);
+/** Still not over the third of three */
+const reelingYet = (w: Person | null) => w?.react === Act.Stagger && !!w.rocked?.reels;
+/** How near you like to be for it (m): not so near to somebody who's folded over, with their head out in front of them */
+const nearTo = (m: Moves) => m.near - (brawl.real ? (m.send ? 0.06 : CLOSER) : 0) + (reelingYet(brawl.at) ? 0.24 : 0);
 
 function begin(s: PlayerState, blow: Blow) {
   const m = BLOWS[blow];
@@ -328,7 +342,7 @@ function begin(s: PlayerState, blow: Blow) {
   // (right on top of them there's no telling which way they are)
   brawl.face = !at || d < 0.3 ? (m.behind ? s.facing : (way ?? (m.air ? s.facing : s.yaw))) : m.behind ? to + Math.PI : to;
   // (following up on the third, you'll go a bit further for them)
-  brawl.most = m.most + (at?.react === Act.Stagger && at.rocked?.reels ? 0.4 : 0);
+  brawl.most = m.most + (reelingYet(at) ? 0.4 : 0);
   brawl.dash = at ? Math.max(-0.12, Math.min(brawl.most, d - nearTo(m))) : m.step;
   struck.clear();
   thumped = false;
