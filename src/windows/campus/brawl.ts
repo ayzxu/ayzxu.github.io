@@ -641,19 +641,19 @@ function goThrough(w: Person, last: boolean) {
   const y = w.y + w.hop + 0.2;
   struck.add(w);
   brawl.landed++;
-  // (up the way you're going, or down it)
-  const [dx, dz] = [-Math.sin(brawl.face), -Math.cos(brawl.face)];
-  brawl.hits.push({ x: w.x, y: heel ? y + 0.3 : y, z: w.z, dx, dz, power: heel ? 1 : last ? 0.7 : 0.3, dull: false, first: true, small: !last });
   tally(m);
+  // (up the way you're going, or down it; and nothing to see for the ones in the middle of it, there's so many)
+  const [dx, dz] = [-Math.sin(brawl.face), -Math.cos(brawl.face)];
+  if (last) brawl.hits.push({ x: w.x, y: heel ? y + 0.3 : y, z: w.z, dx, dz, power: heel ? 0.8 : 0.3, dull: false, first: true, small: !heel });
   if (last) {
     slowFor(m.slow);
     sendOn(w, blow);
-    brawl.nodV += heel ? -1.2 : 0.5;
-    brawl.punch = Math.max(brawl.punch, heel ? 1 : 0.45);
+    brawl.nodV += heel ? -1 : 0.2;
+    if (heel) brawl.punch = Math.max(brawl.punch, 0.7);
     brawl.float = FLOAT;
     if (heel || ladder.n % 4 === 1) cryOut(w, 9);
   }
-  sfx(last ? 'smash' : 'punch', w.x, y, w.z, heel ? 1.1 : last ? 0.5 : 0.7);
+  sfx(heel ? 'smash' : 'punch', w.x, y, w.z, heel ? 1 : last ? 0.8 : 0.5);
 }
 
 /** Thrown at somebody, or near enough: the way they are, if that's only a hair off it (rad, m) */
@@ -803,9 +803,8 @@ export function stepBrawl(s: PlayerState, dt: number, able: boolean) {
   const down = stepLadder(s, dt);
   if (down) {
     // (all that way: you'd hear it)
-    b.hits.push({ x: down.x, y: down.y + 0.3, z: down.z, dx: 0, dz: 0, power: 1, dull: false, first: true });
-    sfx('smash', down.x, down.y, down.z, 1.4);
-    sfx('carHit', down.x, down.y, down.z, 0.5);
+    b.hits.push({ x: down.x, y: down.y + 0.3, z: down.z, dx: 0, dz: 0, power: 0.5, dull: false, first: true });
+    sfx('smash', down.x, down.y, down.z, 1);
   }
   // (your shoulders going into it, and back)
   const fist = b.on && ARM[b.blow] !== undefined && b.blow !== 'rise';
