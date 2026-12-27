@@ -77,6 +77,56 @@ export const BLOWS: Record<Blow, Moves> = {
   uair: { hit: [0.09, 0.26], len: 0.5, next: 0.38, reach: 1.3, wide: -1, high: 1.75, tall: 2.3, step: 0, most: 0, near: 0.35, in: 0.2, keep: 1, slow: [0.2, 0.05], send: [0.6, 8], air: true, name: 'Up air' },
   dair: { hit: [0.13, 0.34], len: 0.5, next: 0.42, reach: 0.95, wide: -1, high: -0.1, step: 0, most: 0, near: 0.05, in: 0.2, keep: 1, slow: [0.12, 0.08], send: [0.8, -13], air: true, name: 'Stomp' },
 };
+
+/**
+ * And in your own eyes, where it's a fight and not a cartoon of one (brawl.real): what
+ * each sends them off at, away and up (m/s), and how high up them it takes them
+ * (m: the rest of them only goes after that). A punch doesn't, till they've had enough of them.
+ */
+const REALLY: Record<Blow, [away: number, up: number, at: number]> = {
+  jab: [1.6, 0.1, 1.5],
+  cross: [2.4, 0.2, 1.5],
+  kick: [3.3, 0.5, 1.3],
+  whirl: [3, 0.5, 1.3],
+  sweep: [3.2, 0.5, 0.15],
+  rise: [1.5, 1.9, 1.5],
+  nair: [2.6, 0.3, 1.1],
+  fair: [3.8, 0.6, 1.25],
+  bair: [3.8, 0.6, 1.25],
+  uair: [1.2, 1.8, 1.4],
+  dair: [0.6, -2.5, 1.5],
+};
+/** and you're in closer than that to throw one that's to be seen to land (m), and there sooner */
+const CLOSER = 0.16;
+const SOONER = 0.62;
+/** How much somebody can take on the chin, one after another (a jab's less of it than a cross), and how long till they're over it (s) */
+const TAKES = 3;
+const OVER_IT = 5;
+const taken = new WeakMap<Person, { much: number; at: number }>();
+let clock = 0;
+/** Another one on the chin: is that them done? */
+function enough(w: Person, blow: Blow): boolean {
+  const had = taken.get(w);
+  const much = (had && clock - had.at < OVER_IT ? had.much : 0) + (blow === 'cross' ? 1.1 : 0.7);
+  taken.set(w, { much: much >= TAKES ? 0 : much, at: clock });
+  return much >= TAKES;
+}
+
+/** How far out from the middle of a head the front of it is (m) */
+const FACE = 0.11;
+
+/** Where a fist gets them, coming from (x, z): the near side of the face, or the chin */
+export function faceOf(w: Person, x: number, z: number, chin: boolean, to: { x: number; y: number; z: number }) {
+  const d = Math.hypot(x - w.x, z - w.z) || 1;
+  // (stood, sat, or on the way over: as high as there's any of them to hit)
+  const size = w.look.size;
+  to.x = w.x + ((x - w.x) / d) * FACE * size;
+  const neck = w.neck ?? 1.47 * size;
+  to.y = w.y + w.hop + (w.limp ? 0.25 : w.kind === 'sit' ? 1.12 * size : neck + (chin ? 0.08 : 0.14) * size);
+  to.z = w.z + ((z - w.z) / d) * FACE * size;
+  return to;
+}
+
 const spans = (m: Moves): readonly Span[] => (m.more ? [m.hit, ...m.more] : [m.hit]);
 /** The last moment it can land */
 export const lastOf = (blow: Blow) => Math.max(...spans(BLOWS[blow]).map((q) => q[1]));
@@ -113,6 +163,13 @@ export const brawl = {
   blow: 'jab' as Blow,
   t: 0,
   n: 0,
+  /** in your own eyes: it lands, and they fall, the way it would (REALLY) */
+  real: false,
+  /** how much of you is behind the punch you're throwing (0 … 1), and which arm: the view goes with your shoulders */
+  put: 0,
+  /** and how far down you are, for one that's thrown from down there (0 … 1) */
+  duck: 0,
+  side: 1 as 1 | -1,
   /** which comes next, and how long since the last was over (s) */
   step: 0,
   since: 9,
@@ -160,7 +217,7 @@ export const brawl = {
 };
 /** Who this blow's hit already; and who's to go, once it's sunk in */
 const struck = new Set<Person>();
-type Off = { w: Person; vx: number; vz: number; up: number };
+type Off = { w: Person; vx: number; vz: number; up: number; /** where it took them (REALLY) */ at?: number };
 const off: Off[] = [];
 let thumped = false;
 
@@ -257,7 +314,7 @@ function begin(s: PlayerState, blow: Blow) {
   const d = at ? Math.hypot(at.x - s.x, at.z - s.z) : 0;
   // (right on top of them there's no telling which way they are)
   brawl.face = !at || d < 0.3 ? (m.behind ? s.facing : (way ?? (m.air ? s.facing : s.yaw))) : m.behind ? to + Math.PI : to;
-  brawl.dash = at ? Math.max(-0.12, Math.min(m.most, d - m.near)) : m.step;
+  brawl.dash = at ? Math.max(-0.12, Math.min(m.most, d - m.near + (brawl.real ? (m.send ? 0.06 : CLOSER) : 0))) : m.step;
   struck.clear();
   thumped = false;
   if (m.air) {
@@ -301,15 +358,17 @@ function reachFor(s: PlayerState, m: Moves, at: Person | null) {
 const G = 20;
 
 /** It's sunk in: off they go */
-function send({ w, vx, vz, up }: Off) {
+function send({ w, vx, vz, up, at }: Off) {
   if (w.limp) shove(w, vx, up, vz);
-  else knockPerson(w, vx, vz, true, false, 'kick', up);
-  if (up > 0) brawl.flying.push({ w, t: 0 });
+  else knockPerson(w, vx, vz, true, false, 'kick', up, at);
+  if (up > 0 && !at) brawl.flying.push({ w, t: 0 });
   if (brawl.flying.length > 6) brawl.flying.shift();
 }
 
 /** Everything slows as it lands */
 function slowFor([rate, time]: [number, number]) {
+  // (in your own eyes it only sticks a moment)
+  if (brawl.real) [rate, time] = [0.55, Math.min(time, 0.022)];
   brawl.slow = Math.min(brawl.hold > 0 ? brawl.slow : 1, rate);
   brawl.hold = Math.max(brawl.hold, time);
 }
@@ -339,7 +398,8 @@ function land(s: PlayerState, w: Person) {
   const fist = blow === 'jab' || blow === 'cross';
   // (one that goes round and round only sends them off the last time)
   const last = brawl.round === (m.more?.length ?? 0);
-  const big = !!m.send && last;
+  const { real } = brawl;
+  let big = !!m.send && last;
   const sign = m.behind ? -1 : 1;
   const fx = -Math.sin(brawl.face) * sign;
   const fz = -Math.cos(brawl.face) * sign;
@@ -355,6 +415,7 @@ function land(s: PlayerState, w: Person) {
   dz /= l;
   const y = m.air || aloft ? Math.max(w.y + w.hop + 0.2, Math.min(w.y + w.hop + 1.6 * w.look.size, s.y + m.high)) : w.y + w.hop + (w.kind === 'sit' ? 0.75 : m.high * w.look.size);
   const hit: Hit = { x: w.x - dx * 0.2, y, z: w.z - dz * 0.2, dx, dz, power: big ? 1 : blow === 'cross' ? 0.5 : 0.3, dull: false, first: struck.size === 1 };
+  if (real && (fist || blow === 'rise')) faceOf(w, s.x, s.z, !fist, hit);
   brawl.hits.push(hit);
   slowFor(big || !m.send ? m.slow : [0.35, 0.03]);
   if (fist && covers(w)) {
@@ -368,36 +429,47 @@ function land(s: PlayerState, w: Person) {
     return;
   }
   tally(m);
+  if (real && fist && !aloft && w.kind !== 'sit') big = enough(w, blow);
   // (up there, it keeps the both of you up, a bit less each time)
   const tired = left();
-  if (s.airborne && !s.jet.equipped) {
+  if (real) {
+    if (blow === 'dair' && s.airborne) s.vy = Math.max(s.vy, 2.4);
+    // (that's stopped you: you don't come down on top of them)
+    else if (m.air) {
+      s.vx = -dx * 0.8;
+      s.vz = -dz * 0.8;
+    }
+  } else if (s.airborne && !s.jet.equipped) {
     brawl.aloft++;
     brawl.float = FLOAT;
     if (blow !== 'rise' && blow !== 'whirl') s.vy = Math.max(s.vy, (blow === 'dair' ? 6 : LIFT) * tired);
   }
   if (big) {
-    const [v, up] = m.send!;
+    const [v, up, at] = real ? REALLY[blow] : m.send!;
     // (however fast you were going, on top)
     const run = Math.max(0, s.vx * dx + s.vz * dz) * 0.4;
     if (!w.limp) punchPerson(w, dx * 0.6, dz * 0.6, 1, 1);
     // (one put down is one put down, however many it took up there)
     hitScrap(w, !aloft);
     // (down onto the ground from on it is only down)
-    off.push({ w, vx: dx * (v + (up > 7.5 ? 0 : run)), vz: dz * (v + (up > 7.5 ? 0 : run)), up: up > 0 ? up * (aloft ? tired : 1) : aloft ? up : 1.2 });
-    sfx('smash', w.x, y, w.z, 1);
+    off.push({ w, vx: dx * (v + (up > 7.5 ? 0 : run)), vz: dz * (v + (up > 7.5 ? 0 : run)), up: up > 0 ? up * (aloft ? tired : 1) : aloft || real ? up : 1.2, at });
+    sfx(real ? 'punch' : 'smash', w.x, y, w.z, real ? 1.3 : 1);
+    if (real) sfx('bump', w.x, y, w.z, 1);
     cryOut(w, 9);
-    brawl.nodV += up < 0 ? -1 : 1.1;
-    brawl.punch = 1;
+    brawl.nodV += real ? -0.5 : up < 0 ? -1 : 1.1;
+    if (!real) brawl.punch = 1;
   } else if (aloft) {
     // (caught in it, and carried along)
     off.push({ w, vx: s.vx * 0.9 + dx * 0.8, vz: s.vz * 0.9 + dz * 0.8, up: 3.4 * tired });
     sfx('punch', w.x, y, w.z, 0.9);
   } else {
-    const v = blow === 'jab' ? 1.3 : blow === 'cross' ? 2.3 : 1.1;
+    const v = (blow === 'jab' ? 1.3 : blow === 'cross' ? 2.3 : 1.1) * (real ? 0.65 : 1);
     // (one of theirs is on its way, and it'll take more than that)
     const trade = fist && setOnIt(w);
     // (going along with it, in one that keeps going)
-    if (!trade) punchPerson(w, dx * v + (m.leap ? s.vx * 0.8 : 0), dz * v + (m.leap ? s.vz * 0.8 : 0), blow === 'cross' || brawl.round % 2 ? -1 : 1, blow === 'jab' ? 0.65 : 1);
+    // (nor out of reach of the rest of it)
+    const by = m.more && real ? 0.25 : 1;
+    if (!trade) punchPerson(w, dx * v * by + (m.leap ? s.vx * 0.8 : 0), dz * v * by + (m.leap ? s.vz * 0.8 : 0), blow === 'cross' || brawl.round % 2 ? -1 : 1, blow === 'jab' ? 0.65 : 1);
     if (!trade) hitScrap(w, false);
     sfx('punch', w.x, y, w.z, blow === 'jab' ? 0.7 : 1);
     if (blow !== 'jab') cryOut(w, 4);
@@ -495,6 +567,14 @@ export function stepBrawl(s: PlayerState, dt: number, able: boolean) {
     off.length = 0;
   }
   stepScraps(s, dt * b.rate, able);
+  clock += dt;
+  // (your shoulders going into it, and back)
+  const fist = b.on && (b.blow === 'jab' || b.blow === 'cross');
+  if (fist) b.side = b.blow === 'jab' ? -1 : 1;
+  const into = fist && b.t > BLOWS[b.blow].hit[0] * 0.25 && b.t < BLOWS[b.blow].hit[1] + 0.03;
+  const down = b.on && ((b.blow === 'sweep' && b.t < 0.5) || (b.blow === 'rise' && b.t < 0.09));
+  b.duck += ((down ? 1 : 0) - b.duck) * Math.min(1, dt * (down ? 13 : 8));
+  b.put += ((into ? 1 : 0) - b.put) * Math.min(1, dt * (into ? 16 : 9));
   b.hurt.t += dt;
   if (!able) {
     if (b.on || b.asked || b.since < 9 || off.length) endBrawl();
@@ -532,7 +612,7 @@ export function stepBrawl(s: PlayerState, dt: number, able: boolean) {
   if (m.leap && !b.leapt && b.t >= m.leap[0]) {
     // up off the ground with it
     b.leapt = true;
-    Object.assign(s, { airborne: true, vy: m.leap[1], vx: -Math.sin(b.face) * m.leap[2], vz: -Math.cos(b.face) * m.leap[2] });
+    Object.assign(s, { airborne: true, vy: b.real ? Math.min(m.leap[1], b.blow === 'whirl' ? 2.3 : 3.3) : m.leap[1], vx: -Math.sin(b.face) * m.leap[2] * (b.real ? 0.2 : 1), vz: -Math.cos(b.face) * m.leap[2] * (b.real ? 0.2 : 1) });
     sfx('jump', s.x, s.y, s.z, 1);
   }
   spans(m).forEach(([from, till], k) => {
@@ -557,7 +637,7 @@ export function stepBrawl(s: PlayerState, dt: number, able: boolean) {
 }
 
 /** How much of the ground's pull there is on you: hanging there, throwing one, or just after one's landed */
-export const pull = () => (brawl.idle > 1 ? 1 : 1 - (brawl.on && (BLOWS[brawl.blow].air || brawl.leapt) ? 1 - HANG : brawl.float > 0 ? 0.5 : 0) * left());
+export const pull = () => (brawl.idle > 1 ? 1 : 1 - (brawl.on && (BLOWS[brawl.blow].air || brawl.leapt) ? 1 - HANG : brawl.float > 0 ? 0.5 : 0) * left() * (brawl.real && brawl.blow !== 'whirl' ? 0.35 : 1));
 
 /** With your hands up: throwing one, only just done, or somebody's squared up to you */
 export const squaredUp = (wary: boolean) => brawl.on || brawl.hurt.t < 0.6 || brawl.since < (wary ? WARY : LINK);
@@ -577,6 +657,7 @@ export function brawlPush(): { vx: number; vz: number; keep: number } | null {
   if (!b.on) return null;
   const m = BLOWS[b.blow];
   if (m.air) return null;
-  const v = (b.dash / m.in) * stride(b.t / m.in) * b.rate;
+  const within = b.real ? m.in * SOONER : m.in;
+  const v = (b.dash / within) * stride(b.t / within) * b.rate;
   return { vx: -Math.sin(b.face) * v, vz: -Math.cos(b.face) * v, keep: (b.at ? m.keep * 0.4 : m.keep) * b.rate };
 }

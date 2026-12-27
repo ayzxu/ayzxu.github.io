@@ -3386,7 +3386,7 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: Win
 
         {race !== 'off' && !shooting && <RaceHud race={race} touch={touch} onPhase={setRace} />}
         {(skating || nearPark) && !shooting && <SkateHud player={player} touch={touch} />}
-        {mode === 'walk' && !inGame && !shooting && <BrawlHud />}
+        {mode === 'walk' && graphics.view === 'behind' && !inGame && !shooting && <BrawlHud />}
         {onFerris && mode === 'walk' && !shooting && <FerrisHud touch={touch} />}
         {kicking !== 'off' && !shooting && <KickHud touch={touch} onChange={onKickChange} />}
         {toppling && !shooting && <ToppleHud touch={touch} onAgain={againSprint} onDone={endSprint} />}
