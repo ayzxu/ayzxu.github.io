@@ -11,8 +11,9 @@
 import { useSyncExternalStore } from 'react';
 import * as THREE from 'three';
 import { FPS_CAPS, type FpsCap } from './frameCap';
+import { QUALITY_ORDER, lesser, suggestedHere } from './suggest';
 
-export type Quality = 'balanced' | 'high' | 'ultra' | 'uber';
+export type Quality = 'low' | 'balanced' | 'high' | 'ultra' | 'uber';
 export type TimeOfDay = 'morning' | 'afternoon' | 'golden' | 'night';
 export type Season = 'spring' | 'summer' | 'autumn' | 'winter';
 /** 'today' follows the calendar: snow from December to February */
@@ -31,6 +32,10 @@ export type FeedSetting = (typeof FEED_SETTINGS)[number];
 
 export type CampusGraphics = {
   quality: Quality;
+  /** nobody's picked a quality: it's what's suggested for this machine (suggest.ts) */
+  qualityAuto: boolean;
+  /** the most the suggestion may be here, once the campus has run slowly at more (null: no limit found) */
+  qualityCap: Quality | null;
   time: TimeOfDay;
   season: SeasonSetting;
   view: View;
@@ -81,6 +86,8 @@ export type CampusGraphics = {
 export type QualitySpec = {
   /** device-pixel-ratio range for the canvas */
   dpr: [number, number];
+  /** the most pixels the canvas is drawn at, in millions: past it the ratio comes down (`renderDpr`) */
+  pixels: number;
   /** ambient occlusion, and the fraction of full resolution it runs at (never finer than the page's own pixels: Effects.tsx) */
   ao: number;
   /** multisampling on the main render */
@@ -98,14 +105,36 @@ export type QualitySpec = {
 };
 
 export const QUALITY: Record<Quality, QualitySpec> = {
-  balanced: { dpr: [1, 1], ao: 0, msaa: 2, grass: 30000, shadow: 2048, shadowSpan: 90, crowd: 140, traffic: 30, figures: 10 },
-  high: { dpr: [1, 1.5], ao: 0.5, msaa: 4, grass: 80000, shadow: 2048, shadowSpan: 110, crowd: 220, traffic: 44, figures: 16 },
-  ultra: { dpr: [1, 2], ao: 1, msaa: 4, grass: 160000, shadow: 4096, shadowSpan: 150, crowd: 320, traffic: 64, figures: 24 },
+  // three quarters of the page's own resolution, and little of anything: for a machine with no graphics card to speak of
+  low: { dpr: [0.75, 0.75], pixels: 1.3, ao: 0, msaa: 2, grass: 12000, shadow: 1024, shadowSpan: 70, crowd: 80, traffic: 18, figures: 6 },
+  balanced: { dpr: [1, 1], pixels: 9, ao: 0, msaa: 2, grass: 30000, shadow: 2048, shadowSpan: 90, crowd: 140, traffic: 30, figures: 10 },
+  high: { dpr: [1, 1.5], pixels: 9, ao: 0.5, msaa: 4, grass: 80000, shadow: 2048, shadowSpan: 110, crowd: 220, traffic: 44, figures: 16 },
+  ultra: { dpr: [1, 2], pixels: 4.5, ao: 1, msaa: 4, grass: 160000, shadow: 4096, shadowSpan: 150, crowd: 320, traffic: 64, figures: 24 },
   // everything there is, and the water's own physics with it (`forQuality`)
-  uber: { dpr: [1, 2], ao: 1, msaa: 8, grass: 240000, shadow: 8192, shadowSpan: 220, crowd: 420, traffic: 84, figures: 36 },
+  uber: { dpr: [1, 2], pixels: 4.5, ao: 1, msaa: 8, grass: 240000, shadow: 8192, shadowSpan: 220, crowd: 420, traffic: 84, figures: 36 },
 };
 
-export const QUALITY_LABEL: Record<Quality, string> = { balanced: 'Balanced', high: 'High', ultra: 'Ultra', uber: 'Uber' };
+/** The fewest device pixels to a page pixel the canvas is ever drawn at */
+const LEAST_DPR = 0.5;
+
+/** The pixel ratio to draw a canvas at: the screen's own, held to the
+    quality's range, and brought down (in twentieths) till the canvas is no
+    more than the quality's pixels. On a big screen the pixels are what a
+    frame costs: full screen on a 3456 × 2234 one, Ultra at two device pixels
+    to each took 12.9 ms a frame and at one and a half 10.0. (Balanced and
+    High keep every pixel of a 4K screen; their caps are for what's bigger.)
+    `width` and `height` are the canvas's size on the page. */
+export function renderDpr(q: QualitySpec, width: number, height: number, device: number): number {
+  const own = Math.min(Math.max(q.dpr[0], device > 0 ? device : 1), q.dpr[1]);
+  if (!(width > 0 && height > 0)) return own;
+  const most = Math.floor(Math.sqrt((q.pixels * 1e6) / (width * height)) * 20) / 20;
+  return Math.max(LEAST_DPR, Math.min(own, most));
+}
+
+/** Whether a quality has the finer buildings, trees and ground (the two lowest don't) */
+export const detailed = (quality: Quality): boolean => QUALITY_ORDER.indexOf(quality) >= QUALITY_ORDER.indexOf('high');
+
+export const QUALITY_LABEL: Record<Quality, string> = { low: 'Low', balanced: 'Balanced', high: 'High', ultra: 'Ultra', uber: 'Uber' };
 
 /** What else a quality sets when it's picked: Uber comes with the water's physics, and leaving it lets them go (they can be turned on by themselves) */
 export const forQuality = (quality: Quality, was: Pick<CampusGraphics, 'quality' | 'water'>): Partial<CampusGraphics> =>
@@ -160,11 +189,35 @@ const KEY = 'andyos-campus-v1';
     anyone chose that: they start again with it off. */
 const VERSION = 2;
 
+/** Whether a touch screen's the main way in */
+const defaultsPhone = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+
+/** The quality a visit starts on, from what was saved and what's suggested
+    for this machine. One that was picked is kept. One that never was follows
+    the suggestion, no higher than the campus has been found to manage here.
+    Settings saved before any of this say nothing of picking: a quality other
+    than the one everybody used to start on (High; Balanced on a phone) was
+    picked, and that one wasn't. */
+export function startingQuality(
+  saved: { quality?: unknown; qualityAuto?: unknown; qualityCap?: unknown },
+  suggested: Quality,
+  phone: boolean,
+): Pick<CampusGraphics, 'quality' | 'qualityAuto' | 'qualityCap'> {
+  const is = (v: unknown): v is Quality => typeof v === 'string' && Object.prototype.hasOwnProperty.call(QUALITY, v);
+  const was = is(saved.quality) ? saved.quality : null;
+  const auto = typeof saved.qualityAuto === 'boolean' ? saved.qualityAuto : was === null || was === (phone ? 'balanced' : 'high');
+  const qualityCap = is(saved.qualityCap) ? saved.qualityCap : null;
+  if (!auto && was) return { quality: was, qualityAuto: false, qualityCap };
+  return { quality: qualityCap ? lesser(suggested, qualityCap) : suggested, qualityAuto: true, qualityCap };
+}
+
 function defaults(): CampusGraphics {
   const phone = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
   const still = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   return {
-    quality: phone ? 'balanced' : 'high',
+    quality: suggestedHere(),
+    qualityAuto: true,
+    qualityCap: null,
     time: 'morning',
     season: 'today',
     view: 'behind',
@@ -202,8 +255,9 @@ function load(): CampusGraphics {
   const base = defaults();
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Record<keyof CampusGraphics | 'version', unknown>>;
+    const quality = startingQuality({ quality: saved.quality, qualityAuto: saved.qualityAuto, qualityCap: saved.qualityCap }, base.quality, defaultsPhone());
     return {
-      quality: typeof saved.quality === 'string' && Object.prototype.hasOwnProperty.call(QUALITY, saved.quality) ? (saved.quality as Quality) : base.quality,
+      ...quality,
       time: typeof saved.time === 'string' && Object.prototype.hasOwnProperty.call(TIME_LABEL, saved.time) ? (saved.time as TimeOfDay) : base.time,
       season: typeof saved.season === 'string' && Object.prototype.hasOwnProperty.call(SEASON_LABEL, saved.season) ? (saved.season as SeasonSetting) : base.season,
       view: saved.view === 'eyes' || saved.view === 'behind' ? saved.view : base.view,

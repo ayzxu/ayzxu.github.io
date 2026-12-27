@@ -31,6 +31,7 @@ export type TreeDetail = {
 };
 
 export const TREE_DETAIL: Record<Quality, TreeDetail> = {
+  low: { lobes: 8, forks: 3, ragged: false, fine: false, branchShadows: false },
   balanced: { lobes: 11, forks: 3, ragged: false, fine: false, branchShadows: false },
   high: { lobes: 16, forks: 3, ragged: true, fine: true, branchShadows: true },
   ultra: { lobes: 18, forks: 4, ragged: true, fine: true, branchShadows: true },

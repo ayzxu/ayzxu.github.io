@@ -17,6 +17,7 @@ import { useSettings } from '../../lib/settings';
 import { getSfxVolume, isSfxMuted, subscribeSfx } from '../../lib/sounds';
 import { isScreensaverUp, subscribeScreensaver } from '../../lib/screensaverState';
 import { QUALITY, useCampusGraphics } from '../campus/graphics';
+import { useRenderDpr } from '../campus/renderScale';
 import { cars } from '../campus/trafficSim';
 import { people } from '../campus/crowdSim';
 import DerbyScene, { type DerbyHud } from './DerbyScene';
@@ -248,6 +249,7 @@ export default function DerbyWindow() {
 
   const modern = theme === 'modern';
   const q = QUALITY[graphics.quality];
+  const dpr = useRenderDpr(root, q, modern);
   const phase = race.phase;
   const racing = phase === 'countdown' || phase === 'racing' || (phase === 'finished' && !race.results);
   const laps = race.track.def.laps;
@@ -269,7 +271,7 @@ export default function DerbyWindow() {
       <Canvas
         className="derby-canvas"
         shadows="percentage"
-        dpr={modern ? q.dpr : 1}
+        dpr={dpr}
         gl={{ antialias: false, powerPreference: 'high-performance', stencil: false }}
         camera={{ fov: graphics.fov, near: 0.2, far: 1500, position: [0, 80, 0] }}
       >
