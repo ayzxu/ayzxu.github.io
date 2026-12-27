@@ -1763,3 +1763,15 @@
   color: #14181e;
   font-size: 16px;
 }
+
+/* Under a full-screen view (the campus, the derby) the desktop can't be
+   seen, but its glass was still there to be blurred: the menu bar, the Dock,
+   every window's title bar. With a 3D view drawing over them every frame,
+   that took a strong machine from 120 frames a second to 91. While anything
+   is full screen, nothing outside it blurs what's behind it. */
+:root[data-theme="modern"]:has(:fullscreen) :not(:fullscreen, :fullscreen *),
+:root[data-theme="modern"]:has(:fullscreen) :not(:fullscreen, :fullscreen *)::before,
+:root[data-theme="modern"]:has(:fullscreen) :not(:fullscreen, :fullscreen *)::after {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
