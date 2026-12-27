@@ -364,6 +364,16 @@ export function shove(w: Person, vx: number, vy: number, vz: number) {
   w.reactT = 0;
 }
 
+/** Taken along: brought to going that fast (`k` of the way there), all of them alike, however they're turning */
+export function carry(w: Person, vx: number, vy: number, vz: number, k: number) {
+  const d = w.limp?.doll;
+  if (!d) return;
+  wake(d);
+  const h = d.bodies[0];
+  const [ax, ay, az] = [(vx - h.vx) * k, (vy - h.vy) * k, (vz - h.vz) * k];
+  for (let i = 0; i < d.bodies.length; i++) push(d, i, ax, ay, az);
+}
+
 /** The person goes where their body goes */
 function follow(w: Person, l: Limp) {
   const { x, y, z } = l.now;

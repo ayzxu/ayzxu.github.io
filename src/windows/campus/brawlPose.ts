@@ -23,10 +23,11 @@
 
 import type * as THREE from 'three';
 import { FightBody, J, CHANNELS, type Drawing, type Place } from './fightBody';
+import type { Rung } from './ladder';
 import { HIP_Y, type Rig } from './runner';
 
 /** One after another on your feet; what the third can be instead; up off them; and in the air, by which way you're holding (none, toward, away, up, and down onto somebody) */
-export type Blow = 'jab' | 'cross' | 'kick' | 'whirl' | 'sweep' | 'rise' | 'nair' | 'fair' | 'bair' | 'uair' | 'dair' | Rush | 'finish' | 'hado';
+export type Blow = 'jab' | 'cross' | 'kick' | 'whirl' | 'sweep' | 'rise' | 'nair' | 'fair' | 'bair' | 'uair' | 'dair' | Rush | 'finish' | 'hado' | Rung;
 /** With the button held: one after another after another, for as long as you like */
 export type Rush = 'flickL' | 'flickR' | 'hookR' | 'ribL' | 'ribR' | 'chinL' | 'spun';
 
@@ -139,6 +140,18 @@ const SLAMMED = drawn({ feet: [0.44, 0.13, -0.3, -0.14], low: 0.2, waist: [0.36,
 const CUPPED = drawn({ feet: [0.3, 0.15, -0.3, -0.2], low: 0.25, waist: [0.3, -0.72, -0.14], armL: [-0.55, -0.35, -1.15], armR: [0.35, -0.3, -1.35], head: [0, 0.95], turn: -0.5, heel: 0.05 });
 const PUSHED = drawn({ feet: [0.42, 0.15, -0.36, -0.18], low: 0.22, waist: [0.32, 0.08, 0], armL: [-1.45, -0.12, -0.25], armR: [-1.45, 0.12, -0.25], head: [-0.02, 0], turn: 0, heel: 0.55 });
 
+/* Up through somebody (ladder.ts). Gathered; long and thin, both hands over your head and turning like a drill; and opened out of it, to stop */
+const COILED = drawn({ feet: STOOD, low: 0, waist: [0.4, -0.5, 0], armL: [-0.9, 0.2, -1.9], armR: [-0.7, -0.3, -1.9], head: [-0.35, 0.3], legL: [-1.3, 0.1, 2.0, 0.4], legR: [-0.7, -0.1, 1.9, 0.5] });
+const DRILL = drawn({ feet: STOOD, low: 0, waist: [-0.1, 0.1, 0], armL: [-3.02, 0.02, -0.12], armR: [-2.98, -0.02, -0.12], head: [-0.4, 0], legL: [0.02, 0.02, 0.06, 0.75], legR: [-0.45, 0.06, 1.15, 0.75] });
+const OPENED = drawn({ feet: STOOD, low: 0, waist: [-0.14, 0.2, 0.1], armL: [-1.1, 1.35, -0.25], armR: [-0.7, -1.4, -0.3], head: [-0.1, 0.25], legL: [-0.95, 0.16, 1.7, 0.5], legR: [0.25, -0.22, 0.35, 0.7] });
+/** Lying back on nothing with the one leg out ahead of you, up at them; and the arms left behind */
+const BURNER = drawn({ feet: STOOD, low: 0, waist: [0.05, 0.3, 0], armL: [0.55, 0.75, -0.35], armR: [0.8, -0.7, -0.3], head: [0.35, -0.1], tip: -1.0, legL: [-0.95, 0.12, 2.1, 0.5], legR: [-1.62, -0.02, 0.03, 0.65] });
+/** The heel right up over your head; and down */
+const RAISED = drawn({ feet: STOOD, low: 0, waist: [0.1, 0.1, 0], armL: [-0.7, 1.2, -0.5], armR: [-0.4, -1.2, -0.5], head: [0.3, 0], legL: [-0.35, 0.1, 1.2, 0.4], legR: [-2.55, -0.04, 0.05, 0.1] });
+const DROPPED = drawn({ feet: STOOD, low: 0, waist: [0.62, 0.15, 0], armL: [0.45, 0.95, -0.4], armR: [0.6, -0.95, -0.4], head: [0.35, 0], legL: [-1.1, 0.12, 1.9, 0.4], legR: [-0.3, -0.03, 0.03, 0.2] });
+/** Down from a long way up: on one knee, a fist on the ground, and the other arm out behind */
+export const TOUCHED = drawn({ feet: [0.26, 0.16, -0.32, -0.16], low: 0.46, waist: [0.72, 0.42, 0.12], armL: [0.5, 0.95, -0.35], armR: [-0.95, -0.12, -0.12], head: [-0.25, 0.1], heel: 0.7 });
+
 /** Told to be where, from when (s), and how quickly it gets there (per second: about 4 over it, in seconds) */
 type Key = [from: number, as: Drawing, quick: number];
 const KEYS: Record<Blow, readonly Key[]> = {
@@ -162,6 +175,9 @@ const KEYS: Record<Blow, readonly Key[]> = {
   bair: [[0, DRAWN_UP, 34], [0.07, BEHIND, 34], [0.34, TUCKED, 12]],
   uair: [[0, TUCKED, 34], [0.05, OVERHEAD, 32], [0.24, TUCKED, 22], [0.44, FLY_IN, 14]],
   dair: [[0, PERCHED, 34], [0.09, STAMPED, 38], [0.34, FLY_IN, 13]],
+  twist: [[0, COILED, 34], [0.045, DRILL, 36], [0.27, OPENED, 17]],
+  burner: [[0, COILED, 34], [0.045, BURNER, 36], [0.25, TUCKED, 19], [0.42, OPENED, 15]],
+  meteor: [[0, TUCKED, 30], [0.09, RAISED, 27], [0.235, DROPPED, 25], [0.52, FLY_IN, 11]],
 };
 const TAU = Math.PI * 2;
 /** From nothing to all of it, between `a` and `b`, gathering and easing off at either end */
@@ -180,9 +196,13 @@ const SPINS: Partial<Record<Blow, (t: number) => number>> = {
   rise: (t) => TAU * over(0.09, 0.52, t),
   nair: (t) => TAU * over(0, 0.42, t),
   spun: (t) => TAU * over(0, 0.2, t),
+  twist: (t) => 2 * TAU * over(0.02, 0.4, t),
 };
 const FLIPS: Partial<Record<Blow, (t: number) => number>> = {
   uair: (t) => -TAU * over(0.02, 0.46, t),
+  // (on over backwards, once you're through; and forwards, for the heel to come down off)
+  burner: (t) => -TAU * over(0.2, 0.5, t),
+  meteor: (t) => TAU * over(0, 0.31, t),
 };
 /** Hands up, and nothing going on (per second) */
 export const SETTLED = 11;

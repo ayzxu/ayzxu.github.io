@@ -152,12 +152,14 @@ import { stepTrial, trial, trialInput } from './trialState';
 import { leaveCar, carToTake, carView, jack, stepLeft } from './carjack';
 import { CarDamage } from './CarDamage';
 import { shake, stepBlasts } from './blasts';
+import { ladder } from './ladder';
 import { letGoOf, strike } from './strike';
 import { armsLength, brawl, brawlPush, dazed, pull, squaredUp, stepBrawl, upNext } from './brawl';
 import { BrawlFx } from './BrawlFx';
 import { HadoFx } from './HadoFx';
+import { LadderFx } from './LadderFx';
 import { RushFx } from './RushFx';
-import { PITCHED, REELS, RigFight, during, opens, ready } from './brawlPose';
+import { PITCHED, REELS, RigFight, TOUCHED, during, opens, ready } from './brawlPose';
 import type { Drawing } from './fightBody';
 import { bothered } from './scrap';
 import { Fists } from './fists';
@@ -391,6 +393,7 @@ export default function CampusScene({
         <Snowballs player={player} />
         <BrawlFx player={player} />
         <RushFx />
+        <LadderFx />
         <HadoFx />
         <Trial />
         <Pushers player={player} />
@@ -1611,6 +1614,8 @@ function yourMove(s: PlayerState): { as: Drawing; quick: number } | null {
     d.quick *= brawl.pace;
     return d;
   }
+  // (down from a long way up: on one knee, a moment)
+  if (!s.airborne && ladder.down < 0.5 && ladder.fell > 5 && s.speed < 4) return { as: TOUCHED, quick: ladder.down < 0.1 ? 34 : 14 };
   // (off somewhere, they come down)
   return !s.airborne && s.speed < 4 && brawl.n > 0 && squaredUp(bothered()) ? ready(sim.time) : null;
 }
@@ -3189,7 +3194,7 @@ function Walker({ player, graphics, spec: garageSpec, reducedMotion, onPlace, on
           if (gliding) {
             foldWings(gl);
             sfx('land', s.x, floor.y, s.z, Math.min(1.4, 0.4 + Math.hypot(s.vx, s.vz) / 40 - s.vy / 12));
-          } else if (s.vy < -3) sfx('land', s.x, floor.y, s.z, -s.vy / 12);
+          } else if (s.vy < -3) sfx('land', s.x, floor.y, s.z, Math.min(1.8, -s.vy / 12));
           s.y = floor.y;
           s.vy = 0;
           s.airborne = false;

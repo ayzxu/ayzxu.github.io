@@ -27,6 +27,7 @@ import { shove } from './falls';
 import { J } from './fightBody';
 import type { PlayerState } from './runner';
 import { forgetWave, hado, letGo, stepHado, watchWave, waved, waving } from './hado';
+import { SKY, climb, endLadder, height, isRung, kickOff, ladder, overhead, sendOn, stepLadder, type Rung } from './ladder';
 import { covers, hangBack, hitScrap, setOnIt, stepScraps } from './scrap';
 import { sfx } from './sfx';
 import { solidAt } from './world';
@@ -91,6 +92,10 @@ export const BLOWS: Record<Blow, Moves> = {
   spun: { hit: [0.245, 0.31], len: 0.55, next: 0.345, reach: 1.35, wide: 0, high: 1.48, step: 0.05, most: 0.7, near: 0.9, in: 0.18, keep: 0.4, slow: [0.45, 0.035] },
   // letting go of it; and the one with both hands (hado.ts has it from there)
   finish: { hit: [0.29, 0.38], len: 1, next: 0.8, reach: 1.55, wide: 0.35, high: 1.38, step: 0.5, most: 1.4, near: 1, in: 0.22, keep: 0.1, slow: [0.08, 0.1], send: [13.5, 6.6], name: 'Haymaker' },
+  // up through somebody who's up there, and through them again (ladder.ts has where to be, and who's got)
+  twist: { hit: [0.07, 0.12], more: [[0.14, 0.2], [0.25, 0.3]], len: 0.62, next: 0.42, reach: 0, wide: -1, high: 1.6, step: 0, most: 0, near: 0, in: 0.2, keep: 1, slow: [0.35, 0.025], air: true, name: 'Corkscrew' },
+  burner: { hit: [0.07, 0.13], more: [[0.25, 0.3]], len: 0.62, next: 0.42, reach: 0, wide: -1, high: 1.6, step: 0, most: 0, near: 0, in: 0.2, keep: 1, slow: [0.35, 0.025], air: true, name: 'Afterburner' },
+  meteor: { hit: [0.34, 0.4], len: 0.85, next: 0.75, reach: 0, wide: -1, high: 0.2, step: 0, most: 0, near: 0, in: 0.2, keep: 1, slow: [0.06, 0.12], air: true, name: 'Heel drop' },
   hado: { hit: [0.4, 0.44], len: 1, next: 0.82, reach: 0, wide: 1, high: 1.2, step: 0.1, most: 0.1, near: 1, in: 0.3, keep: 0, slow: [1, 0], name: 'Hadouken' },
 };
 
@@ -120,6 +125,10 @@ const REALLY: Record<Blow, [away: number, up: number, at: number]> = {
   spun: [1.4, 0.1, 1.5],
   finish: [4.2, 0.6, 1.45],
   hado: [5.4, 1.5, 1.2],
+  // (not in your own eyes)
+  twist: [1.2, 1.8, 1.4],
+  burner: [1.2, 1.8, 1.4],
+  meteor: [0.6, -2.5, 1.5],
 };
 /** and you're in closer than that to throw one that's to be seen to land (m), and there sooner */
 const CLOSER = 0.16;
@@ -202,6 +211,8 @@ const QUICKER = 0.35;
 /** Let go of after this many, it ends with one that sends them off; and with this many gone by, the others have stopped waiting their turn */
 const ENOUGH = 5;
 const TIRED_OF_IT = 24;
+/** and the same up there, going up through them: after this many there's a heel to end it */
+const HIGH_ENOUGH = 3;
 /** The ball's ready to go this far into it (s), and held on to, it grows for this long */
 const GATHERED = 0.3;
 const GROWS = 1.1;
@@ -320,6 +331,7 @@ export function endBrawl() {
   brawl.hurt.t = 9;
   hado.charge = 0;
   forgetWave();
+  endLadder();
 }
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -362,10 +374,24 @@ function holding(s: PlayerState): number | null {
   return Math.hypot(fwd, side) < 0.35 ? null : wrap(s.yaw + Math.atan2(-side, fwd));
 }
 
+/** Somebody up there to go up through, and nothing held but Jump (or nothing at all): the next of those, one and then the
+    other. In the middle of it, holding away's the end of it; and so's being as high as it goes */
+function rungFor(s: PlayerState, way: number | null): Rung | null {
+  if (brawl.real || s.jet.equipped || ladder.bumped) return null;
+  const jump = s.keys.has('Space');
+  // (the first time, they've to be over you, or you're asking for up; from then on it's wherever they've got to)
+  if (!overhead(s, ladder.n || jump ? -0.4 : 1.25, brawl.at)) return null;
+  if (ladder.n && way !== null && !jump) return Math.cos(wrap(way - s.yaw)) < -0.3 ? 'meteor' : null;
+  if (way !== null && !jump) return null;
+  return height(s) > SKY ? 'meteor' : ladder.n % 2 ? 'burner' : 'twist';
+}
+
 /** Which it is, in the air: Smash's rules. Nothing held, neutral; toward the way you're facing, or away from it; Jump
     held, up. Somebody right under you's stamped on, and with somebody over you nothing held's up too */
 function aerial(s: PlayerState): Blow {
   const way = holding(s);
+  const rung = rungFor(s, way);
+  if (rung) return rung;
   let over = false;
   let under = false;
   for (const w of people) {
@@ -400,7 +426,7 @@ const nearTo = (m: Moves) => m.near - (brawl.real ? (m.send ? 0.06 : CLOSER) : 0
 function begin(s: PlayerState, blow: Blow) {
   const m = BLOWS[blow];
   const way = m.behind ? s.facing + Math.PI : m.air ? holding(s) : null;
-  const at = pickOut(s, m, way);
+  const at = isRung(blow) ? overhead(s, -1, brawl.at) : pickOut(s, m, way);
   Object.assign(brawl, { on: true, blow, t: 0, n: brawl.n + 1, since: 0, kept: false, at, round: 0, leapt: false });
   const to = at ? Math.atan2(-(at.x - s.x), -(at.z - s.z)) : 0;
   const d = at ? Math.hypot(at.x - s.x, at.z - s.z) : 0;
@@ -411,6 +437,12 @@ function begin(s: PlayerState, blow: Blow) {
   brawl.dash = at ? Math.max(-0.12, Math.min(brawl.most, d - nearTo(m))) : m.step;
   struck.clear();
   thumped = false;
+  if (isRung(blow)) {
+    if (at) brawl.face = kickOff(s, at);
+    brawl.idle = 0;
+    sfx('rung', s.x, s.y + 1, s.z, ladder.n);
+    return;
+  }
   if (m.air) {
     brawl.idle++;
     reachFor(s, m, at);
@@ -468,6 +500,9 @@ function slowFor([rate, time]: [number, number]) {
   brawl.hold = Math.max(brawl.hold, time);
 }
 
+/** What going up and up is called, by how many it's been */
+const CLIMB: readonly [number, string][] = [[20, 'Leaving orbit'], [13, 'Is that a plane?'], [8, 'Stairway'], [3, 'Sky ladder']];
+
 /** What a flurry's called, by how long it's been going on */
 const FLURRY: readonly [number, string][] = [[100, 'Is anyone counting?'], [60, 'Unstoppable'], [30, 'Relentless'], [0, 'Flurry']];
 
@@ -476,7 +511,9 @@ function tally(m: Moves) {
   const b = brawl;
   b.count = b.last < GOING ? b.count + 1 : 1;
   if (b.count === 1) b.called = '';
-  if (m.name) b.called = m.name;
+  const going = isRung(b.blow) && b.blow !== 'meteor' && CLIMB.find(([n]) => ladder.n >= n);
+  if (going) b.called = going[1];
+  else if (m.name) b.called = m.name;
   else if (b.rush > 2) b.called = FLURRY.find(([n]) => b.count >= n)![1];
   b.last = b.idle = 0;
   b.version++;
@@ -595,6 +632,30 @@ function land(s: PlayerState, w: Person) {
   }
 }
 
+/** Going up through them: the first of it, on the way through, or (`last`) as you're out over the top */
+function goThrough(w: Person, last: boolean) {
+  const { blow } = brawl;
+  if (!isRung(blow) || !w.limp) return;
+  const m = BLOWS[blow];
+  const heel = blow === 'meteor';
+  const y = w.y + w.hop + 0.2;
+  struck.add(w);
+  brawl.landed++;
+  // (up the way you're going, or down it)
+  const [dx, dz] = [-Math.sin(brawl.face), -Math.cos(brawl.face)];
+  brawl.hits.push({ x: w.x, y: heel ? y + 0.3 : y, z: w.z, dx, dz, power: heel ? 1 : last ? 0.7 : 0.3, dull: false, first: true, small: !last });
+  tally(m);
+  if (last) {
+    slowFor(m.slow);
+    sendOn(w, blow);
+    brawl.nodV += heel ? -1.2 : 0.5;
+    brawl.punch = Math.max(brawl.punch, heel ? 1 : 0.45);
+    brawl.float = FLOAT;
+    if (heel || ladder.n % 4 === 1) cryOut(w, 9);
+  }
+  sfx(last ? 'smash' : 'punch', w.x, y, w.z, heel ? 1.1 : last ? 0.5 : 0.7);
+}
+
 /** Thrown at somebody, or near enough: the way they are, if that's only a hair off it (rad, m) */
 function inLine(s: PlayerState, face: number): number {
   let best = face;
@@ -630,7 +691,8 @@ export function upNext(s: PlayerState): Blow | null {
   const { hit } = BLOWS[b.blow];
   if (!b.on || b.t < (quick ? hit[0] + 0.02 : hit[1] + 0.03)) return null;
   if (b.ball) return 'hado';
-  if (b.ends) return 'finish';
+  if (b.ends) return isRung(b.blow) ? 'meteor' : 'finish';
+  if (isRung(b.blow) && s.airborne) return b.t > 0.34 && (b.kept || (b.held > HELD && ladder.held)) ? rungFor(s, holding(s)) : null;
   if (b.held > HELD && (quick || b.blow === 'jab' || b.blow === 'cross')) return nextRush();
   if (!b.kept || s.airborne || b.up) return null;
   return b.blow === 'jab' ? 'cross' : b.blow === 'cross' ? third(s) : null;
@@ -738,12 +800,19 @@ export function stepBrawl(s: PlayerState, dt: number, able: boolean) {
   stepScraps(s, dt * b.rate, able);
   clock += dt;
   stepHado(dt, blasted);
+  const down = stepLadder(s, dt);
+  if (down) {
+    // (all that way: you'd hear it)
+    b.hits.push({ x: down.x, y: down.y + 0.3, z: down.z, dx: 0, dz: 0, power: 1, dull: false, first: true });
+    sfx('smash', down.x, down.y, down.z, 1.4);
+    sfx('carHit', down.x, down.y, down.z, 0.5);
+  }
   // (your shoulders going into it, and back)
   const fist = b.on && ARM[b.blow] !== undefined && b.blow !== 'rise';
   if (fist) b.side = ARM[b.blow] === 0 ? -1 : 1;
   const into = fist && b.t > BLOWS[b.blow].hit[0] * 0.25 && b.t < BLOWS[b.blow].hit[1] + 0.03;
-  const down = b.on && ((b.blow === 'sweep' && b.t < 0.5) || (b.blow === 'rise' && b.t < 0.09));
-  b.duck += ((down ? 1 : 0) - b.duck) * Math.min(1, dt * (down ? 13 : 8));
+  const low = b.on && ((b.blow === 'sweep' && b.t < 0.5) || (b.blow === 'rise' && b.t < 0.09));
+  b.duck += ((low ? 1 : 0) - b.duck) * Math.min(1, dt * (low ? 13 : 8));
   b.put += ((into ? 1 : 0) - b.put) * Math.min(1, dt * (into ? 16 : 9));
   b.hurt.t += dt;
   b.open = Math.max(0, b.open - dt);
@@ -787,6 +856,19 @@ export function stepBrawl(s: PlayerState, dt: number, able: boolean) {
     b.step = 0;
   };
   if (!b.on && rushing) rush();
+  // held on to up there, with somebody to go up through: and again, and again; and let go of, there's the heel
+  const climbing = pressed && b.held > HELD && s.airborne && !dazed() && !b.kept;
+  const up = () => {
+    if (!rungFor(s, holding(s))) return false;
+    next();
+    ladder.held = true;
+    return true;
+  };
+  if (!b.on && climbing && ladder.n) up();
+  if (!pressed && ladder.held && b.on && isRung(b.blow)) {
+    ladder.held = false;
+    if (ladder.n >= HIGH_ENOUGH) b.ends = true;
+  }
   // (and let go of, there's the one that it was all leading up to: or the ball, if that's what you've asked for)
   if (!pressed && b.rush && b.on && isRush(b.blow) && !b.ends) {
     if (b.rush >= ENOUGH) {
@@ -804,6 +886,17 @@ export function stepBrawl(s: PlayerState, dt: number, able: boolean) {
   const m = BLOWS[b.blow];
   const was = b.t;
   b.t += dt * b.rate * b.pace;
+  if (isRung(b.blow)) {
+    const way = holding(s);
+    const g = dt * b.rate;
+    const t = b.at && s.airborne ? climb(s, b.at, b.blow, b.t, g, way === null ? 0 : -Math.sin(way), way === null ? 0 : -Math.cos(way)) : null;
+    // (nobody there any more, or something over your head)
+    if (t === null) {
+      if (ladder.bumped && b.t < m.next) sfx('bump', s.x, s.y + 1.9, s.z, 1);
+      b.t = Math.max(b.t, m.next);
+    }
+    else b.t = t;
+  }
   if (b.blow === 'hado') {
     // gathering it; held on to, it grows, and then waits till you've somewhere to send it; and away it goes, the way you're looking by then
     if (was < m.hit[0]) b.face += wrap(s.yaw - b.face) * Math.min(1, dt * 14);
@@ -819,7 +912,7 @@ export function stepBrawl(s: PlayerState, dt: number, able: boolean) {
     }
   } else if (hado.charge) hado.charge = 0;
   // (still turning to them as you step in)
-  if (b.at && b.blow !== 'hado' && b.t < m.hit[0] && Math.hypot(b.at.x - s.x, b.at.z - s.z) > 0.3) b.face += wrap(Math.atan2(-(b.at.x - s.x), -(b.at.z - s.z)) + (m.behind ? Math.PI : 0) - b.face) * Math.min(1, dt * 14);
+  if (b.at && b.blow !== 'hado' && !isRung(b.blow) && b.t < m.hit[0] && Math.hypot(b.at.x - s.x, b.at.z - s.z) > 0.3) b.face += wrap(Math.atan2(-(b.at.x - s.x), -(b.at.z - s.z)) + (m.behind ? Math.PI : 0) - b.face) * Math.min(1, dt * 14);
   // (and going after them, if they're still on their way back from the last one: or it'd fall short)
   const u = b.t / stepTime(m);
   if (b.at && !m.air && !b.leapt && u < 0.65 && b.dash > 0) b.dash = Math.max(b.dash, Math.min(b.most, (Math.hypot(b.at.x - s.x, b.at.z - s.z) - nearTo(m)) / (1 - strode(u))));
@@ -838,7 +931,11 @@ export function stepBrawl(s: PlayerState, dt: number, able: boolean) {
       struck.clear();
       // (and on at them, having been brought up short by the last)
       if (b.leapt) drive(s, m);
-      sfx('swing', s.x, s.y + 1, s.z, 0.8);
+      if (!isRung(b.blow)) sfx('swing', s.x, s.y + 1, s.z, 0.8);
+    }
+    if (isRung(b.blow)) {
+      if (b.at && !struck.size) goThrough(b.at, k === (m.more?.length ?? 0));
+      return;
     }
     const n = struck.size;
     reachOut(s);
@@ -850,8 +947,12 @@ export function stepBrawl(s: PlayerState, dt: number, able: boolean) {
   if (b.ball && b.blow !== 'hado' && b.t >= m.hit[0] + 0.02 && !s.airborne) next();
   else if (rushing && ARM[b.blow] !== undefined && b.blow !== 'rise' && b.blow !== 'finish' && b.t >= m.next) rush();
   else if (b.ends && b.t >= m.next) {
-    begin(s, 'finish');
-    Object.assign(b, { ends: false, rush: 0, pace: 1, step: 0 });
+    const heel = isRung(b.blow);
+    // (they've to be there still, for a heel)
+    if (!heel || (b.at?.limp && s.airborne && !ladder.bumped)) begin(s, heel ? 'meteor' : 'finish');
+    Object.assign(b, { ends: false, kept: false, rush: 0, pace: 1, step: 0 });
+  } else if (climbing && (isRung(b.blow) || b.blow === 'rise' || b.blow === 'uair') && b.blow !== 'meteor' && b.t >= m.next && up()) {
+    // (away again)
   } else if (b.kept && b.t >= m.next && b.open <= 0 && !(m.third && s.airborne)) next();
   else if (b.t >= m.len) {
     b.on = false;
@@ -860,7 +961,7 @@ export function stepBrawl(s: PlayerState, dt: number, able: boolean) {
 }
 
 /** How much of the ground's pull there is on you: hanging there, throwing one, or just after one's landed */
-export const pull = () => (brawl.idle > 1 ? 1 : 1 - (brawl.on && (BLOWS[brawl.blow].air || brawl.leapt) ? 1 - HANG : brawl.float > 0 ? 0.5 : 0) * left() * (brawl.real && brawl.blow !== 'whirl' ? 0.35 : 1));
+export const pull = () => (brawl.on && isRung(brawl.blow) ? 0 : brawl.idle > 1 ? 1 : 1 - (brawl.on && (BLOWS[brawl.blow].air || brawl.leapt) ? 1 - HANG : brawl.float > 0 ? 0.5 : 0) * left() * (brawl.real && brawl.blow !== 'whirl' ? 0.35 : 1));
 
 /** With your hands up: throwing one, only just done, or somebody's squared up to you */
 export const squaredUp = (wary: boolean) => brawl.on || brawl.hurt.t < 0.6 || brawl.since < (wary ? WARY : LINK);

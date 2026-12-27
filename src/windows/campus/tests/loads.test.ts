@@ -11,6 +11,7 @@ const FIRST = {
   scrap: () => import('../scrap'),
   hado: () => import('../hado'),
   strike: () => import('../strike'),
+  ladder: () => import('../ladder'),
   crowdSim: () => import('../crowdSim'),
   crowdPose: () => import('../crowdPose'),
   falls: () => import('../falls'),
