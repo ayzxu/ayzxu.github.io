@@ -188,6 +188,12 @@ const WARY = 20;
 export const ARM: Partial<Record<Blow, 0 | 1>> = { jab: 0, cross: 1, rise: 1, flickL: 0, flickR: 1, hookR: 1, ribL: 0, ribR: 1, chinL: 0, spun: 1, finish: 1 };
 /** What the flurry is, over and over: mostly one hand and then the other, and something to look at every so often */
 export const RUSH: readonly Rush[] = ['flickL', 'flickR', 'flickL', 'hookR', 'ribL', 'ribR', 'flickL', 'flickR', 'chinL', 'hookR', 'flickL', 'flickR', 'flickL', 'flickR', 'flickL', 'spun'];
+/** and in your own eyes, where a fist in the ribs is off the bottom of what you can see, and there's no turning your back: these for those */
+const SEEN: Partial<Record<Rush, Rush>> = { ribL: 'flickL', ribR: 'flickR', spun: 'hookR' };
+const nextRush = (): Rush => {
+  const blow = RUSH[brawl.rush % RUSH.length];
+  return (brawl.real && SEEN[blow]) || blow;
+};
 const isRush = (blow: Blow): blow is Rush => (RUSH as readonly Blow[]).includes(blow);
 /** Held this long, a punch turns into it (s); how many it is before it's as quick as it gets, and how much quicker than it started that is */
 const HELD = 0.24;
@@ -516,7 +522,6 @@ function land(s: PlayerState, w: Person) {
   }
   const hit: Hit = { x: w.x - dx * 0.2, y, z: w.z - dz * 0.2, dx, dz, power: big ? 1 : reeling ? 0.75 : blow === 'cross' || blow === 'spun' ? 0.5 : rush ? 0.22 : 0.3, dull: false, first: struck.size === 1, small: rush && blow !== 'spun' };
   if (real && (fist || blow === 'rise' || blow === 'finish')) faceOf(w, s.x, s.z, !fist || blow === 'chinL', hit);
-  if (real && (blow === 'ribL' || blow === 'ribR')) hit.y -= 0.42 * w.look.size;
   brawl.hits.push(hit);
   if (rush) {
     // (over and over: it only catches)
@@ -626,7 +631,7 @@ export function upNext(s: PlayerState): Blow | null {
   if (!b.on || b.t < (quick ? hit[0] + 0.02 : hit[1] + 0.03)) return null;
   if (b.ball) return 'hado';
   if (b.ends) return 'finish';
-  if (b.held > HELD && (quick || b.blow === 'jab' || b.blow === 'cross')) return RUSH[b.rush % RUSH.length];
+  if (b.held > HELD && (quick || b.blow === 'jab' || b.blow === 'cross')) return nextRush();
   if (!b.kept || s.airborne || b.up) return null;
   return b.blow === 'jab' ? 'cross' : b.blow === 'cross' ? third(s) : null;
 }
@@ -777,7 +782,7 @@ export function stepBrawl(s: PlayerState, dt: number, able: boolean) {
   const rush = () => {
     b.ends = b.kept = false;
     b.pace = 1 + QUICKER * Math.min(1, b.rush / WARMS);
-    begin(s, RUSH[b.rush % RUSH.length]);
+    begin(s, nextRush());
     b.rush++;
     b.step = 0;
   };

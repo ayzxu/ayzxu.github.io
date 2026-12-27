@@ -49,6 +49,8 @@ describe('held', () => {
       expect(brawl.count, what).toBeGreaterThan(thrown.length * 0.95);
       expect(thrown[0].blow).toBe('jab');
       expect(thrown.slice(1).every((b) => rushed(b.blow)), what).toBe(true);
+      // (in your own eyes, only what you can see)
+      for (const b of ['ribL', 'ribR', 'spun'] as const) expect(thrown.some((o) => o.blow === b), `${what}: ${b}`).toBe(!real);
       clearRing();
     }
   });
