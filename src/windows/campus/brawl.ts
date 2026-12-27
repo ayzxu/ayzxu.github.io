@@ -172,6 +172,8 @@ const DAZED = 0.26;
 const SPARED = 0.24;
 /** and one of yours taken on somebody's arms, you can't throw another for this long (s) */
 const OPEN = 0.34;
+/** How much of your going at them they're driven back at, by one that goes round and round */
+const CARRIED = 1.4;
 
 export type Hit = { x: number; y: number; z: number; /** which way it went */ dx: number; dz: number; /** 0 a jab … 1 the kick */ power: number; /** off something solid (or their arms), not them */ dull: boolean; /** the first of however many this one's hit */ first: boolean };
 /** Somebody just sent off, for the trail behind them */
@@ -505,7 +507,9 @@ function land(s: PlayerState, w: Person) {
     // (going along with it, in one that keeps going)
     // (nor out of reach of the rest of it)
     const by = m.more && real ? 0.25 : 1;
-    if (!trade) punchPerson(w, dx * v * by + (m.leap ? s.vx * 0.8 : 0), dz * v * by + (m.leap ? s.vz * 0.8 : 0), blow === 'cross' || brawl.round % 2 ? -1 : 1, blow === 'jab' ? 0.65 : 1, reeling ? m.third![1] : 0, blow === 'sweep');
+    // (driven back ahead of it, and by the last of it not so far that that's an end to it)
+    const carried = !m.leap ? 0 : reeling ? CARRIED * 0.35 : CARRIED;
+    if (!trade) punchPerson(w, dx * v * by + s.vx * carried, dz * v * by + s.vz * carried, blow === 'cross' || brawl.round % 2 ? -1 : 1, blow === 'jab' ? 0.65 : 1, reeling ? m.third![1] : 0, blow === 'sweep');
     if (!trade) hitScrap(w, false);
     sfx(reeling && !real ? 'smash' : 'punch', w.x, y, w.z, reeling ? (real ? 1.2 : 0.6) : blow === 'jab' ? 0.7 : 1);
     if (blow !== 'jab') cryOut(w, 4);
@@ -591,6 +595,13 @@ const give = (x: number, v: number, dt: number): [number, number] => {
   return [(x + j * dt) * e, (v - w * j * dt) * e];
 };
 
+/** Off the ground with it, and going at them */
+function drive(s: PlayerState, m: Moves) {
+  const v = m.leap![2] * (brawl.real ? 0.2 : 1);
+  s.vx = -Math.sin(brawl.face) * v;
+  s.vz = -Math.cos(brawl.face) * v;
+}
+
 /** On by dt. `able`: on your feet (or in the air), and nothing else going on */
 export function stepBrawl(s: PlayerState, dt: number, able: boolean) {
   const b = brawl;
@@ -656,7 +667,8 @@ export function stepBrawl(s: PlayerState, dt: number, able: boolean) {
   if (m.leap && !b.leapt && b.t >= m.leap[0]) {
     // up off the ground with it
     b.leapt = true;
-    Object.assign(s, { airborne: true, vy: b.real ? Math.min(m.leap[1], b.blow === 'whirl' ? 2.3 : 3.3) : m.leap[1], vx: -Math.sin(b.face) * m.leap[2] * (b.real ? 0.2 : 1), vz: -Math.cos(b.face) * m.leap[2] * (b.real ? 0.2 : 1) });
+    Object.assign(s, { airborne: true, vy: b.real ? Math.min(m.leap[1], b.blow === 'whirl' ? 2.3 : 3.3) : m.leap[1] });
+    drive(s, m);
     sfx('jump', s.x, s.y, s.z, 1);
   }
   spans(m).forEach(([from, till], k) => {
@@ -665,6 +677,8 @@ export function stepBrawl(s: PlayerState, dt: number, able: boolean) {
       // round again, and it can get the same ones again
       b.round = k;
       struck.clear();
+      // (and on at them, having been brought up short by the last)
+      if (b.leapt) drive(s, m);
       sfx('swing', s.x, s.y + 1, s.z, 0.8);
     }
     const n = struck.size;

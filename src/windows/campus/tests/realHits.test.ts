@@ -19,33 +19,38 @@ const on = (s: PlayerState, t: number, each?: () => void) => {
     each?.();
   }
 };
-/** Punch, punch, and the third: how far they go, and how high */
+/** Punch, punch, and the third, over and over till they've had enough: how many of the third that took, and how far they go from the last of them, and how high */
 function combo(real: boolean, key?: string) {
   const { s, them } = ring(7);
   brawl.real = real;
-  const [x, z] = [them[0].x, them[0].z];
-  askBlow();
-  on(s, 0.2);
-  askBlow();
-  on(s, 0.35);
   if (key) s.keys.add(key);
-  askBlow();
+  let thirds = 0;
+  let n = brawl.n;
+  for (let i = 0; i < 60 * 8 && them[0].react !== Act.Knocked; i++) {
+    if (i % 11 === 0) askBlow();
+    frame(s);
+    if (brawl.n !== n && brawl.blow !== 'jab' && brawl.blow !== 'cross') thirds++;
+    n = brawl.n;
+  }
+  const [x, z] = [them[0].x, them[0].z];
   let high = 0;
-  on(s, 2.2, () => (high = Math.max(high, them[0].hop)));
+  on(s, 1.6, () => (high = Math.max(high, them[0].hop)));
   const far = Math.hypot(them[0].x - x, them[0].z - z);
   const { react } = them[0];
   clearRing();
   brawl.real = false;
-  return { far, high, react };
+  return { far, high, react, thirds };
 }
 
 describe('hit, for real', () => {
-  it('a kick puts them on their back a few steps off, not across the lawn; and from outside it’s as it was', () => {
+  it('the second kick puts them on their back a few steps off, not across the lawn; from outside it’s the third, and right across it', () => {
     for (const key of [undefined, 'KeyW', 'KeyS']) {
       const real = combo(true, key);
       expect([Act.Knocked, Act.Down, Act.GetUp] as number[], key).toContain(real.react);
       expect(real.far, key).toBeLessThan(4);
       expect(real.high, key).toBeLessThan(0.9);
+      expect(real.thirds, key).toBe(2);
+      expect(combo(false, key).thirds, key).toBe(3);
     }
     expect(combo(true).far).toBeGreaterThan(0.6);
     expect(combo(false).far).toBeGreaterThan(5);
