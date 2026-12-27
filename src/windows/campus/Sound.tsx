@@ -806,6 +806,28 @@ class Soundscape {
         sy.burst(o, t + 0.15, { type: 'bandpass', f: 900, f2: 2600, q: 2.4, gain: 0.13, attack: 0.04, decay: 0.4 });
         length = 0.8;
         break;
+      case 'hadoGather':
+        // something winding up out of nothing, two notes not quite the same
+        sy.tone(o, t, { type: 'sine', f: 120, f2: 460, glide: 0.42, gain: 0.16, attack: 0.12, decay: 0.42 });
+        sy.tone(o, t, { type: 'triangle', f: 183, f2: 700, glide: 0.42, gain: 0.07, attack: 0.16, decay: 0.38 });
+        sy.burst(o, t, { type: 'bandpass', f: 500, f2: 3200, q: 3, gain: 0.12, attack: 0.3, decay: 0.2 });
+        length = 0.8;
+        break;
+      case 'hado':
+        // pushed out: the weight of it, and the roar going away from you
+        sy.thud(o, t, 0.8 * k, 88, 0.26);
+        sy.burst(o, t, { type: 'bandpass', f: 2600, f2: 420, q: 0.8, gain: 0.55 * k, attack: 0.004, decay: 0.34 });
+        sy.burst(o, t + 0.05, { type: 'lowpass', f: 900, f2: 260, gain: 0.4 * k, attack: 0.05, decay: 0.8, brown: true });
+        sy.tone(o, t, { type: 'sawtooth', f: 240, f2: 92, glide: 0.5, gain: 0.09 * k, attack: 0.01, decay: 0.6, filter: 1300 });
+        length = 1.1;
+        break;
+      case 'hadoHit':
+        sy.burst(o, t, { type: 'highpass', f: 2000, gain: 0.5 * k, decay: 0.05 });
+        sy.burst(o, t, { type: 'lowpass', f: 3200, f2: 240, gain: 0.95 * k, attack: 0.002, decay: 0.42 });
+        sy.tone(o, t, { type: 'sine', f: 150, f2: 42, glide: 0.35, gain: 0.8 * k, attack: 0.002, decay: 0.5 });
+        sy.crackle(o, t + 0.05, 12, 0.5, 1800, 7000, 0.14 * k, 3);
+        length = 1;
+        break;
       case 'snowHit': {
         const g = 0.5 + Math.min(1.5, k) * 0.5;
         sy.burst(o, t, { type: 'lowpass', f: 1500, f2: 320, gain: 0.32 * g, decay: 0.11 });

@@ -12,6 +12,11 @@
    (SPINS), or right over backwards (FLIPS): a sweep down by the grass, a kick
    going round and round on the way forward, a fist going up with you turning after it.
 
+   The flurry (the button held) has no hands-up in it at all: each one's thrown out
+   of the last, the one arm going as the other comes back, high and low and
+   round the side. And there's the one with both hands: cupped at your hip,
+   and pushed out in front of you, for hado.ts to have the ball in them.
+
    There's nothing here about getting from one to the next: that's
    fightBody.ts, which is told where to be and gets there as a body does. The
    sooner it's to be there, the higher the number beside it. */
@@ -21,7 +26,9 @@ import { FightBody, J, CHANNELS, type Drawing, type Place } from './fightBody';
 import { HIP_Y, type Rig } from './runner';
 
 /** One after another on your feet; what the third can be instead; up off them; and in the air, by which way you're holding (none, toward, away, up, and down onto somebody) */
-export type Blow = 'jab' | 'cross' | 'kick' | 'whirl' | 'sweep' | 'rise' | 'nair' | 'fair' | 'bair' | 'uair' | 'dair';
+export type Blow = 'jab' | 'cross' | 'kick' | 'whirl' | 'sweep' | 'rise' | 'nair' | 'fair' | 'bair' | 'uair' | 'dair' | Rush | 'finish' | 'hado';
+/** With the button held: one after another after another, for as long as you like */
+export type Rush = 'flickL' | 'flickR' | 'hookR' | 'ribL' | 'ribR' | 'chinL' | 'spun';
 
 type Said = {
   /** ahead and left of the middle of you, the left foot and the right (m) */
@@ -72,6 +79,9 @@ export const GUARD = drawn({ feet: STOOD, low: 0.07, waist: [0.13, -0.12, 0], ar
 const JAB = drawn({ feet: [0.27, 0.1, -0.16, -0.13], low: 0.09, waist: [0.17, -0.42, 0.02], armL: [-1.64, 0.7, -0.05], armR: [-0.66, -0.2, -2.3], head: [0.1, 0.8], turn: -0.6, heel: 0.45 });
 const LOAD = drawn({ feet: STOOD, low: 0.11, waist: [0.14, -0.42, -0.03], armL: [-0.95, 0.2, -1.8], armR: [-0.4, -0.45, -2.25], head: [0.06, 0.8], turn: -0.62, heel: 0.15 });
 const CROSS = drawn({ feet: [0.26, 0.12, -0.2, -0.12], low: 0.12, waist: [0.24, 0.66, -0.04], armL: [-0.66, 0.24, -2.25], armR: [-1.68, -0.62, -0.05], head: [0.06, -0.6], turn: 0.16, heel: 0.75 });
+/** On past where it landed: the shoulder carried through, the hand coming back low and round, and not the way it went */
+const JABBED = drawn({ feet: [0.24, 0.1, -0.17, -0.13], low: 0.085, waist: [0.18, -0.26, 0.01], armL: [-1.12, 0.42, -1.25], armR: [-0.7, -0.18, -2.2], head: [0.09, 0.62], turn: -0.52, heel: 0.35 });
+const CROSSED = drawn({ feet: [0.26, 0.12, -0.18, -0.12], low: 0.12, waist: [0.27, 0.42, -0.02], armL: [-0.78, 0.2, -2.05], armR: [-1.02, -0.36, -1.3], head: [0.09, -0.22], turn: -0.02, heel: 0.55 });
 const COIL = drawn({ feet: [0.12, 0.08, -0.2, -0.14], low: 0.15, waist: [0.24, -0.35, 0.02], armL: [-0.95, 0.4, -1.6], armR: [-0.2, -0.65, -1.5], head: [0.08, 0.75], turn: -0.75, heel: 0.35 });
 const CHAMBER = drawn({ feet: [0.03, 0.02, 0.05, -0.1], low: 0.05, waist: [0.12, 0.15, -0.18], armL: [-0.8, 0.5, -1.6], armR: [0.05, -0.7, -1.0], head: [0, -0.55], turn: 0.8, roll: -0.2, legR: [-1.0, -0.9, 2.0, 0.3] });
 const KICK = drawn({ feet: [0.02, 0.02, 0.1, -0.1], low: 0.01, waist: [0.05, -0.25, -0.4], armL: [-0.95, 0.55, -1.6], armR: [0.55, -0.75, -0.4], head: [0.05, -1.1], turn: 1.5, roll: -0.36, legR: [-0.12, -1.52, 0.02, 0.55] });
@@ -112,11 +122,37 @@ export const BUCKLED = drawn({ feet: [0.1, 0.2, -0.26, -0.2], low: 0.27, waist: 
 /** Covered up: both forearms in front of the face, and into the knees */
 export const COVERED = drawn({ feet: [0.14, 0.13, -0.24, -0.15], low: 0.13, waist: [0.24, -0.02, 0], armL: [-1.4, -0.12, -2.0], armR: [-1.34, 0.12, -2.05], head: [0.32, 0.3], turn: -0.35, heel: 0.3 });
 
+/* The flurry. Squarer on than a jab and a cross, so either hand's as near as the other, and
+   what one shoulder does the other undoes */
+const FLICK_L = drawn({ feet: [0.24, 0.11, -0.18, -0.13], low: 0.1, waist: [0.2, -0.5, 0.05], armL: [-1.66, 0.58, -0.05], armR: [-0.62, -0.24, -2.15], head: [0.08, 0.42], turn: -0.3, heel: 0.4 });
+const FLICK_R = drawn({ feet: [0.24, 0.12, -0.2, -0.12], low: 0.11, waist: [0.22, 0.52, -0.05], armL: [-0.68, 0.24, -2.15], armR: [-1.68, -0.48, -0.05], head: [0.08, -0.34], turn: 0.06, heel: 0.65 });
+const HOOK_R = drawn({ feet: [0.2, 0.14, -0.2, -0.14], low: 0.13, waist: [0.14, 1.02, -0.2], armL: [-0.72, 0.24, -2.2], armR: [-1.42, -0.95, -1.2], head: [0.08, -0.6], turn: 0.24, heel: 0.8 });
+const RIB_L = drawn({ feet: [0.28, 0.17, -0.22, -0.15], low: 0.33, waist: [0.42, -0.7, 0.34], armL: [-1.0, 0.62, -1.05], armR: [-0.72, -0.2, -2.25], head: [-0.05, 0.5], turn: -0.34, heel: 0.35 });
+const RIB_R = drawn({ feet: [0.28, 0.14, -0.24, -0.17], low: 0.33, waist: [0.42, 0.78, -0.32], armL: [-0.76, 0.22, -2.25], armR: [-1.0, -0.6, -1.0], head: [-0.05, -0.45], turn: 0.14, heel: 0.75 });
+const CHIN_L = drawn({ feet: [0.28, 0.12, -0.14, -0.13], low: -0.01, waist: [-0.14, -0.72, -0.16], armL: [-2.35, 0.42, -0.7], armR: [-0.35, -0.42, -2.0], head: [-0.2, 0.55], turn: -0.42, heel: 0.75 });
+/** All the way round, and the back of the right hand at the end of it */
+const SPUN = drawn({ feet: [0.14, 0.12, -0.16, -0.14], low: 0.1, waist: [0.16, 0.62, 0.02], armL: [-0.7, 0.5, -1.7], armR: [-1.5, -1.05, -0.12], head: [0.05, -0.1], turn: 0.3, heel: 0.3 });
+/** The last of them: everything drawn back; and all of it, off the back foot */
+const LOADED = drawn({ feet: [0.2, 0.13, -0.28, -0.15], low: 0.2, waist: [0.12, -0.92, -0.06], armL: [-1.25, 0.4, -0.95], armR: [0.4, -0.62, -1.95], head: [0.06, 1.05], turn: -0.62, heel: 0.05 });
+const SLAMMED = drawn({ feet: [0.44, 0.13, -0.3, -0.14], low: 0.2, waist: [0.36, 0.82, -0.05], armL: [0.15, 0.6, -1.1], armR: [-1.66, -0.74, -0.02], head: [0.02, -0.75], turn: 0.26, heel: 0.95 });
+/** Both hands, cupped at the hip with something in them; and pushed out in front, the heels of them together (strike.ts puts them on it) */
+const CUPPED = drawn({ feet: [0.3, 0.15, -0.3, -0.2], low: 0.25, waist: [0.3, -0.72, -0.14], armL: [-0.55, -0.35, -1.15], armR: [0.35, -0.3, -1.35], head: [0, 0.95], turn: -0.5, heel: 0.05 });
+const PUSHED = drawn({ feet: [0.42, 0.15, -0.36, -0.18], low: 0.22, waist: [0.32, 0.08, 0], armL: [-1.45, -0.12, -0.25], armR: [-1.45, 0.12, -0.25], head: [-0.02, 0], turn: 0, heel: 0.55 });
+
 /** Told to be where, from when (s), and how quickly it gets there (per second: about 4 over it, in seconds) */
 type Key = [from: number, as: Drawing, quick: number];
 const KEYS: Record<Blow, readonly Key[]> = {
-  jab: [[0, JAB, 40], [0.17, GUARD, 15]],
-  cross: [[0, LOAD, 30], [0.065, CROSS, 36], [0.25, GUARD, 13]],
+  jab: [[0, JAB, 42], [0.15, JABBED, 22], [0.24, GUARD, 13]],
+  cross: [[0, LOAD, 32], [0.06, CROSS, 38], [0.23, CROSSED, 18], [0.34, GUARD, 12]],
+  flickL: [[0, FLICK_L, 46]],
+  flickR: [[0, FLICK_R, 46]],
+  hookR: [[0, HOOK_R, 42]],
+  ribL: [[0, RIB_L, 42]],
+  ribR: [[0, RIB_R, 42]],
+  chinL: [[0, CHIN_L, 42]],
+  spun: [[0, SPUN, 32]],
+  finish: [[0, LOADED, 24], [0.15, SLAMMED, 27], [0.5, CROSSED, 11], [0.68, GUARD, 11]],
+  hado: [[0, CUPPED, 20], [0.302, PUSHED, 38], [0.68, GUARD, 9]],
   kick: [[0, COIL, 22], [0.12, CHAMBER, 27], [0.2, KICK, 34], [0.44, ROUND, 13], [0.6, LANDED, 12]],
   whirl: [[0, COIL, 24], [0.1, WHIRL, 26], [0.74, LANDED, 13]],
   sweep: [[0, DUCKED, 28], [0.09, SWEPT, 32], [0.5, DUCKED, 14], [0.64, GUARD, 12]],
@@ -143,12 +179,41 @@ const SPINS: Partial<Record<Blow, (t: number) => number>> = {
   sweep: (t) => TAU * over(0.08, 0.5, t),
   rise: (t) => TAU * over(0.09, 0.52, t),
   nair: (t) => TAU * over(0, 0.42, t),
+  spun: (t) => TAU * over(0, 0.2, t),
 };
 const FLIPS: Partial<Record<Blow, (t: number) => number>> = {
   uair: (t) => -TAU * over(0.02, 0.46, t),
 };
 /** Hands up, and nothing going on (per second) */
 export const SETTLED = 11;
+
+/** Hands up, and on your toes: up and down a little on your feet, the weight from one to the other, the hands never quite
+    still. `t` is anybody's clock (s), `much` how much of it there is (0 … 1) */
+export function ready(t: number, much = 1): { as: Drawing; quick: number } {
+  const { j } = turned;
+  j.set(GUARD.j);
+  turned.feet = GUARD.feet;
+  const beat = t * 2 * Math.PI * 1.55;
+  const sway = Math.sin(beat * 0.5);
+  const hop = Math.sin(beat);
+  j[J.Low] += (0.012 - 0.02 * hop) * much;
+  j[J.Side] += 0.045 * sway * much;
+  j[J.Twist] += 0.07 * Math.sin(beat * 0.5 + 0.7) * much;
+  j[J.Bend] += 0.02 * hop * much;
+  // (each hand round its own small circle, the one behind the other)
+  j[J.ArmL] += 0.09 * Math.sin(beat * 0.5 + 0.4) * much;
+  j[J.ElbL] += 0.1 * Math.cos(beat * 0.5 + 0.4) * much;
+  j[J.ArmR] += 0.06 * Math.sin(beat * 0.5 + 2.4) * much;
+  j[J.ElbR] += 0.07 * Math.cos(beat * 0.5 + 2.4) * much;
+  j[J.Look] -= 0.05 * sway * much;
+  j[J.Heel] += 0.12 * (0.5 + 0.5 * hop) * much;
+  said.as = turned;
+  said.quick = SETTLED;
+  return said;
+}
+
+/** How each one starts: where to be going already, with that one to come */
+export const opens = (blow: Blow): Drawing => KEYS[blow][0][1];
 
 /** Where a blow has a body `t` into it, and how quickly it's to be there */
 export function during(blow: Blow, t: number, own = false): { as: Drawing; quick: number } {
@@ -200,6 +265,8 @@ export class RigFight {
   /** how much of the figure is this, and not the run it's over (eased out of, after) */
   private left = 0;
   private readonly root: Rooted = { turn: 0, tip: 0, roll: 0 };
+  /** the hands open, and not closed (they're round something) */
+  palms = false;
 
   /** Nothing to do with a fight, right away */
   off() {
@@ -295,7 +362,7 @@ export class RigFight {
       rig.knee[i].rotation.x = mix(rig.knee[i].rotation.x, q.bend, lw);
       rig.ankle[i].rotation.x = mix(rig.ankle[i].rotation.x, q.end, lw);
     }
-    rig.fist[0] = rig.fist[1] = this.left > 0.55 ? 1 : 0;
+    rig.fist[0] = rig.fist[1] = this.left > 0.55 && !this.palms ? 1 : 0;
     const r = this.root;
     // (letting go, back round the short way)
     r.turn = (to ? a[J.Turn] : wrap(a[J.Turn])) * w;

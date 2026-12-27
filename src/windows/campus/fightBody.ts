@@ -80,10 +80,12 @@ const LIFT = 0.055;
 /** How much of its length a leg's used up before it starts to go stiff, and the most it ever is */
 const SOFT = 0.9;
 const STRAIGHT = 0.985;
-/** Quicker round than the arms, the hips lead a blow; the head comes after */
 /** What can go all the way round (or over), and is back where it started */
 const ROUND = [J.Turn, J.Tip] as const;
-const LEADS: Partial<Record<J, number>> = { [J.Turn]: 1.12, [J.Twist]: 1.06, [J.Nod]: 0.85, [J.Look]: 0.85, [J.Low]: 0.9, [J.Side]: 0.9 };
+/** It goes up from the ground: the hips lead, the shoulders after them, then the arm, and the elbow last of all, like the end of a whip; the head comes after */
+const LEADS: Partial<Record<J, number>> = { [J.Turn]: 1.22, [J.Twist]: 1.12, [J.ElbL]: 0.95, [J.ElbR]: 0.95, [J.Nod]: 0.8, [J.Look]: 0.8, [J.Low]: 0.88, [J.Side]: 0.88 };
+/** Told to be somewhere else, a limb's pulled there and not put on a rail: what it's going for comes round to it this many times quicker than it gets there itself */
+const PULLED = 2.4;
 
 class Foot {
   x = 0;
@@ -100,6 +102,8 @@ export class FightBody {
   /** every channel, and how fast it's going */
   readonly at = new Float64Array(CHANNELS);
   readonly going = new Float64Array(CHANNELS);
+  /** where every channel's being pulled to */
+  private readonly pull = new Float64Array(CHANNELS);
   readonly feet: [Foot, Foot] = [new Foot(), new Foot()];
   readonly legs: [Limb4, Limb4] = [limb4(), limb4()];
   /** how much of the legs is this (eased), and of all of it */
@@ -117,6 +121,7 @@ export class FightBody {
     this.at.fill(0);
     this.going.fill(0);
     for (const k in from) this.at[+k] = from[+k as J]!;
+    this.pull.set(this.at);
     this.held = this.hold = this.sink = 0;
     this.quiet = 0;
     const [s, c] = [Math.sin(p.yaw), Math.cos(p.yaw)];
@@ -146,17 +151,23 @@ export class FightBody {
     // (gone all the way round, in a kick: on from there, and never back the way it came)
     for (const i of ROUND) {
       const round = at[i] - d.j[i];
-      if (Math.abs(round) > Math.PI) at[i] -= Math.PI * 2 * Math.round(round / (Math.PI * 2));
+      if (Math.abs(round) > Math.PI) {
+        const back = Math.PI * 2 * Math.round(round / (Math.PI * 2));
+        at[i] -= back;
+        this.pull[i] -= back;
+      }
     }
     // (a leg that's about to be taken off the ground: from where it's stood)
     if (at[J.Kick] < 0.03) this.lift(J.HipR, this.legs[1]);
     if (at[J.Fly] < 0.03) this.lift(J.HipL, this.legs[0]);
     for (let i = 0; i < CHANNELS; i++) {
-      const w = quick * (LEADS[i as J] ?? 1);
+      // (a touch quicker, to be there when it always was)
+      const w = quick * (LEADS[i as J] ?? 1) * 1.16;
       const e = Math.exp(-w * dt);
-      const off = at[i] - d.j[i];
+      const goal = (this.pull[i] += (d.j[i] - this.pull[i]) * (1 - Math.exp(-w * PULLED * dt)));
+      const off = at[i] - goal;
       const j = going[i] + w * off;
-      at[i] = d.j[i] + (off + j * dt) * e;
+      at[i] = goal + (off + j * dt) * e;
       going[i] = (going[i] - w * j * dt) * e;
     }
     this.held = clamp(this.held + (p.away ? -dt / 0.16 : dt / 0.14), 0, 1);
@@ -169,6 +180,7 @@ export class FightBody {
     const { at, going } = this;
     [l.rx, l.rz, l.bend, l.end].forEach((v, i) => {
       at[from + i] = v;
+      this.pull[from + i] = v;
       going[from + i] = 0;
     });
   }
