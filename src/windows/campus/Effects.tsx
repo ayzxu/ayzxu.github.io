@@ -170,6 +170,47 @@ class DepthRender extends RenderPass {
   }
 }
 
+/** The passes in turn, with only the scene's own drawing multisampled: what
+    comes after it reads that, resolved, and hands its picture on between two
+    plain targets. (EffectComposer's two targets are both copies of the one
+    it's given: handed a multisampled one, every pass after the scene drew
+    its full-screen picture into a multisampled target and had that resolved,
+    which on a big screen cost more than drawing the scene did.) */
+class Chain extends EffectComposer {
+  /** what the scene's drawn into, multisampled (with its depth, where the fog wants it) */
+  readonly drawn: THREE.WebGLRenderTarget;
+  constructor(gl: THREE.WebGLRenderer, drawn: THREE.WebGLRenderTarget) {
+    super(gl, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false }));
+    this.drawn = drawn;
+  }
+  setSize(width: number, height: number) {
+    super.setSize(width, height);
+    this.drawn.setSize(this.renderTarget1.width, this.renderTarget1.height);
+  }
+  render(deltaTime = 0) {
+    const gl = this.renderer;
+    const was = gl.getRenderTarget();
+    let read = this.drawn;
+    let write = this.renderTarget1;
+    this.passes.forEach((pass, i) => {
+      if (!pass.enabled) return;
+      pass.renderToScreen = this.renderToScreen && this.isLastEnabledPass(i);
+      pass.render(gl, write, read, deltaTime, false);
+      if (!pass.needsSwap) return;
+      // (the scene's own target is only ever read from: the two plain ones take turns)
+      const next = read === this.drawn ? this.renderTarget2 : read;
+      read = write;
+      write = next;
+    });
+    gl.setRenderTarget(was);
+  }
+  dispose() {
+    super.dispose();
+    this.drawn.depthTexture?.dispose();
+    this.drawn.dispose();
+  }
+}
+
 type ModernProps = {
   quality: QualitySpec;
   light: React.RefObject<Lighting>;
@@ -187,7 +228,7 @@ export function ModernEffects({ quality, light, finish, hdr = false, fog = null,
   const chain = useMemo(() => {
     const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: quality.msaa });
     if (foggy) target.depthTexture = new THREE.DepthTexture(1, 1, THREE.UnsignedIntType);
-    const composer = new EffectComposer(gl, target);
+    const composer = new Chain(gl, target);
     const drawn = new DepthRender(scene, camera);
     composer.addPass(drawn);
     let ao: CampusAO | null = null;
@@ -235,8 +276,13 @@ export function ModernEffects({ quality, light, finish, hdr = false, fog = null,
     chain.composer.setSize(size.width, size.height);
     chain.last.uniforms.uTexel.value.set(1 / (size.width * dpr), 1 / (size.height * dpr));
     chain.last.uniforms.uAspect.value = size.width / Math.max(1, size.height);
-    // occlusion can run below full resolution; it's soft anyway
-    chain.ao?.setSize(Math.round(size.width * dpr * quality.ao), Math.round(size.height * dpr * quality.ao));
+    // occlusion can run below full resolution; it's soft anyway. And never
+    // finer than the page's own pixels: on a screen with two device pixels
+    // to each, Ultra worked it out four times over for shading that comes
+    // out the same but for a crease's edge, and it was the dearest thing in
+    // the frame
+    const ao = Math.min(quality.ao * dpr, 1);
+    chain.ao?.setSize(Math.round(size.width * ao), Math.round(size.height * ao));
   }, [chain, size, gl, quality]);
 
   // the shadow map is drawn once a frame, for the main render, not again for
