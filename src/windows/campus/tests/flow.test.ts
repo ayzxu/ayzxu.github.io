@@ -100,6 +100,7 @@ const COMBOS: Record<string, [[number, Blow][], number?]> = {
   'a jab': [[[2, 'jab']]],
   'jab, cross, kick, twice': [after(['jab', 'cross', 'kick', 'jab', 'cross', 'kick'])],
   'jab, cross, sweep': [after(['jab', 'cross', 'sweep'])],
+  'up through them, and again, and down': [after(['rise', 'twist', 'burner', 'twist', 'burner', 'meteor'])],
   'the flurry': [after(['jab', ...RUSH, 'flickL', 'finish'])],
   'the flurry, as quick as it gets': [after([...RUSH, ...RUSH, 'finish'], 1.35), 1.35],
 };
@@ -115,7 +116,8 @@ describe('it flows', () => {
       expect(o.jerk).toBeLessThan(0.036 * quick ** 2);
       expect(o.still).toBe(0);
       // (and for all that, they get there)
-      for (const { blow, by } of o.short) expect(by, blow).toBeLessThan(0.16);
+      // (but for the uppercut: that's thrown going up with it, and here you're not going anywhere)
+      for (const { blow, by } of o.short) if (blow !== 'rise') expect(by, blow).toBeLessThan(0.16);
     });
   }
 });

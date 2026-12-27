@@ -183,8 +183,9 @@ describe('taking them up with you', () => {
     expect(t.airborne).toBe(true);
   });
 
-  it('and then one after another up there: a good few of them, and down in the end, however much you’d like more', () => {
+  it('and then one after another up there: a good few of them, and down in the end; but under them, with nothing held or Jump, it’s up and up (ladder.test.ts)', () => {
     for (const keys of [[], ['KeyW'], ['Space']]) {
+      const climbs = keys[0] !== 'KeyW';
       const { s } = ring(7);
       askBlow();
       on(s, 0.22);
@@ -200,11 +201,14 @@ describe('taking them up with you', () => {
         best = Math.max(best, brawl.count);
         top = Math.max(top, s.y - groundAt(s.x, s.z));
       }
-      expect(best, keys.join() || 'nothing held').toBeGreaterThanOrEqual(keys[0] === 'KeyW' ? 3 : 5);
+      expect(best, keys.join() || 'nothing held').toBeGreaterThanOrEqual(climbs ? 40 : 3);
       console.log(`a juggle, ${keys.join() || 'nothing held'}: ${best} in ${t.toFixed(1)} s, up to ${top.toFixed(1)} m`);
-      expect(best).toBeLessThan(30);
-      expect(t).toBeLessThan(8);
-      expect(top).toBeLessThan(14);
+      if (climbs) expect(top).toBeGreaterThan(60);
+      else {
+        expect(best).toBeLessThan(30);
+        expect(t).toBeLessThan(8);
+        expect(top).toBeLessThan(14);
+      }
       expect(brawl.called).not.toBe('');
       clearRing();
     }
