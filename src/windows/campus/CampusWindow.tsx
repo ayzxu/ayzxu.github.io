@@ -3113,7 +3113,7 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: Win
                           />
                           <p className="campus-panel-note">
                             {graphics.qualityAuto ? (
-                              `${QUALITY_LABEL[graphics.quality]} is what’s suggested for this machine. It comes down a step if the campus runs slowly.`
+                              `${QUALITY_LABEL[graphics.quality]} is what’s suggested for this machine. If the campus runs slowly, the next one down is tried.`
                             ) : (
                               <>
                                 Suggested for this machine: {QUALITY_LABEL[suggested]}.{' '}

@@ -107,8 +107,8 @@ export type QualitySpec = {
 export const QUALITY: Record<Quality, QualitySpec> = {
   // three quarters of the page's own resolution, and little of anything: for a machine with no graphics card to speak of
   low: { dpr: [0.75, 0.75], pixels: 1.3, ao: 0, msaa: 2, grass: 12000, shadow: 1024, shadowSpan: 70, crowd: 80, traffic: 18, figures: 6 },
-  balanced: { dpr: [1, 1], pixels: 3.7, ao: 0, msaa: 2, grass: 30000, shadow: 2048, shadowSpan: 90, crowd: 140, traffic: 30, figures: 10 },
-  high: { dpr: [1, 1.5], pixels: 4.5, ao: 0.5, msaa: 4, grass: 80000, shadow: 2048, shadowSpan: 110, crowd: 220, traffic: 44, figures: 16 },
+  balanced: { dpr: [1, 1], pixels: 9, ao: 0, msaa: 2, grass: 30000, shadow: 2048, shadowSpan: 90, crowd: 140, traffic: 30, figures: 10 },
+  high: { dpr: [1, 1.5], pixels: 9, ao: 0.5, msaa: 4, grass: 80000, shadow: 2048, shadowSpan: 110, crowd: 220, traffic: 44, figures: 16 },
   ultra: { dpr: [1, 2], pixels: 4.5, ao: 1, msaa: 4, grass: 160000, shadow: 4096, shadowSpan: 150, crowd: 320, traffic: 64, figures: 24 },
   // everything there is, and the water's own physics with it (`forQuality`)
   uber: { dpr: [1, 2], pixels: 4.5, ao: 1, msaa: 8, grass: 240000, shadow: 8192, shadowSpan: 220, crowd: 420, traffic: 84, figures: 36 },
@@ -121,8 +121,9 @@ const LEAST_DPR = 0.5;
     quality's range, and brought down (in twentieths) till the canvas is no
     more than the quality's pixels. On a big screen the pixels are what a
     frame costs: full screen on a 3456 × 2234 one, Ultra at two device pixels
-    to each took 12.9 ms a frame and at one and a half 10.0. `width` and
-    `height` are the canvas's size on the page. */
+    to each took 12.9 ms a frame and at one and a half 10.0. (Balanced and
+    High keep every pixel of a 4K screen; their caps are for what's bigger.)
+    `width` and `height` are the canvas's size on the page. */
 export function renderDpr(q: QualitySpec, width: number, height: number, device: number): number {
   const own = Math.min(Math.max(q.dpr[0], device > 0 ? device : 1), q.dpr[1]);
   if (!(width > 0 && height > 0)) return own;
