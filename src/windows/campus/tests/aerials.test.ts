@@ -114,15 +114,20 @@ describe('the third', () => {
       if (key) s.keys.add(key);
       askBlow();
       let n = 0;
+      let far = 0;
       let was = brawl.count;
       for (let i = 0; i < 80; i++) {
         frame(s);
+        far = Math.max(far, them[0].far);
         if (brawl.on && brawl.blow === blow && brawl.count > was) n++;
         was = brawl.count;
       }
       expect(brawl.blow, String(key)).toBe(blow);
       expect(n, blow).toBe(hits);
-      expect([Act.Knocked, Act.Down, Act.GetUp] as number[], blow).toContain(them[0].react);
+      // (rocked by it, and still there for the next: brawl.test.ts has it go on)
+      expect(them[0].rocked?.reels, blow).toBeGreaterThan(0.5);
+      expect(them[0].fall, blow).toBe(0);
+      expect(far, blow).toBeLessThan(2.2);
       clearRing();
     }
   });

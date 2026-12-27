@@ -15,7 +15,7 @@
    a fightBody.ts of their own, and crowdSim.ts moves them about. */
 
 import { BLOWS, brawl, hitYou, type Blow } from './brawl';
-import { COVERED, GUARD, PITCHED, REELS, SETTLED, WOUND, during } from './brawlPose';
+import { BUCKLED, COVERED, GUARD, PITCHED, REELS, SETTLED, WINDED, WOUND, during } from './brawlPose';
 import { Act, cryOut, floored, people, type Person } from './crowdSim';
 import type { Pose } from './crowdPose';
 import type { Legs } from './contact';
@@ -23,7 +23,6 @@ import { FightBody, J, type Drawing, type Place } from './fightBody';
 import type { PlayerState } from './runner';
 import { fighting, scraps } from './scrapList';
 import { sfx } from './sfx';
-import { lock } from './lock';
 import { knockOff } from './thrown';
 
 export type Scrap = {
@@ -108,7 +107,7 @@ function scrapOf(w: Person): Scrap {
 
 function rile(w: Person) {
   const sc = scrapOf(w);
-  Object.assign(sc, { angry: true, beaten: false, grit: Math.random() < 0.45 ? 2 : 1, wait: rand(0.25, 0.8), quiet: 0, mode: 'square' });
+  Object.assign(sc, { angry: true, beaten: false, grit: Math.random() < 0.5 ? 1 : 0, wait: rand(0.25, 0.8), quiet: 0, mode: 'square' });
 }
 
 /** They've been hit (`down`: and sent flying). Do they mind? */
@@ -145,6 +144,11 @@ export function hitScrap(w: Person, down: boolean) {
       sc.beaten = true;
     }
   }
+}
+
+/** One of them's just taken one: the rest hang back a moment, and after a kick like that, think twice about it */
+export function hangBack(kicked: boolean) {
+  pause = Math.max(pause, kicked ? rand(0.7, 1.2) : 0.4);
 }
 
 /** Whether they take this one on their arms (asked as it gets to them) */
@@ -224,6 +228,9 @@ export function stepScraps(s: PlayerState, dt: number, able: boolean) {
       sc.vx = sc.vz = 0;
       sc.mode = 'square';
       if (turn === w) turn = null;
+      // (and up they come, swinging)
+      sc.counter = sc.angry;
+      sc.wait = 0.1;
       continue;
     }
     // (a pace back, from what hit them)
@@ -259,22 +266,20 @@ export function stepScraps(s: PlayerState, dt: number, able: boolean) {
       tx = ux * v;
       tz = uz * v;
     } else {
-      // (your hands are full with somebody else: now's the time)
-      const busy = !!lock.on && lock.on !== w && brawl.count > 0 && brawl.last < 1;
-      sc.wait -= busy ? dt * 2.5 : dt;
+      sc.wait -= dt;
       if ((sc.turnIn -= dt) <= 0) {
         sc.turnIn = rand(1.1, 2.6);
         if (Math.random() < 0.6) sc.ring = sc.ring > 0 ? -1 : 1;
       }
-      const ready = able && !s.thrown && sc.wait <= 0 && (pause <= 0 || busy) && (!turn || turn === w);
+      const ready = able && !s.thrown && sc.wait <= 0 && pause <= 0 && (!turn || turn === w);
       if (ready) turn = w;
       const want = s.thrown ? OFF + 0.6 : ready ? IN : OFF;
-      const along = clamp((d - want) * 3, -1.5, d > 4 ? 4.8 : d > 2.4 ? (busy ? 4 : 3) : ready ? (busy ? 3.6 : 2.2) : 1.3);
+      const along = clamp((d - want) * 3, -1.5, d > 4 ? 4.8 : d > 2.4 ? 3 : ready ? 2.2 : 1.3);
       const round = sc.cover > 0 ? 0 : (d < 3.5 ? 0.5 : 0) * sc.ring;
       tx = ux * along + uz * round;
       tz = uz * along - ux * round;
       if (ready && d < IN + 0.32 && sc.cover <= 0 && Math.abs(s.y - w.y) < 0.9) {
-        Object.assign(sc, { mode: 'throw', combo: pickCombo(), i: 0, bt: 0, landed: false, wind: sc.counter ? 0.1 : busy ? rand(0.16, 0.28) : rand(0.3, 0.42), dash: 0, counter: false });
+        Object.assign(sc, { mode: 'throw', combo: pickCombo(), i: 0, bt: 0, landed: false, wind: sc.counter ? 0.1 : rand(0.3, 0.42), dash: 0, counter: false });
       }
     }
     // (and not through each other)
@@ -360,7 +365,13 @@ const want = { as: GUARD as Drawing, quick: SETTLED as number };
 /** What they've got their body doing, or null if it's nothing to do with this */
 function doing(w: Person, sc: Scrap): typeof want | null {
   if (w.react === Act.Stagger && w.rocked) {
-    const { side, hard, front } = w.rocked;
+    const { side, hard, front, reels, legs } = w.rocked;
+    // (a kick has them folded over it, or their legs from under them, till they've got their breath back)
+    if (reels && (legs || w.reactT > 0.1) && w.reactT < reels - 0.22) {
+      want.as = legs ? BUCKLED : WINDED;
+      want.quick = legs ? 20 : 13;
+      return want;
+    }
     const fresh = w.reactT < 0.16;
     want.as = fresh ? (front < 0 ? PITCHED : REELS[hard > 0.8 ? 'cross' : 'jab'][side > 0 ? 0 : 1]) : GUARD;
     want.quick = fresh ? 26 : 10;

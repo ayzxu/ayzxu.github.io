@@ -1,7 +1,7 @@
-/* A click's a punch, three quick ones a kick (brawl.ts): the timing of it, who it gets, and what becomes of them. */
+/* A click's a punch, three quick ones a kick, and on round again (brawl.ts): the timing of it, who it gets, and what becomes of them. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
-import { BLOWS, LINK, askBlow, brawl, brawlPush, endBrawl, stepBrawl } from '../brawl';
+import { BLOWS, LINK, armsLength, askBlow, brawl, brawlPush, endBrawl, pull, stepBrawl } from '../brawl';
 import { GUARD, RigFight, SETTLED, during, type Blow } from '../brawlPose';
 import { J } from '../fightBody';
 import { endScraps } from '../scrap';
@@ -91,7 +91,7 @@ describe('a punch', () => {
     expect(Math.hypot(w.x - s.x, w.z - s.z)).toBeLessThan(d0 + 0.3);
   });
 
-  it('three clicks run on into a jab, a cross and a kick, however early they’re pressed; and the kick sends them flying', () => {
+  it('three clicks run on into a jab, a cross and a kick, however early they’re pressed; and the kick rocks them back a step, still on their feet and in reach', () => {
     for (const gap of [5, 9, 16]) {
       endBrawl();
       w = stood(1.3);
@@ -109,10 +109,115 @@ describe('a punch', () => {
       expect(thrown.slice(0, 2)).toEqual(['jab', 'cross']);
       if (gap > 8) {
         expect(thrown).toEqual(['jab', 'cross', 'kick']);
-        expect(top).toBeGreaterThan(1.2);
-        expect(Math.hypot(w.x - s.x, w.z - s.z)).toBeGreaterThan(5);
-        expect(w.react === Act.Knocked || w.react === Act.Down || w.react === Act.GetUp).toBe(true);
+        expect(top).toBeLessThan(0.1);
+        expect(Math.hypot(w.x - s.x, w.z - s.z)).toBeLessThan(2.1);
+        expect(w.fall).toBe(0);
       }
+    }
+  });
+
+  /** Clicking away, every `gap` frames, holding `key`, till they're off their feet: what was thrown, what landed, how far off they ever were */
+  function clicking(gap: number, key: string | null, real: boolean) {
+    endBrawl();
+    brawl.real = real;
+    Object.assign(s, { x: X, z: Z, y: groundAt(X, Z), vx: 0, vz: 0, vy: 0, airborne: false });
+    s.keys.clear();
+    if (key) s.keys.add(key);
+    w = stood(1.3);
+    const out = { thrown: [] as string[], missed: 0, far: 0, flew: 0 };
+    let [n, v] = [brawl.n, brawl.version];
+    let hit = true;
+    for (let f = 0; f < 60 * 8 && !w.limp && !w.fall; f++) {
+      if (f % gap === 0) askBlow();
+      on(DT);
+      // (the leap in the one that goes round and round: the scene's)
+      if (s.airborne) {
+        armsLength(s);
+        s.vy -= 20 * pull() * DT;
+        Object.assign(s, { x: s.x + s.vx * DT, y: s.y + s.vy * DT, z: s.z + s.vz * DT });
+        if (s.y <= groundAt(s.x, s.z)) Object.assign(s, { y: groundAt(s.x, s.z), vy: 0, vx: 0, vz: 0, airborne: false });
+      }
+      if (brawl.n !== n) {
+        if (!hit) out.missed++;
+        out.thrown.push(brawl.blow);
+        hit = false;
+      }
+      if (brawl.version !== v) hit = true;
+      [n, v] = [brawl.n, brawl.version];
+      out.far = Math.max(out.far, Math.hypot(w.x - s.x, w.z - s.z));
+    }
+    on(0.5, () => (out.flew = Math.max(out.flew, w.hop)));
+    brawl.real = false;
+    s.keys.clear();
+    clearFalls();
+    return out;
+  }
+
+  it('click on, and it’s round again: every one of them lands, whichever the third is, till the third time round sends them off', () => {
+    for (const [key, third] of [[null, 'kick'], ['KeyW', 'whirl'], ['KeyS', 'sweep']] as const) {
+      for (const gap of [6, 11, 20]) {
+        const go = clicking(gap, key, false);
+        expect(go.thrown, `${third}, clicked every ${gap} frames`).toEqual(['jab', 'cross', third, 'jab', 'cross', third, 'jab', 'cross', third]);
+        expect(go.missed).toBe(0);
+        expect(go.far).toBeLessThan(2.1);
+        expect(go.flew).toBeGreaterThan(1.5);
+      }
+      // (in your own eyes, the second: and nobody's sent flying)
+      const eyes = clicking(11, key, true);
+      expect(eyes.thrown).toEqual(['jab', 'cross', third, 'jab', 'cross', third]);
+      expect(eyes.missed).toBe(0);
+      expect(eyes.flew).toBeLessThan(1);
+    }
+  });
+
+  it('keeps you at arm’s length, however hard you’re pushing toward them', () => {
+    w = stood(0.75);
+    askBlow();
+    on(DT);
+    const [ux, uz] = [(w.x - s.x) / Math.hypot(w.x - s.x, w.z - s.z), (w.z - s.z) / Math.hypot(w.x - s.x, w.z - s.z)];
+    const going = (along: number, aside: number) => {
+      Object.assign(s, { vx: ux * along + uz * aside, vz: uz * along - ux * aside });
+      armsLength(s);
+      return [s.vx * ux + s.vz * uz, s.vx * uz - s.vz * ux];
+    };
+    // (not into them; but round them, and away)
+    expect(going(4, 1.5)[0]).toBeCloseTo(0, 6);
+    expect(going(4, 1.5)[1]).toBeCloseTo(1.5, 6);
+    expect(going(-3, 0)[0]).toBeCloseTo(-3, 6);
+    w = stood(1.3);
+    brawl.at = w;
+    expect(going(4, 0)[0]).toBeCloseTo(4, 6);
+    // (and no hold on you once it's over)
+    w = stood(0.75);
+    Object.assign(brawl, { at: w, on: false, since: 1 });
+    expect(going(4, 0)[0]).toBeCloseTo(4, 6);
+  });
+
+  it('takes them up with you after the third, too', () => {
+    on(1.8, (f) => {
+      if (f < 30 && f % 9 === 0) askBlow();
+      if (f === 50) s.jump = true;
+    });
+    expect(brawl.blow).toBe('rise');
+    expect(w.limp || w.react === Act.Knocked).toBeTruthy();
+  });
+
+  it('has them over it if you leave them be: it’s only one after another that adds up', () => {
+    // (somebody who'd sooner not hit back)
+    vi.spyOn(Math, 'random').mockReturnValue(0.99);
+    const kick = () => {
+      w.ox += s.x - Math.sin(s.yaw) * 1.1 - w.x;
+      w.oz += s.z - Math.cos(s.yaw) * 1.1 - w.z;
+      on(DT);
+      Object.assign(brawl, { step: 2, since: 0 });
+      askBlow();
+      on(1.2);
+      expect(brawl.blow).toBe('kick');
+    };
+    for (let k = 0; k < 9; k++) {
+      kick();
+      expect(w.fall).toBe(0);
+      on(5);
     }
   });
 
@@ -228,7 +333,8 @@ describe('how it looks', () => {
     }
     rig.dispose();
   }
-  const COMBO = { 2: 'jab', 16: 'cross', 36: 'kick' } as const;
+  // (and straight out of the kick into the next)
+  const COMBO = { 2: 'jab', 16: 'cross', 36: 'kick', 76: 'jab', 90: 'cross', 110: 'kick' } as const;
   const v = new THREE.Vector3();
 
   it('goes straight out in front of you, at a face or a chest; and the other hand stays at your chin', () => {
@@ -259,7 +365,7 @@ describe('how it looks', () => {
     let where = '';
     let still = 0;
     let dead = 0;
-    film(COMBO, 130, (f, rig, _fight, t) => {
+    film(COMBO, 205, (f, rig, _fight, t) => {
       const now = [rig.spine, rig.neck, ...rig.hip, ...rig.knee, ...rig.ankle, ...rig.shoulder, ...rig.elbow].flatMap((o) => [o.rotation.x, o.rotation.z]);
       last.push(now);
       if (last.length > 3) last.shift();
@@ -270,8 +376,8 @@ describe('how it looks', () => {
         going = Math.max(going, Math.abs(q - last[1][i]));
         if (jolt > worst) [worst, where] = [jolt, `joint ${i} at frame ${f}, ${t.toFixed(2)} s in`];
       });
-      // (between the first and the end of the kick's follow-through)
-      still = f > 3 && f < 80 && going < 0.0005 ? still + 1 : 0;
+      // (between the first and the end of the last kick's follow-through)
+      still = f > 3 && f < 154 && going < 0.0005 ? still + 1 : 0;
       dead = Math.max(dead, still);
     });
     expect(worst, where).toBeLessThan(0.45);

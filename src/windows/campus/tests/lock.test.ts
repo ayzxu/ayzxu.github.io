@@ -100,12 +100,13 @@ describe('who it is', () => {
     clearRing();
 
     const b = ring(7);
-    b.s.keys.add('KeyS');
-    brawl.step = 2;
-    brawl.since = 0;
-    askBlow();
-    on(b.s, 2.6);
-    expect(floored(b.them[0])).toBe(true);
+    brawl.real = true;
+    let down = false;
+    on(b.s, 4, (f) => {
+      if (!down && f % 9 === 0) askBlow();
+      down ||= floored(b.them[0]);
+    });
+    expect(down).toBe(true);
     expect(lock.on).toBeNull();
   });
 });
@@ -150,17 +151,17 @@ describe('getting to them', () => {
 });
 
 describe('keeping them in it', () => {
-  it('only clicking: two punches, the kick puts them up, and up you go after them, one thing after another, to a last one', () => {
+  it('only clicking: three times round, the last kick puts them up, and up you go after them, one thing after another, to a last one', () => {
     let runs = 0;
     for (const seed of [3, 7, 11, 19, 23]) {
       const { s, them } = ring(seed);
-      let end: string | null = null;
-      const all = mash(s, 4.4, 0.15, () => {
-        if (!end && brawl.count && lock.on === null && brawl.airs >= 4) end = brawl.blow;
-      });
-      expect(all.thrown.slice(0, 4), `seed ${seed}`).toEqual(['jab', 'cross', 'kick', 'nair']);
-      expect(all.at.slice(0, 5).every((w) => w === them[0])).toBe(true);
-      if (all.thrown.includes('fair') && all.most >= 7) runs++;
+      let high = 0;
+      const all = mash(s, 9, 0.15, () => (high = Math.max(high, them[0].hop)));
+      const round = ['jab', 'cross', 'kick'];
+      expect(all.at.slice(0, 9).every((w) => w === them[0]), `seed ${seed}`).toBe(true);
+      const up = all.thrown.indexOf('nair');
+      if (up === 9 && all.thrown.slice(0, 9).join() === [...round, ...round, ...round].join() && all.thrown.includes('fair') && all.most >= 13) runs++;
+      expect(high).toBeLessThan(8);
       clearRing();
     }
     // (more often than not, all the way)

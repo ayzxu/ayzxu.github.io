@@ -1,5 +1,5 @@
 /* A fight on open grass, the way the scene runs one: you (standing there, or hitting back) and up to three people. */
-import { askBlow, brawl, brawlPush, endBrawl, pull, stepBrawl } from '../brawl';
+import { armsLength, askBlow, brawl, brawlPush, endBrawl, pull, stepBrawl } from '../brawl';
 import { Act, people, populate, stepCrowd, type Person } from '../crowdSim';
 import { clearFalls, lookAround, stepFalls } from '../falls';
 import { initialPlayer, type PlayerState } from '../runner';
@@ -51,6 +51,7 @@ export function frame(s: PlayerState, able = true) {
   stepBrawl(s, DT, able && !s.thrown);
   if (s.thrown) stepThrown(s, DT, (x, z, q) => lookAround(x, z, q, null), (x, z, y) => isFree(x, z, 0.38, y), true);
   else if (s.airborne) {
+    armsLength(s);
     s.vy -= 20 * pull() * DT;
     s.y += s.vy * DT * (brawl.on ? brawl.rate : 1);
     s.x += s.vx * DT;
