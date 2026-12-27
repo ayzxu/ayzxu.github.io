@@ -123,7 +123,8 @@ describe('hitting back', () => {
       expect(brawl.blow).toBe(kick ? 'kick' : 'jab');
       expect(brawl.hits.some((h) => !h.dull)).toBe(true);
       expect(hurt).toBe(!kick);
-      expect(w.react === Act.Knocked).toBe(kick);
+      // (stopped, and reeling from it: that was the end of theirs)
+      if (kick) expect([w.react, w.scrap!.mode, !!w.rocked!.reels]).toEqual([Act.Stagger, 'square', true]);
       clearRing();
     }
   });
@@ -140,6 +141,104 @@ describe('hitting back', () => {
     expect(n / 400).toBeLessThan(0.5);
     w.scrap!.angry = false;
     expect(covers(w)).toBe(false);
+  });
+
+  it('one on their arms leaves you open a moment, and no longer: a click’s always a punch', () => {
+    // one they've blocked, and a click right after it
+    let blocked = 0;
+    for (let seed = 1; blocked < 6; seed++) {
+      const { s, w } = riled(seed * 7);
+      for (let i = 0; i < 60 * 6 && w.scrap?.angry; i++) {
+        w.scrap.wait = 5;
+        if (i % 40 === 0 && !brawl.on) askBlow();
+        frame(s);
+        if (!brawl.hits.splice(0).some((h) => h.dull)) continue;
+        blocked++;
+        const n = brawl.n;
+        askBlow();
+        frame(s);
+        expect(brawl.n).toBe(n);
+        for (let k = 0; k < 30; k++) frame(s);
+        expect(brawl.n, `seed ${seed}`).toBeGreaterThan(n);
+        break;
+      }
+      clearRing();
+    }
+    // and three of them, for a good long while
+    let dead = 0;
+    for (let seed = 1; seed <= 8; seed++) {
+      const { s, them } = ring(seed, 3);
+      let n = brawl.n;
+      let since = 0;
+      for (let f = 0; f < 60 * 40; f++) {
+        if (f % 14 === 0 && !s.thrown) askBlow();
+        const near = them.reduce((q, w) => (w.far < q.far ? w : q));
+        s.yaw = Math.atan2(-(near.x - s.x), -(near.z - s.z));
+        frame(s);
+        brawl.hits.length = 0;
+        since = brawl.n !== n || s.thrown || brawl.hurt.t < 0.27 ? 0 : since + DT;
+        n = brawl.n;
+        dead = Math.max(dead, since);
+      }
+      clearRing();
+    }
+    expect(dead).toBeLessThan(1.2);
+  }, 20000);
+
+  it('stay the one you’re hitting: with three of them round you, it’s all at the same one', () => {
+    let runs = 0;
+    for (let seed = 1; seed <= 12; seed++) {
+      const { s, them } = ring(seed, 3);
+      for (const w of them) w.scrap = null;
+      const at: (Person | null)[] = [];
+      let n = brawl.n;
+      for (let f = 0; f < 60 * 3; f++) {
+        if (f % 9 === 0) askBlow();
+        frame(s);
+        // (till one of the others gets one in)
+        if (brawl.hurt.t < 1 || brawl.hits.splice(0).some((h) => h.dull)) break;
+        if (brawl.n !== n) at.push(brawl.at);
+        n = brawl.n;
+      }
+      if (at.length >= 6) {
+        runs++;
+        expect(new Set(at.slice(0, 6)).size).toBe(1);
+      }
+      clearRing();
+    }
+    expect(runs).toBeGreaterThan(4);
+  });
+
+  it('are folded over it by a kick, or nearly off their legs by a sweep, and no joint of theirs jumps', () => {
+    for (const [key, low] of [[null, 0.6], ['KeyS', 0.5]] as const) {
+      const { s, them } = ring(4);
+      const w = them[0];
+      if (key) s.keys.add(key);
+      const last: Float64Array[] = [];
+      let [worst, bent, sunk] = [0, 0, 0];
+      for (let i = 0; i < 60 * 2.6; i++) {
+        if (i % 11 === 0) askBlow();
+        frame(s);
+        if (!w.scrap) continue;
+        const o = pose();
+        scrapPose(w, o, DT, 1, legs);
+        if (w.scrap.left < 1) {
+          last.length = 0;
+          continue;
+        }
+        if (w.rocked?.reels) {
+          bent = Math.max(bent, o.bend!);
+          sunk = Math.max(sunk, -o.lift);
+        }
+        last.push(Float64Array.from([o.legL.rx, o.legL.bend, o.legR.rx, o.legR.bend, o.armL.rx, o.armL.bend, o.armR.rx, o.armR.bend, o.nod, o.turn, o.twist!, o.bend!, o.lift]));
+        if (last.length > 3) last.shift();
+        if (last.length === 3) last[2].forEach((v, k) => (worst = Math.max(worst, Math.abs(v - 2 * last[1][k] + last[0][k]))));
+      }
+      expect(worst).toBeLessThan(0.4);
+      expect(bent).toBeGreaterThan(low - 0.15);
+      if (key) expect(sunk).toBeGreaterThan(0.2);
+      clearRing();
+    }
   });
 
   it('let it go if you’re off, or get onto something', () => {

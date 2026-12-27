@@ -153,7 +153,7 @@ import { leaveCar, carToTake, carView, jack, stepLeft } from './carjack';
 import { CarDamage } from './CarDamage';
 import { shake, stepBlasts } from './blasts';
 import { strike } from './strike';
-import { brawl, brawlPush, dazed, pull, squaredUp, stepBrawl } from './brawl';
+import { armsLength, brawl, brawlPush, dazed, pull, squaredUp, stepBrawl } from './brawl';
 import { BrawlFx } from './BrawlFx';
 import { GUARD, PITCHED, REELS, RigFight, SETTLED, during } from './brawlPose';
 import type { Drawing } from './fightBody';
@@ -3017,6 +3017,7 @@ function Walker({ player, graphics, spec: garageSpec, reducedMotion, onPlace, on
           s.vx += (into.vx + askX * into.keep - s.vx) * k;
           s.vz += (into.vz + askZ * into.keep - s.vz) * k;
         }
+        if (!inArena) armsLength(s);
       }
       // strafing in the air speeds you up: swapping sides each hop the most
       hop.gaining = false;

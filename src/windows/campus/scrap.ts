@@ -15,7 +15,7 @@
    a fightBody.ts of their own, and crowdSim.ts moves them about. */
 
 import { BLOWS, brawl, hitYou, type Blow } from './brawl';
-import { COVERED, GUARD, PITCHED, REELS, SETTLED, WOUND, during } from './brawlPose';
+import { BUCKLED, COVERED, GUARD, PITCHED, REELS, SETTLED, WINDED, WOUND, during } from './brawlPose';
 import { Act, cryOut, floored, people, type Person } from './crowdSim';
 import type { Pose } from './crowdPose';
 import type { Legs } from './contact';
@@ -107,7 +107,7 @@ function scrapOf(w: Person): Scrap {
 
 function rile(w: Person) {
   const sc = scrapOf(w);
-  Object.assign(sc, { angry: true, beaten: false, grit: Math.random() < 0.45 ? 2 : 1, wait: rand(0.25, 0.8), quiet: 0, mode: 'square' });
+  Object.assign(sc, { angry: true, beaten: false, grit: Math.random() < 0.5 ? 1 : 0, wait: rand(0.25, 0.8), quiet: 0, mode: 'square' });
 }
 
 /** They've been hit (`down`: and sent flying). Do they mind? */
@@ -144,6 +144,11 @@ export function hitScrap(w: Person, down: boolean) {
       sc.beaten = true;
     }
   }
+}
+
+/** One of them's just taken one: the rest hang back a moment, and after a kick like that, think twice about it */
+export function hangBack(kicked: boolean) {
+  pause = Math.max(pause, kicked ? rand(1.1, 1.7) : 0.6);
 }
 
 /** Whether they take this one on their arms (asked as it gets to them) */
@@ -357,7 +362,13 @@ const want = { as: GUARD as Drawing, quick: SETTLED as number };
 /** What they've got their body doing, or null if it's nothing to do with this */
 function doing(w: Person, sc: Scrap): typeof want | null {
   if (w.react === Act.Stagger && w.rocked) {
-    const { side, hard, front } = w.rocked;
+    const { side, hard, front, reels, legs } = w.rocked;
+    // (a kick has them folded over it, or their legs from under them, till they've got their breath back)
+    if (reels && (legs || w.reactT > 0.1) && w.reactT < reels - 0.22) {
+      want.as = legs ? BUCKLED : WINDED;
+      want.quick = legs ? 20 : 13;
+      return want;
+    }
     const fresh = w.reactT < 0.16;
     want.as = fresh ? (front < 0 ? PITCHED : REELS[hard > 0.8 ? 'cross' : 'jab'][side > 0 ? 0 : 1]) : GUARD;
     want.quick = fresh ? 26 : 10;

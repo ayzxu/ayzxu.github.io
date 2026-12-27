@@ -105,6 +105,10 @@ const reel = (side: 1 | -1, k: number) =>
 export const REELS = { jab: [reel(1, 0.65), reel(-1, 0.65)], cross: [reel(1, 1), reel(-1, 1)] } as const;
 /** and from behind: thrown forward over the feet */
 export const PITCHED = drawn({ feet: [0.2, 0.12, -0.18, -0.12], low: 0.12, waist: [0.55, 0.15, 0], armL: [-0.5, 0.5, -0.9], armR: [-0.35, -0.55, -0.9], head: [0.35, 0.1], tip: 0.12 });
+/** Winded by a kick: folded over it, an arm across the middle of them, and the knees gone soft */
+export const WINDED = drawn({ feet: [0.16, 0.14, -0.2, -0.16], low: 0.15, waist: [0.6, 0.12, 0.05], armL: [-0.55, -0.25, -1.75], armR: [-0.5, -0.45, -0.85], head: [0.3, 0.15], turn: -0.3, tip: 0.04, heel: 0.25 });
+/** and swept: the legs all but gone from under them, and both arms out to stay up */
+export const BUCKLED = drawn({ feet: [0.1, 0.2, -0.26, -0.2], low: 0.27, waist: [0.42, 0.25, 0.14], armL: [-0.75, 0.95, -0.7], armR: [-0.35, -1.0, -0.65], head: [0.05, 0.25], turn: -0.25, tip: 0.05, heel: 0.35 });
 /** Covered up: both forearms in front of the face, and into the knees */
 export const COVERED = drawn({ feet: [0.14, 0.13, -0.24, -0.15], low: 0.13, waist: [0.24, -0.02, 0], armL: [-1.4, -0.12, -2.0], armR: [-1.34, 0.12, -2.05], head: [0.32, 0.3], turn: -0.35, heel: 0.3 });
 
