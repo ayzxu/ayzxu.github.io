@@ -498,6 +498,9 @@ describe('in the traffic', () => {
     return { c, s };
   };
 
+  /** Nobody in the way of it: they're put down anywhere, and now and then that's right in front of it, and it's slowed by them */
+  const clearAhead = () => people.forEach((w) => w.react !== Act.Knocked && (w.x += 500));
+
   it.each(CAR_BODIES)('a %s is taken like any other car, and drives as the garage’s does', (body) => {
     const { c, s } = one(body);
     populate(12, s.x + 60, s.z + 60);
@@ -505,6 +508,7 @@ describe('in the traffic', () => {
     expect(carToTake(s)).toBe(c);
     const mine = s.ride;
     takeCar(s, c);
+    clearAhead();
     expect(jack.spec!.car).toEqual(sportsSpec(body).car);
     expect(carSpec(c.type).maxSpeed).toBe(sportsSpec(body).maxSpeed);
     expect(s.boarding!.T).toBe(ENTER_TIME);
