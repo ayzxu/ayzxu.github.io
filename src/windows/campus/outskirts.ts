@@ -143,7 +143,7 @@ export type RawChunk = {
   z?: [number, number, number, string][];
   b?: Parameters<typeof addBuildings>[0];
   /** t: a truss; g: which ends of a bridge's deck sit on the ground */
-  p?: (Parameters<typeof addPaths>[0][number] & { t?: 1; g?: [number, number]; /** v: a deck as it was measured; o: one-way; np: no piers under it */ v?: 1; o?: 1; np?: 1 })[];
+  p?: (Parameters<typeof addPaths>[0][number] & { t?: 1; g?: [number, number]; /** v: a deck as it was measured; o: one-way; np: no piers under it; exact: as wide as it says */ v?: 1; o?: 1; np?: 1; exact?: boolean })[];
   t?: number[];
   /** each tree's height and its crown's radius (dm), where they were measured */
   tr?: number[];
@@ -444,8 +444,22 @@ export function chunkFromRaw(key: string, raw: RawChunk, w: World): Chunk {
     const all: NonNullable<RawChunk['p']> = w.def.bay ? [...(raw.p ?? []), ...under(i, j, w.chunk).map((p) => ({ ...p, p: p.p.map((v, k) => v - (k % 2 ? j : i) * w.chunk * 10) }))] : (raw.p ?? []);
     const paths = all.map((p) => {
       const pts = place(p.p);
-      // (a path of the park on its roof: a deck up there, a finger over the lawn, with nothing under it but the building)
-      if (w.def.bay && p.k === 'walk' && !p.b && onRoof(pts.map((v, k) => v - (k % 2 ? w.def.dz : w.def.dx) * 10))) return { ...p, p: pts, b: 1 as const, y: [ROOF - 0.14, ROOF - 0.14] as [number, number], flush: true, exact: true, hung: true, rail: 0 };
+      // (a path of the park on its roof: a deck up there, a finger over the lawn, with nothing under
+      // it but the building. Where it meets a footbridge that was measured, at the bridge's height)
+      const park = w.def.bay && p.k === 'walk' && !p.b ? onRoof(pts.map((v, k) => v - (k % 2 ? w.def.dz : w.def.dx) * 10)) : null;
+      if (park) {
+        const up = park.map((v, k) => v + (k % 2 ? w.def.dz : w.def.dx) * 10);
+        const met = (x: number, z: number): number => {
+          for (const o of all) {
+            if (!o.v || !o.y) continue;
+            const q = place(o.p);
+            if (Math.hypot(q[0] - x, q[1] - z) < 5) return o.y[0] - 0.2;
+            if (Math.hypot(q[q.length - 2] - x, q[q.length - 1] - z) < 5) return o.y[1] - 0.2;
+          }
+          return ROOF - 0.14;
+        };
+        return { ...p, p: up, b: 1 as const, y: [met(up[0], up[1]), met(up[up.length - 2], up[up.length - 1])] as [number, number], flush: true, exact: true, hung: true, rail: 0 };
+      }
       // (a measured deck lies as it was measured, on the streets at its ends)
       if (p.v) return { ...p, p: pts, flush: true, exact: true, one: p.o === 1, hung: p.np === 1 };
       if (!p.g || !p.y) return { ...p, p: pts, ...(p.o ? { one: true } : {}), ...(w.def.bay && p.k === 'road' && p.w >= 6.4 ? { kerb: p.w >= 15.5 ? 4.4 : 3.4 } : {}) };
