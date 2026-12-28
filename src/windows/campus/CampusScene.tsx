@@ -69,11 +69,11 @@ import { sim } from './sim';
 import { PHOTO_FOV, photo } from './photo';
 import { flowPose, flowRoot, gaitSpeed, makeFlow, resetFlow, type FlowIn } from './poseFlow';
 import { makeYourBody, offSteps, yourLegsTo } from './lawnBody';
-import { comeOff, headOf, heap, stepThrown, stood, throwOff, thrownBody, type Thrown } from './thrown';
+import { comeOff, headOf, heap, heapLimbs, kipOf, stepThrown, stood, throwOff, thrownBody, type Thrown } from './thrown';
 import { buildOfRig, keepOut, lieRig, stanceOfRig } from './fallRig';
 import { flowBody, freshBody, makeBodyFlow, noteBody } from './bodyFlow';
 import { flowCamera, makeCameraFlow } from './cameraFlow';
-import { freshPose, animateRunner, buildRunner, fitRig, keepOffFloor, kickBody, poseFigure, poseBoarding, poseRider, poseAloft, poseArena, poseGlider, poseJet, jetSwing, stepJetSwing, JET_TIP, poseThrow, poseThrown, SEAT_HIPS, sizeOf, wear, type FigureRest, type PlayerState, type RunnerAnim, type Rig } from './runner';
+import { freshPose, animateRunner, buildRunner, fitRig, keepOffFloor, kickBody, poseFigure, poseBoarding, poseRider, poseAloft, poseArena, poseGlider, poseJet, jetSwing, stepJetSwing, JET_TIP, poseKip, poseThrow, poseThrown, SEAT_HIPS, sizeOf, wear, type FigureRest, type PlayerState, type RunnerAnim, type Rig } from './runner';
 import { playChessSound, type ChessSound } from '../../lib/sounds';
 import { SEAT_FOV, TOP as CHESS_TOP_Y, seatView, stepTable, tablePlay } from './chessPlay';
 import { poseAtTable, seated } from './chessSeat';
@@ -93,7 +93,7 @@ import { nearArm, noteHead, skateEyes, throughEyes } from './skateEyes';
 import { Guide } from './GuideScene';
 import { arena, flightAt, flightDown, flightOut } from './arena';
 import { graspFlight, plantFoot, seatFlight, steadyHands } from './dunkRig';
-import { footRig, propHands, reachRig, strikeWeight, yourHand } from './contact';
+import { footRig, handsDown, propHands, reachRig, strikeWeight, yourHand } from './contact';
 import { ballInYourHands, handsOut } from './yourBall';
 import { makeGrip, putHands, sayHands } from './yourHands';
 import { follow, makeFollow } from './courtCam';
@@ -210,6 +210,7 @@ import { ModernEffects, OneBitEffects } from './Effects';
 import { NightSky } from './NightSkyScene';
 import { softSky } from './softSky';
 import { FrameCap } from './FrameCap';
+import { InTurn } from './InTurn';
 import { capFor } from './frameCap';
 import { useHdrCan } from './hdr';
 import { CampusLife } from './CampusLifeScene';
@@ -378,20 +379,25 @@ export default function CampusScene({
       <Atmosphere modern={modern} still={reducedMotion} graphics={graphics} season={season} climate={climate} quality={quality} player={player} light={light} />
       <Outdoors>
         <group ref={scenery}>
-          <Ground modern={modern} fine={quality.ao > 0} />
-          <Trees modern={modern} still={reducedMotion} season={season} quality={graphics.quality} />
-          <Lamps modern={modern} light={light} player={player} />
-          {modern && quality.grass > 0 && season !== 'winter' && <Grass count={quality.grass} still={reducedMotion} season={season} />}
+          <InTurn>
+            <Ground modern={modern} fine={quality.ao > 0} />
+            <Paving modern={modern} />
+            <Trees modern={modern} still={reducedMotion} season={season} quality={graphics.quality} />
+            <Lamps modern={modern} light={light} player={player} />
+            {modern && quality.grass > 0 && season !== 'winter' && <Grass count={quality.grass} still={reducedMotion} season={season} />}
+          </InTurn>
         </group>
-        <Sports />
-        <Stadium modern={modern} light={light} />
-        <Skatepark modern={modern} light={light} />
-        <Buildings modern={modern} light={light} detail={detailed(graphics.quality)} />
-        <Outskirts modern={modern} light={light} reach={graphics.distance} season={season} detail={detailed(graphics.quality)} grass={quality.grass} still={reducedMotion} water={graphics.water} people={graphics.quality === 'balanced' ? 14 : graphics.quality === 'high' ? 30 : 48} fog={graphics.seaFog && modern} />
-        {season === 'winter' && graphics.clouds && <Snowfall still={reducedMotion} light={light} />}
-        <Landmarks fencePaint={fencePaint} />
-        <ChessTable still={reducedMotion} />
-        <Carnival light={light} />
+        <InTurn>
+          <Sports />
+          <Stadium modern={modern} light={light} />
+          <Skatepark modern={modern} light={light} />
+          <Buildings modern={modern} light={light} detail={detailed(graphics.quality)} />
+          <Outskirts modern={modern} light={light} reach={graphics.distance} season={season} detail={detailed(graphics.quality)} grass={quality.grass} still={reducedMotion} water={graphics.water} people={graphics.quality === 'balanced' ? 14 : graphics.quality === 'high' ? 30 : 48} fog={graphics.seaFog && modern} />
+          {season === 'winter' && graphics.clouds && <Snowfall still={reducedMotion} light={light} />}
+          <Landmarks fencePaint={fencePaint} />
+          <ChessTable still={reducedMotion} />
+          <Carnival light={light} />
+        </InTurn>
       </Outdoors>
       <Outdoors>
         <Ride player={player} garage={garage} seat={seat} modern={modern} light={light} />
@@ -424,7 +430,9 @@ export default function CampusScene({
         <PenaltyStadium light={light} full={Math.min(1, quality.crowd / 200)} still={reducedMotion} />
         <Topple />
         <Crowd player={player} walkers={quality.crowd} near={quality.figures} still={reducedMotion} />
-        <Traffic player={player} light={light} count={quality.traffic} modern={modern} />
+        <InTurn>
+          <Traffic player={player} light={light} count={quality.traffic} modern={modern} />
+        </InTurn>
         <Shatter player={player} modern={modern} fenceColour={fencePaint.base} />
       </Outdoors>
       <ContestStep player={player} />
@@ -801,9 +809,6 @@ export function Ground({ modern, fine = true }: { modern: boolean; fine?: boolea
   const pal = useMemo(() => palettes(modern), [modern]);
   // (in squares, so what's behind you and off to the sides needn't be drawn)
   const terrain = useMemo(() => inSquares(terrainGeometry(), TERRAIN_SQUARE), []);
-  const bridges = useMemo(() => bridgeGeometry(), []);
-  const paths = useMemo(() => pathGeometry(pal.paths), [pal]);
-  const lots = useMemo(() => lotGeometry(pal.lots), [pal]);
   const groundMat = useMemo(() => {
     const m = new THREE.MeshStandardMaterial({ roughness: 1 });
     patchGroundMaterial(m, pal.ground, modern, fine);
@@ -811,6 +816,26 @@ export function Ground({ modern, fine = true }: { modern: boolean; fine?: boolea
     if (modern) aerialFarPatch(m, 'aerial-far', 'diffuseColor.rgb = ground;');
     return holed(m);
   }, [pal, modern, fine]);
+  useEffect(() => () => terrain.forEach((g) => g.dispose()), [terrain]);
+  useEffect(() => () => groundMat.dispose(), [groundMat]);
+
+  return (
+    <>
+      {/* (after everything that stands on it, and the ground last of all: there's no sense in working out what a lawn looks
+          like under a building or a path) */}
+      {terrain.map((g, i) => (
+        <mesh key={i} geometry={g} material={groundMat} receiveShadow renderOrder={UNDER + 1} />
+      ))}
+    </>
+  );
+}
+
+/** What's laid on it: the paths and the streets, the car parks, and the bridges */
+function Paving({ modern }: { modern: boolean }) {
+  const pal = useMemo(() => palettes(modern), [modern]);
+  const bridges = useMemo(() => bridgeGeometry(), []);
+  const paths = useMemo(() => pathGeometry(pal.paths), [pal]);
+  const lots = useMemo(() => lotGeometry(pal.lots), [pal]);
   // the paths and lots score, wear and (in winter) clear themselves in the
   // modern look; flat colours suit the 1-bit one
   const [pathMat, lotMat] = useMemo(() => {
@@ -829,29 +854,17 @@ export function Ground({ modern, fine = true }: { modern: boolean; fine?: boolea
     },
     [pathMat, lotMat],
   );
-  useEffect(
-    () => () => {
-      terrain.forEach((g) => g.dispose());
-      bridges.dispose();
-    },
-    [terrain, bridges],
-  );
+  useEffect(() => () => bridges.dispose(), [bridges]);
   useEffect(
     () => () => {
       paths.dispose();
       lots.dispose();
-      groundMat.dispose();
     },
-    [paths, lots, groundMat],
+    [paths, lots],
   );
 
   return (
     <>
-      {/* (after everything that stands on it, and the ground last of all: there's no sense in working out what a lawn looks
-          like under a building or a path) */}
-      {terrain.map((g, i) => (
-        <mesh key={i} geometry={g} material={groundMat} receiveShadow renderOrder={UNDER + 1} />
-      ))}
       <mesh geometry={lots} material={lotMat} receiveShadow renderOrder={UNDER} />
       <mesh geometry={paths} material={pathMat} receiveShadow renderOrder={UNDER} />
       <mesh geometry={bridges} castShadow receiveShadow>
@@ -1751,6 +1764,8 @@ function Runner({
   // footprints in the snow, and the clock they fade by
   const prints = useMemo(() => new SkidMarks({ colour: SNOW_MARK, lit: true, count: 600 }), []);
   useEffect(() => () => prints.dispose(), [prints]);
+  /** getting up: how much you were lifted clear of the ground by the frame before (m) */
+  const lifted = useRef(0);
   const printClock = useRef(0);
   // vapour off the wingtips, whenever the wings are out (brighter the faster you fly)
   const trails = useMemo(() => [new WingTrail(), new WingTrail()], []);
@@ -1831,6 +1846,11 @@ function Runner({
     if (s.thrown && !s.thrown.doll && s.mode === 'walk') {
       const near = Math.hypot(rig.root.position.x - s.x, rig.root.position.z - s.z) < 2.5 && Math.abs(rig.root.position.y - s.y) < 2.5;
       comeOff(s.thrown, buildOfRig(rig), near ? stanceOfRig(rig) : stood(s), s.y);
+    }
+    // (and kipping up from part way up already: from however you were drawn)
+    if (s.thrown?.recast) {
+      s.thrown.now = stanceOfRig(rig);
+      s.thrown.recast = false;
     }
     const boarding = s.mode === 'ride' && !!s.boarding;
     // (what you're on: your own ride, or a car you took, a sports car's
@@ -2036,7 +2056,17 @@ function Runner({
     // you're getting up; and out of the heap you lay in as you do
     if (s.thrown && s.mode === 'walk') {
       const th = s.thrown;
-      if (th.phase === 'up') {
+      if (th.phase === 'up' && th.kip) {
+        const b = thrownBody(th);
+        const k = kipOf(th);
+        poseKip(rig, k, b.up);
+        const [fx, fz] = [-Math.sin(th.facing), -Math.cos(th.facing)];
+        rig.root.rotation.set(b.tilt, th.facing + Math.PI, 0, 'YXZ');
+        rig.root.position.set(s.x + fx * b.along, s.y + b.hips, s.z + fz * b.along);
+        // (by the ears, and off them as you go)
+        const [hx, hz] = [th.from[0] - fx * 0.52, th.from[1] - fz * 0.52];
+        handsDown(rig, th.facing, k.hands, hx, THREE.MathUtils.clamp(floorAt(hx, hz, s.y).y, s.y - 0.12, s.y + 0.3), hz, 0.25);
+      } else if (th.phase === 'up') {
         poseThrown(rig, th);
         const b = thrownBody(th);
         // (poseThrown has the body hung on the root at the hips: the root is where they are)
@@ -2045,8 +2075,8 @@ function Runner({
         // (and the hands on the ground while they're pushing off it)
         propHands(rig, b.tilt, th.facing, b.up, s.x, s.y, s.z);
       }
-      if (th.doll) lieRig(rig, th.now, heap(th));
-      if (th.phase === 'up') keepOut(rig, (x, z) => floorAt(x, z, s.y).y);
+      if (th.doll) lieRig(rig, th.now, heap(th), heapLimbs(th));
+      lifted.current = th.phase === 'up' ? keepOut(rig, (x, z) => floorAt(x, z, s.y).y, th.t < dt * 1.5 ? 0 : lifted.current - dt * 1.2) : 0;
       for (const w of rig.wings) w.visible = false;
       rig.racket.visible = false;
       // (nothing to hand over: it starts from how you were drawn)
@@ -2369,6 +2399,9 @@ type WalkerProps = {
 };
 
 const eyeAt = new THREE.Vector3();
+const eyeTo = new THREE.Vector3();
+const eyeSky = new THREE.Quaternion();
+const eyeTurn = new THREE.Euler();
 const eyeWay = new THREE.Quaternion();
 const carTurn = new THREE.Euler(0, 0, 0, 'YXZ');
 const ABOUT = new THREE.Quaternion().setFromAxisAngle(THREE.Object3D.DEFAULT_UP, Math.PI);
@@ -2377,15 +2410,30 @@ const ABOUT = new THREE.Quaternion().setFromAxisAngle(THREE.Object3D.DEFAULT_UP,
  * looks, over and over if that's how you went; and back to you, stood, as
  * you get up. (With reduced motion, only down and up again with you.)
  */
-function eyesThrown(camera: THREE.Camera, th: Thrown, level: boolean) {
+function eyesThrown(camera: THREE.Camera, th: Thrown, level: boolean, s: PlayerState) {
   const head = headOf(th);
   if (!head) return;
-  const k = heap(th);
+  let k = heap(th);
   eyeAt.set(head.at[0], head.at[1] + 0.02, head.at[2]);
-  camera.position.lerp(eyeAt, k);
+  if (th.kip && th.phase === 'up') {
+    // (kipping up: over backwards and up with your head, and round from the sky to what's ahead as it comes)
+    const b = thrownBody(th);
+    const out = b.along + Math.sin(b.tilt) * 0.64;
+    eyeTo.set(s.x - Math.sin(th.facing) * out, s.y + b.hips + Math.cos(b.tilt) * 0.64, s.z - Math.cos(th.facing) * out);
+    // (your head's on the ground, back on your shoulders: not in it)
+    eyeTo.y = Math.max(eyeTo.y, floorAt(eyeTo.x, eyeTo.z, s.y).y + 0.2);
+    eyeAt.lerp(eyeTo, THREE.MathUtils.smoothstep(th.t, 0, 0.18));
+    camera.position.lerp(eyeAt, Math.max(th.eyes, THREE.MathUtils.smoothstep(th.t, 0, 0.18)) * (1 - THREE.MathUtils.smoothstep(b.up, 0.62, 1)));
+    k = th.eyes * (1 - THREE.MathUtils.smoothstep(b.up, 0.2, 0.66));
+  } else camera.position.lerp(eyeAt, k);
   if (level) return;
   // (a head looks along its +z, a camera along its −z)
   eyeWay.set(head.q[0], head.q[1], head.q[2], head.q[3]).multiply(ABOUT);
+  if (th.kip && th.phase === 'up') {
+    // (over with your head, if you were on your front, and it's the sky)
+    eyeSky.setFromEuler(eyeTurn.set(Math.min(1.7, -thrownBody(th).tilt), th.facing, 0, 'YXZ'));
+    eyeWay.slerp(eyeSky, 1 - heap(th));
+  }
   camera.quaternion.slerp(eyeWay, k);
 }
 
@@ -3027,7 +3075,8 @@ function Walker({ player, graphics, spec: garageSpec, reducedMotion, onPlace, on
       side += s.joy.x;
       // thrown off the ride: nothing you press counts till you're up
       const thrown = s.thrown;
-      const eager = !!thrown && (fwd !== 0 || side !== 0 || s.jump);
+      const eager = !!thrown && (fwd !== 0 || side !== 0);
+      const kip = !!thrown && s.jump;
       if (thrown) {
         fwd = side = 0;
         s.jump = s.glideAsk = s.throwAsk = false;
@@ -3214,7 +3263,9 @@ function Walker({ player, graphics, spec: garageSpec, reducedMotion, onPlace, on
       } else if (!thrown) s.facing += stepBody(s.facing, s.turnRate, s.vx, s.vz, askX, askZ, dt) * dt;
       if (thrown) {
         s.facing = thrown.facing;
-        stepThrown(s, dt, (x, z, reach) => lookAround(x, z, reach, null), (x, z, y) => isFree(x, z, 0.38, y), eager);
+        const did = stepThrown(s, dt, (x, z, reach) => lookAround(x, z, reach, null), (x, z, y) => isFree(x, z, 0.38, y), eager, kip);
+        if (did === 'whip') sfx('swing', s.x, s.y + 0.8, s.z, 0.9);
+        else if (did === 'feet') sfx('land', s.x, s.y, s.z, 0.5);
         const thud = thrown.phase !== 'up' && thrown.doll ? thrown.doll.thud : 0;
         if (thud > 2) sfx('land', s.x, s.y, s.z, Math.min(1.5, thud / 6));
       }
@@ -3327,7 +3378,7 @@ function Walker({ player, graphics, spec: garageSpec, reducedMotion, onPlace, on
           camera.translateX(-0.02 * brawl.side * brawl.put);
           camera.rotateZ(0.028 * brawl.side * brawl.put);
         }
-        if (s.thrown) eyesThrown(camera, s.thrown, reducedMotion);
+        if (s.thrown) eyesThrown(camera, s.thrown, reducedMotion, s);
       } else {
         // aim over the runner's head and back off along the view
         if (gl.on) chase(camera, s, s.y + 1.2, s.zoom + 1.2 + Math.min(gl.speed, 60) * 0.075, dt, 9);

@@ -229,7 +229,10 @@ export function Traffic({ player, light, count, modern }: Props) {
     meshes.beams.renderOrder = 3;
     // each sort of car as it was made; and, a few at a time, bent, and burnt out (both cut up fine, to show it)
     const bodies = driven.map((d) => {
-      const [bentShape, burntShape] = [cutFine(d.shape, d.fine), cutFine(d.shape, d.fine)];
+      // (the one shape, and each with its own say in how it's bent)
+      const bentShape = cutFine(d.shape, d.fine);
+      const burntShape = new THREE.BufferGeometry();
+      for (const [name, a] of Object.entries(bentShape.attributes)) burntShape.setAttribute(name, a);
       return {
         whole: make(d.shape, mats.gloss, count, true, true),
         dent: make(bentShape, mats.dented, DENTED, true, true),

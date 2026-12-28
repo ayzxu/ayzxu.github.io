@@ -25,6 +25,7 @@ import { isCarBody } from './sportsCars';
 import type { Swim } from './swim';
 import { carSpot } from './carPark';
 import { LOB_RELEASE, PASS_RELEASE } from './arena';
+import { ROLLED, type Kipping } from './kipUp';
 import { thrownBody, type Thrown } from './thrown';
 import { Joint, loadHumans, type HumanCrowd, type Skeleton } from './humans';
 import { initialHop, type HopState } from './hop';
@@ -1548,6 +1549,40 @@ export function poseThrown(rig: Rig, th: Thrown) {
   rig.neck.rotation.x = mix(rig.neck.rotation.x, -(front ? 0.35 : 0) * (1 - rising), w);
   // (the body hung on the root at the hips, not stood on it: the scene puts
   // the root where the hips are, thrownBody's `hips` over the ground)
+  rig.body.position.y = 0;
+}
+
+/** Kipping up (kipUp.ts): the legs reach to wherever the feet are, and at the end it's back to however you're stood */
+export function poseKip(rig: Rig, k: Kipping, up: number) {
+  const U = -rig.knee[0].position.y;
+  const S = -rig.ankle[0].position.y;
+  const reach = Math.min(U + S - 0.004, Math.max(0.16, Math.hypot(k.ahead, k.below)));
+  const toFoot = Math.atan2(k.ahead, k.below);
+  // (up over your face is further round, not back the other way)
+  const round = toFoot < -Math.PI / 2 ? toFoot + Math.PI * 2 : toFoot;
+  const atHip = Math.acos(Math.min(1, Math.max(-1, (U * U + reach * reach - S * S) / (2 * U * reach))));
+  const atKnee = Math.acos(Math.min(1, Math.max(-1, (U * U + S * S - reach * reach) / (2 * U * S))));
+  const thigh = -(round + atHip);
+  const w = 1 - ease01((up - 0.8) / 0.2);
+  // (the toes: pointed while they're up there, flat once they're on the ground)
+  const sole = -(thigh + Math.PI - atKnee);
+  for (let i = 0; i < 2; i++) {
+    const side = i === 0 ? 1 : -1;
+    const sh = rig.shoulder[i].rotation;
+    const [arm, out, elbow] = ROLLED[k.high[i] ? 1 : 0];
+    sh.x = mix(sh.x, mix(k.arm, arm, k.tucked), w);
+    sh.y = mix(sh.y, 0, w);
+    sh.z = mix(sh.z, side * mix(k.out, out, k.tucked), w);
+    rig.elbow[i].rotation.x = mix(rig.elbow[i].rotation.x, mix(k.elbow, elbow, k.tucked), w);
+    const hp = rig.hip[i].rotation;
+    // (a tilt of the body carries the leg with it: the turn at the hip's what's left, and no more than once round)
+    hp.x = mix(hp.x, thigh - k.tilt, w);
+    hp.z = mix(hp.z, side * mix(0.1, -0.04, k.tucked), w);
+    rig.knee[i].rotation.x = mix(rig.knee[i].rotation.x, Math.PI - atKnee, w);
+    rig.ankle[i].rotation.x = mix(rig.ankle[i].rotation.x, k.stood ? sole : 0.45, w);
+  }
+  rig.spine.rotation.set(mix(rig.spine.rotation.x, k.spine, w), 0, 0);
+  rig.neck.rotation.x = mix(rig.neck.rotation.x, k.neck, w);
   rig.body.position.y = 0;
 }
 

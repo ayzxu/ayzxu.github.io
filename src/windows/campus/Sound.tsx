@@ -133,7 +133,9 @@ function surfaceAt(x: number, y: number, z: number): Surface {
   if (at.deck) return 'deck';
   if (!maskData) {
     const m = groundMask();
-    const img = m.texture.image as { data: Uint8Array; width: number; height: number };
+    const img = m.texture.image as { data: Uint8Array | null; width: number; height: number };
+    // (still being painted)
+    if (!img.data) return 'grass';
     maskData = { data: img.data, w: img.width, h: img.height, x0: m.origin.x, z0: m.origin.y };
   }
   const i = Math.floor(x - maskData.x0);

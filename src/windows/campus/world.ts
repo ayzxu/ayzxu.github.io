@@ -9,6 +9,8 @@
    material, so the whole campus draws in a handful of calls. */
 
 import * as THREE from 'three';
+import { Marks, paint } from './groundPaint';
+import { quickNormals } from './quickNormals';
 import raw from '../../data/campus.json';
 import { sfx } from './sfx';
 import { addBlock, blockTop, blocksNear } from './blocks';
@@ -515,7 +517,13 @@ function cutPark(g: THREE.BufferGeometry) {
   const old = g.index!.array;
   const index: number[] = [];
   const more: V[] = [];
+  // (nothing of one this far off comes near it)
+  const clear = Math.hypot(hu, hv) + T.cell * 4;
   for (let i = 0; i < old.length; i += 3) {
+    if (Math.abs(at.array[old[i] * 3] - PARK.x) > clear || Math.abs(at.array[old[i] * 3 + 2] - PARK.z) > clear) {
+      index.push(old[i], old[i + 1], old[i + 2]);
+      continue;
+    }
     let face = [old[i], old[i + 1], old[i + 2]].map(vertex);
     if (sides.some((_, k) => face.every((p) => off(p, k) >= 0))) {
       index.push(old[i], old[i + 1], old[i + 2]);
@@ -547,7 +555,9 @@ export function terrainGeometry(): THREE.BufferGeometry {
   for (let r = 0; r < T.rows; r++) {
     for (let c = 0; c < T.cols; c++) {
       const i = r * T.cols + c;
-      pos.set([T.x0 + c * T.cell, heights[i], T.z0 + r * T.cell], i * 3);
+      pos[i * 3] = T.x0 + c * T.cell;
+      pos[i * 3 + 1] = heights[i];
+      pos[i * 3 + 2] = T.z0 + r * T.cell;
     }
   }
   const index = new Uint32Array((T.rows - 1) * (T.cols - 1) * 6);
@@ -555,14 +565,18 @@ export function terrainGeometry(): THREE.BufferGeometry {
   for (let r = 0; r < T.rows - 1; r++) {
     for (let c = 0; c < T.cols - 1; c++) {
       const i = r * T.cols + c;
-      index.set([i, i + T.cols, i + 1, i + 1, i + T.cols, i + T.cols + 1], k);
-      k += 6;
+      index[k++] = i;
+      index[k++] = i + T.cols;
+      index[k++] = i + 1;
+      index[k++] = i + 1;
+      index[k++] = i + T.cols;
+      index[k++] = i + T.cols + 1;
     }
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setIndex(new THREE.BufferAttribute(index, 1));
-  g.computeVertexNormals();
+  quickNormals(g);
   cutPark(g);
   return g;
 }
@@ -1647,18 +1661,58 @@ function stretches(of: Strip, A: number[], B: number[], nx: number, nz: number):
     half-width, and the kind, so a shader can score slabs, wear the lanes and
     bank the snow. */
 export function pathGeometry(palette: PathPalette, strips: Strip[] = STRIPS, origin: [number, number] = [0, 0]): THREE.BufferGeometry {
-  const pos: number[] = [];
-  const col: number[] = [];
-  const nor: number[] = [];
-  const att: number[] = [];
+  // (put straight where they're to be, and made room for as they come: there are five million numbers in it, and in ordinary
+  // lists of them, copied out at the end, it was one of the longest waits there was in opening the campus)
+  let most = 4096;
+  let pos = new Float32Array(most * 3);
+  let col = new Float32Array(most * 3);
+  let nor = new Float32Array(most * 3);
+  let att = new Float32Array(most * 4);
   /** how far from a crossing (m), and whether it's one carriageway of two */
-  const road: number[] = [];
+  let road = new Float32Array(most * 2);
+  let index = new Uint32Array(most * 2);
+  let sent = 0;
+  const longer = <A extends Float32Array | Uint32Array>(was: A, to: number): A => {
+    const more = new (was.constructor as new (k: number) => A)(to);
+    more.set(was);
+    return more;
+  };
+  /** the next corner: where, facing which way, `across` and `along` and the rest of aPath, and aRoad */
+  const corner = (x: number, y: number, z: number, c: THREE.Color, nx: number, ny: number, nz: number, across: number, along: number, half: number, kind: number, clear: number, one: number) => {
+    if (n === most) {
+      most *= 2;
+      [pos, col, nor, att, road] = [longer(pos, most * 3), longer(col, most * 3), longer(nor, most * 3), longer(att, most * 4), longer(road, most * 2)];
+    }
+    const [i, j] = [n * 3, n * 4];
+    pos[i] = x - origin[0];
+    pos[i + 1] = y;
+    pos[i + 2] = z - origin[1];
+    col[i] = c.r;
+    col[i + 1] = c.g;
+    col[i + 2] = c.b;
+    nor[i] = nx;
+    nor[i + 1] = ny;
+    nor[i + 2] = nz;
+    att[j] = across;
+    att[j + 1] = along;
+    att[j + 2] = half;
+    att[j + 3] = kind;
+    road[n * 2] = clear;
+    road[n * 2 + 1] = one;
+    n++;
+  };
+  const triangle = (p: number, q: number, r: number) => {
+    if (sent + 3 > index.length) index = longer(index, index.length * 2);
+    index[sent++] = p;
+    index[sent++] = q;
+    index[sent++] = r;
+  };
   // shared corners: the same triangles in the same order as before, but each
   // corner sent once (a third fewer vertices in the biggest mesh there is)
-  const idx: number[] = [];
   let n = 0;
   // roads first, then walks on top of them where they cross
   const ordered = (strips === STRIPS ? strips.flatMap(laid) : [...strips]).sort((a, b) => Number(b.road) - Number(a.road));
+  const fn = new THREE.Vector3();
   const kerbs: { s: Strip; side: number; c: THREE.Color; kind: number; nx: number; nz: number; len: number }[] = [];
   for (const s of ordered) {
     // (a road's bridge is a road: asphalt and paint, as the street either side of it)
@@ -1678,25 +1732,25 @@ export function pathGeometry(palette: PathPalette, strips: Strip[] = STRIPS, ori
     const [ta, tb] = [s.road && !s.bridge && (s.ends ?? 0) & 1 && !((s.cap ?? 0) & 1) ? 0.06 : 0, s.road && !s.bridge && (s.ends ?? 0) & 2 && !((s.cap ?? 0) & 2) ? 0.06 : 0];
     const [ux, uz] = [(s.bx - s.ax) / len, (s.bz - s.az) / len];
     const [ax, az, bx, bz] = [s.ax - ux * ta, s.az - uz * ta, s.bx + ux * tb, s.bz + uz * tb];
-    // corners 0 (a, +side), 1 (b, −side), 2 (a, −side), 3 (b, +side)
-    pos.push(ax + max * h, s.ya, az + maz * h, bx - mbx * h, s.yb, bz - mbz * h, ax - max * h, s.ya, az - maz * h, bx + mbx * h, s.yb, bz + mbz * h);
-    // (across a slope the ground rises past the road's middle on the uphill side, and bit ragged
-    // pieces out of its edge: there the edge comes up with it. Never down: the kerb covers that.)
-    if (!s.bridge) for (let k = pos.length - 12; k < pos.length; k += 3) pos[k + 1] = Math.max(pos[k + 1], groundAt(pos[k], pos[k + 2]) + 0.1);
-    // (two streets that cross, at the very same height, shimmer from up in the air: the one that
-    // runs up the map goes under the one across it, by less than you'd notice)
-    if (s.road && !s.bridge && Math.abs(s.bz - s.az) > Math.abs(s.bx - s.ax)) for (let k = pos.length - 12; k < pos.length; k += 3) pos[k + 1] -= 0.014;
-    att.push(h, a, h, kind, -h, b, h, kind, -h, a, h, kind, h, b, h, kind);
     const [ja, jb, one] = [s.ja ?? 99, s.jb ?? 99, (s.one ? 1 : 0) + (s.stop ? 2 : 0)];
-    road.push(ja, one, jb, one, ja, one, jb, one);
-    idx.push(n, n + 1, n + 2, n, n + 3, n + 1);
-    n += 4;
     // the face's normal (the hill tilts it along the strip)
     const rise = (s.yb - s.ya) / len;
-    const fn = new THREE.Vector3(-(s.bx - s.ax) / len * rise, 1, -(s.bz - s.az) / len * rise).normalize();
+    fn.set((-(s.bx - s.ax) / len) * rise, 1, (-(s.bz - s.az) / len) * rise).normalize();
+    // (two streets that cross, at the very same height, shimmer from up in the air: the one that
+    // runs up the map goes under the one across it, by less than you'd notice)
+    const under = s.road && !s.bridge && Math.abs(s.bz - s.az) > Math.abs(s.bx - s.ax) ? 0.014 : 0;
+    triangle(n, n + 1, n + 2);
+    triangle(n, n + 3, n + 1);
+    // corners 0 (a, +side), 1 (b, −side), 2 (a, −side), 3 (b, +side)
     for (let k = 0; k < 4; k++) {
-      col.push(c.r, c.g, c.b);
-      nor.push(fn.x, fn.y, fn.z);
+      const far = k === 1 || k === 3;
+      const side = k === 0 || k === 3 ? 1 : -1;
+      const [x, z] = far ? [bx + side * mbx * h, bz + side * mbz * h] : [ax + side * max * h, az + side * maz * h];
+      let y = far ? s.yb : s.ya;
+      // (across a slope the ground rises past the road's middle on the uphill side, and bit ragged
+      // pieces out of its edge: there the edge comes up with it. Never down: the kerb covers that.)
+      if (!s.bridge) y = Math.max(y, groundAt(x, z) + 0.1);
+      corner(x, y - under, z, c, fn.x, fn.y, fn.z, side * h, far ? b : a, h, kind, far ? jb : ja, one);
     }
     // an end rounded off: half a disc of plain asphalt, which fills the corner where roads meet at an angle
     if (!s.bridge && s.cap)
@@ -1707,24 +1761,15 @@ export function pathGeometry(palette: PathPalette, strips: Strip[] = STRIPS, ori
         // (from the +side round the outside of the end to the −side)
         const [ux, uz] = e === 1 ? [-(s.bx - s.ax) / len, -(s.bz - s.az) / len] : [(s.bx - s.ax) / len, (s.bz - s.az) / len];
         const turn = e === 1 ? 1 : -1;
-        const centre = n++;
+        const centre = n;
         // (over the ground as it is there, as the rest of it is)
-        pos.push(x, Math.max(y, groundAt(x, z) + CLEAR), z);
-        att.push(0, along, h, kind);
-        road.push(-1, one);
-        col.push(c.r, c.g, c.b);
-        nor.push(0, 1, 0);
+        corner(x, Math.max(y, groundAt(x, z) + CLEAR), z, c, 0, 1, 0, 0, along, h, kind, -1, one);
         for (let k = 0; k <= CAP; k++) {
           const t = (k / CAP) * Math.PI;
           // (cos along the +side's way across, sin out past the end)
           const [dx, dz] = [nx * Math.cos(t) + ux * Math.sin(t), nz * Math.cos(t) + uz * Math.sin(t)];
-          pos.push(x + dx * h, Math.max(y, groundAt(x + dx * h, z + dz * h) + CLEAR), z + dz * h);
-          att.push(0, along, h, kind);
-          road.push(-1, one);
-          col.push(c.r, c.g, c.b);
-          nor.push(0, 1, 0);
-          if (k) idx.push(...(turn > 0 ? [centre, n - 1, n] : [centre, n, n - 1]));
-          n++;
+          if (k) triangle(centre, turn > 0 ? n - 1 : n, turn > 0 ? n : n - 1);
+          corner(x + dx * h, Math.max(y, groundAt(x + dx * h, z + dz * h) + CLEAR), z + dz * h, c, 0, 1, 0, 0, along, h, kind, -1, one);
         }
       }
     if (!s.bridge) for (const side of [1, -1]) kerbs.push({ s, side, c, kind, nx: nx * side, nz: nz * side, len });
@@ -1741,32 +1786,30 @@ export function pathGeometry(palette: PathPalette, strips: Strip[] = STRIPS, ori
     B[1] = Math.max(B[1], groundAt(B[0], B[2]) + 0.1);
     const drop = s.road ? 0.3 : 0.38;
     for (const [from, to, over] of own && !s.road ? stretches(s, A, B, nx, nz) : WHOLE) {
-      const at = (t: number, down: number) => [A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t - down, A[2] + (B[2] - A[2]) * t];
       // wound so the face looks outward (+n) from the strip
-      idx.push(...(side > 0 ? [n, n + 1, n + 2, n, n + 2, n + 3] : [n, n + 2, n + 1, n, n + 3, n + 2]));
-      n += 4;
+      triangle(n, side > 0 ? n + 1 : n + 2, side > 0 ? n + 2 : n + 1);
+      triangle(n, side > 0 ? n + 2 : n + 3, side > 0 ? n + 3 : n + 2);
       // (a kerb face carries a negative half-width, and how far down it is
       // in the fraction of its kind. One that's down onto more paving is that paving, going on)
-      for (const [t, low] of [[from, false], [from, true], [to, true], [to, false]] as const) {
-        pos.push(...at(t, low ? (over ? LAPS : drop) : 0));
-        att.push(side * s.half, s.at + len * t, over ? s.half : -s.half, kind + (low && !over ? 0.9 : 0));
-        road.push((s.ja ?? 99) + ((s.jb ?? 99) - (s.ja ?? 99)) * t, (s.one ? 1 : 0) + (s.stop ? 2 : 0));
-        col.push(c.r, c.g, c.b);
-        nor.push(over ? 0 : nx, over ? 1 : 0, over ? 0 : nz);
+      for (let k = 0; k < 4; k++) {
+        const t = k < 2 ? from : to;
+        const low = k === 1 || k === 2;
+        corner(
+          A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t - (low ? (over ? LAPS : drop) : 0), A[2] + (B[2] - A[2]) * t, c,
+          over ? 0 : nx, over ? 1 : 0, over ? 0 : nz,
+          side * s.half, s.at + len * t, over ? s.half : -s.half, kind + (low && !over ? 0.9 : 0),
+          (s.ja ?? 99) + ((s.jb ?? 99) - (s.ja ?? 99)) * t, (s.one ? 1 : 0) + (s.stop ? 2 : 0),
+        );
       }
     }
   }
-  for (let i = 0; i < pos.length; i += 3) {
-    pos[i] -= origin[0];
-    pos[i + 2] -= origin[1];
-  }
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-  g.setAttribute('aPath', new THREE.Float32BufferAttribute(att, 4));
-  g.setAttribute('aRoad', new THREE.Float32BufferAttribute(road, 2));
-  g.setIndex(idx);
+  g.setAttribute('position', new THREE.BufferAttribute(pos.slice(0, n * 3), 3));
+  g.setAttribute('color', new THREE.BufferAttribute(col.slice(0, n * 3), 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(nor.slice(0, n * 3), 3));
+  g.setAttribute('aPath', new THREE.BufferAttribute(att.slice(0, n * 4), 4));
+  g.setAttribute('aRoad', new THREE.BufferAttribute(road.slice(0, n * 2), 2));
+  g.setIndex(new THREE.BufferAttribute(n > 65535 ? index.slice(0, sent) : new Uint16Array(index.subarray(0, sent)), 1));
   return g;
 }
 
@@ -2469,10 +2512,8 @@ export function groundMask() {
   if (mask) return mask;
   const w = Math.ceil(BOUNDS.maxX - BOUNDS.minX);
   const h = Math.ceil(BOUNDS.maxZ - BOUNDS.minZ);
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const g = canvas.getContext('2d', { willReadFrequently: true })!;
+  // (written down, and painted by a worker while the rest of it's being built: groundPaint.ts)
+  const g = new Marks();
   g.fillStyle = '#000';
   g.fillRect(0, 0, w, h);
   g.setTransform(1, 0, 0, 1, -BOUNDS.minX, -BOUNDS.minZ);
@@ -2568,7 +2609,7 @@ export function groundMask() {
     g.lineTo(s.bx, s.bz);
     g.stroke();
   }
-  const pixels = new Uint8Array(g.getImageData(0, 0, w, h).data);
+  g.take();
   // A: what's beside the ground, for its shader. Above a half, nearness to a
   // path, a car park or a plaza (where snow is banked and lawns are worn);
   // below, the foot of a tree or a wall (where snow lies thin). Painted in
@@ -2622,14 +2663,18 @@ export function groundMask() {
     g.closePath();
     g.stroke();
   }
-  const near = g.getImageData(0, 0, w, h).data;
-  for (let i = 0; i < w * h; i++) pixels[i * 4 + 3] = Math.max(0, Math.min(255, 128 + near[i * 4] - near[i * 4 + 1]));
-  const texture = new THREE.DataTexture(pixels, w, h, THREE.RGBAFormat);
+  const texture = new THREE.DataTexture(null, w, h, THREE.RGBAFormat);
   texture.magFilter = texture.minFilter = THREE.LinearFilter;
-  texture.needsUpdate = true;
   mask = { texture, origin: new THREE.Vector2(BOUNDS.minX, BOUNDS.minZ), size: new THREE.Vector2(w, h) };
+  painted = paint(g.job(w, h)).then((pixels) => {
+    texture.image = { data: pixels, width: w, height: h };
+    texture.needsUpdate = true;
+  });
   return mask;
 }
+let painted: Promise<void> | null = null;
+/** Once the ground's picture is there to be drawn with (nothing's waited for till it's been asked for: groundMask) */
+export const groundPainted = (): Promise<void> => painted ?? Promise.resolve();
 
 /* --- Names and views -------------------------------------------------------------------- */
 

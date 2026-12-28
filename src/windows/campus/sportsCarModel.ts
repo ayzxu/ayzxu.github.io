@@ -82,6 +82,9 @@ type Car = {
 
 const BLACK = '#0b0c0e';
 const COAL = '#17181b';
+/** What's inside, with a roof over it: the same dark stuff, but it has to be light enough to see anything of in the shade there, or
+    sat in it there's a wheel and some dials in a black hole */
+const seen = (c: string, times = 5.5) => `#${new THREE.Color(c).multiplyScalar(times).getHexString()}`;
 const mix = (a: number, b: number, k: number) => a + (b - a) * k;
 
 /* --- Putting one together --------------------------------------------------------- */
@@ -325,19 +328,21 @@ function assemble(id: CarBody, shape: Shape, coarse = false): Car {
   }
 
   /* the roof and the pillars, outside and (dark) inside */
-  const inner = -0.022;
-  const lining = '#1b1c20';
+  const inner = 0.022;
+  const lining = seen('#1b1c20');
   const PS = shape.pillars;
   const pillar = (u0: number, u1: number, part = 'body', side: Side = 0, stuff: Stuff = shape.pillar, shade = shape.pillarShade, v0 = 0, v1 = 1) => {
     const keep = k.part;
     k.part = part;
     const us = stations(steps(u0, u1, Math.max(2, Math.ceil((u1 - u0) * (coarse ? 4 : 12)))), [1, 2].filter((u) => u > u0 && u < u1));
     k.skin(stuff, wall, us, steps(v0, v1, v1 - v0 < 0.3 ? 1 : coarse ? 3 : 8), { shade, side });
-    if (!coarse) k.skin('trim', wall, us, steps(v0, v1, 4), { off: inner, inside: true, shade: lining, side });
+    // (and a little under whatever's next to it)
+    const under = [Math.max(0, u0 - 0.012), ...us.slice(1, -1), Math.min(3, u1 + 0.012)];
+    if (!coarse) k.lining('trim', wall, under, steps(v0, v1, 4), inner, { shade: lining, side });
     k.part = keep;
   };
   k.skin(shape.roofStuff, roof, steps(0, 1, coarse ? 4 : 9), steps(0, 1, coarse ? 3 : 7), { shade: shape.roofShade, bands: shape.bands?.roof });
-  if (!coarse) k.skin('trim', roof, steps(0, 1, 5), steps(0, 1, 4), { off: inner, inside: true, shade: lining });
+  if (!coarse) k.lining('trim', roof, steps(0, 1, 5), steps(0, 1, 4), inner, { shade: lining });
   const uDoor = 1 + PS.door;
   pillar(2 - PS.front, 2 + PS.screen);
   if (PS.rear > 0 || PS.back > 0) pillar(1 - PS.back, 1 + PS.rear);
@@ -353,7 +358,7 @@ function assemble(id: CarBody, shape: Shape, coarse = false): Car {
     if (coarse) k.skin('gloss', wall, steps(u0, u1, 3), steps(v0, v1, 2), { shade: '#12171b', side });
     else k.skin('glass', wall, steps(u0, u1, Math.max(3, Math.ceil((u1 - u0) * 14))), steps(v0, v1, 6), { shade, off: -0.006, side });
   };
-  pane(2 + PS.screen, 3, 0.05, 0.95, ['#10181d', 0.34]);
+  pane(2 + PS.screen - 0.012, 3, 0.03, 0.97, ['#10181d', 0.34]);
   if (shape.backGlass) {
     pillar(0, 1 - PS.back, 'body', 0, 'gloss', BLACK, 0, 0.06);
     pillar(0, 1 - PS.back, 'body', 0, 'gloss', BLACK, 0.93, 1);
@@ -373,11 +378,14 @@ function assemble(id: CarBody, shape: Shape, coarse = false): Car {
   for (const [part, side] of lid) {
     k.part = part;
     k.skin('paint', body, run, ss, { from: cabinCut, to: doorLow, holes: cut, bands: shape.bands?.body, side });
-    pane(uDoor, 2 - PS.front, RAIL, 1, ['#0b1114', 0.5], side);
+    // (its edges in under the pillar and the rail, or there's a line of clear daylight beside it)
+    pane(uDoor, 2 - PS.front + 0.016, RAIL - 0.02, 1, ['#0b1114', 0.5], side);
     if (coarse) continue;
     // inside: a lining set in from the skin, and the edges all round
     const thick = -0.075;
-    k.skin('trim', body, stations(steps(door.back + 0.012, door.front - 0.012, 8)), steps(2, last, 14), { from: (z) => cabinCut(z) + 0.03, to: (z) => doorLow(z) - 0.03, off: thick, inside: true, shade: '#1f2024', side });
+    k.skin('trim', body, stations(steps(door.back + 0.012, door.front - 0.012, 8)), steps(2, last, 14), { from: cabinCut, to: doorLow, off: thick, inside: true, shade: seen('#1f2024'), side });
+    // (and behind that, dark: through any crack in it, there's that to be seen, and not the grass outside)
+    k.skin('trim', body, run, steps(2, last, 6), { from: cabinCut, to: doorLow, off: -0.03, inside: true, shade: COAL, side });
     for (const z of [door.back, door.front]) {
       const a = cabinCut(z);
       const b = doorLow(z);
@@ -441,16 +449,16 @@ function cockpit({ k, shape, top }: Car) {
   const belt = Math.min(top(0.74, bulkhead + 0.1), top(0.74, dash - 0.1)) - 0.03;
   // (room for the driver's feet under the bonnet)
   const front = Math.min(dash + 0.6, shape.glass.front + 0.02);
-  k.face('trim', [[-side, floor, bulkhead], [side, floor, bulkhead], [side, floor, front], [-side, floor, front]], [0, 1, 0], '#151619', 1);
-  k.face('trim', [[side, floor - 0.05, bulkhead], [side, floor - 0.05, front], [side, shape.door.low, front], [side, shape.door.low, bulkhead]], [-1, 0, 0], '#1b1c20');
+  k.face('trim', [[-side, floor, bulkhead], [side, floor, bulkhead], [side, floor, front], [-side, floor, front]], [0, 1, 0], seen('#151619'), 1);
+  k.face('trim', [[side, floor - 0.05, bulkhead], [side, floor - 0.05, front], [side, shape.door.low, front], [side, shape.door.low, bulkhead]], [-1, 0, 0], seen('#1b1c20'));
   // ahead of the door and behind it, the sides go right up
   for (const [a, b] of [
     [bulkhead, shape.door.back],
     [shape.door.front, front],
   ])
-    if (b - a > 0.02) k.face('trim', [[side, shape.door.low, a], [side, shape.door.low, b], [side, belt, b], [side, belt, a]], [-1, 0, 0], '#1b1c20');
-  k.face('trim', [[-side, floor - 0.05, front], [side, floor - 0.05, front], [side, belt, front], [-side, belt, front]], [0, 0, -1], '#101114', 1);
-  k.face('trim', [[-side, floor - 0.05, bulkhead], [side, floor - 0.05, bulkhead], [side, belt + 0.06, bulkhead], [-side, belt + 0.06, bulkhead]], [0, 0, 1], '#17181b', 1);
+    if (b - a > 0.02) k.face('trim', [[side, shape.door.low, a], [side, shape.door.low, b], [side, belt, b], [side, belt, a]], [-1, 0, 0], seen('#1b1c20'));
+  k.face('trim', [[-side, floor - 0.05, front], [side, floor - 0.05, front], [side, belt, front], [-side, belt, front]], [0, 0, -1], seen('#101114'), 1);
+  k.face('trim', [[-side, floor - 0.05, bulkhead], [side, floor - 0.05, bulkhead], [side, belt + 0.06, bulkhead], [-side, belt + 0.06, bulkhead]], [0, 0, 1], seen('#17181b'), 1);
 
   // the dash: a deep roll across the car, a hood over the dials, a screen in the middle
   const dy = top(0, dash + 0.16) - 0.05;
@@ -467,8 +475,8 @@ function cockpit({ k, shape, top }: Car) {
   const roll = new THREE.ExtrudeGeometry(section, { depth: side * 2, bevelEnabled: false, curveSegments: 6 });
   // (drawn in z and y, pushed out across the car)
   roll.rotateY(-Math.PI / 2);
-  k.add('trim', roll, { at: [side, dy - 0.13, dash], shade: '#1d1e22' });
-  k.add('trim', rounded(0.34, 0.09, 0.16, 0.035), { at: [SEAT_X, dy + 0.025, dash + 0.07], shade: '#141518' });
+  k.add('trim', roll, { at: [side, dy - 0.13, dash], shade: seen('#1d1e22') });
+  k.add('trim', rounded(0.34, 0.09, 0.16, 0.035), { at: [SEAT_X, dy + 0.025, dash + 0.07], shade: seen('#141518') });
   // the dials: a rev counter's arc with its red end, a needle, a bar each side
   const dial = (g: THREE.BufferGeometry, x: number, y: number, shade: Shade, turn = 0) => k.add('glow', g.rotateZ(turn).rotateY(Math.PI), { at: [SEAT_X - x, dy + 0.024 + y, dash - 0.0125], shade });
   k.add('gloss', new THREE.PlaneGeometry(0.29, 0.085), { at: [SEAT_X, dy + 0.024, dash - 0.0115], turn: [0, Math.PI, 0], shade: '#060608' });
@@ -491,7 +499,7 @@ function cockpit({ k, shape, top }: Car) {
   ] as [number, number, number, number, number, string][]) screen(new THREE.PlaneGeometry(w, h).rotateZ(a), x, y, [c, 0.8], 'glow', 0.0006);
   k.add('trim', rounded(side * 1.8, 0.018, 0.02, 0.008), { at: [0, dy - 0.055, dash - 0.02], shade: accent });
   // the tunnel between the seats, and its lever
-  k.add('trim', rounded(0.17, 0.2, dash - bulkhead + 0.1, 0.05), { at: [0, floor + 0.09, (dash + bulkhead) / 2], shade: '#202126' });
+  k.add('trim', rounded(0.17, 0.2, dash - bulkhead + 0.1, 0.05), { at: [0, floor + 0.09, (dash + bulkhead) / 2], shade: seen('#202126') });
   k.add('metal', new THREE.CylinderGeometry(0.008, 0.01, 0.1, 8), { at: [0, floor + 0.23, (dash + bulkhead) / 2 + 0.12], turn: [-0.2, 0, 0], shade: '#9a9da2' });
   k.add('gloss', new THREE.SphereGeometry(0.024, 12, 8), { at: [0, floor + 0.285, (dash + bulkhead) / 2 + 0.11], shade: accent });
 
@@ -500,16 +508,16 @@ function cockpit({ k, shape, top }: Car) {
   for (const s of [1, -1]) {
     const x = s * SEAT_X;
     const z = bulkhead + SEAT_AHEAD;
-    k.add('trim', rounded(0.46, 0.11, 0.5, 0.045), { at: [x, floor + 0.075, z + 0.17], turn: [-0.12, 0, 0], shade: seatColour });
-    for (const b of [1, -1]) k.add('trim', rounded(0.085, 0.13, 0.44, 0.04), { at: [x + b * 0.21, floor + 0.12, z + 0.17], turn: [-0.12, 0, 0], shade: '#141518' });
+    k.add('trim', rounded(0.46, 0.11, 0.5, 0.045), { at: [x, floor + 0.075, z + 0.17], turn: [-0.12, 0, 0], shade: seen(seatColour, 2.6) });
+    for (const b of [1, -1]) k.add('trim', rounded(0.085, 0.13, 0.44, 0.04), { at: [x + b * 0.21, floor + 0.12, z + 0.17], turn: [-0.12, 0, 0], shade: seen('#141518') });
     const up = (h: number, out = 0): P3 => [0, floor + 0.09 + h * Math.cos(lean) + out * Math.sin(lean), z - 0.05 - h * Math.sin(lean) + out * Math.cos(lean)];
     const at = (dx: number, h: number, out = 0): P3 => {
       const p = up(h, out);
       return [x + dx, p[1], p[2]];
     };
-    k.add('trim', rounded(0.44, 0.52, 0.1, 0.045), { at: at(0, 0.27), turn: [-lean, 0, 0], shade: seatColour });
-    for (const b of [1, -1]) k.add('trim', rounded(0.075, 0.44, 0.13, 0.035), { at: at(b * 0.205, 0.27, 0.045), turn: [-lean, 0, 0], shade: '#141518' });
-    k.add('trim', rounded(0.27, 0.16, 0.085, 0.04), { at: at(0, 0.6), turn: [-lean, 0, 0], shade: '#141518' });
+    k.add('trim', rounded(0.44, 0.52, 0.1, 0.045), { at: at(0, 0.27), turn: [-lean, 0, 0], shade: seen(seatColour, 2.6) });
+    for (const b of [1, -1]) k.add('trim', rounded(0.075, 0.44, 0.13, 0.035), { at: at(b * 0.205, 0.27, 0.045), turn: [-lean, 0, 0], shade: seen('#141518') });
+    k.add('trim', rounded(0.27, 0.16, 0.085, 0.04), { at: at(0, 0.6), turn: [-lean, 0, 0], shade: seen('#141518') });
     for (const b of [1, -1]) k.add('matt', rounded(0.035, 0.44, 0.008, 0.003, 1), { at: at(b * 0.075, 0.3, 0.054), turn: [-lean, 0, 0], shade: accent });
   }
 }
@@ -864,9 +872,9 @@ const TANUKI: Shape = {
     k.patch('matt', body, [[0.92, 5.7], [-0.9, 3.5]], [[0.92, 5.2], [-0.9, 3.15]], { off: 0.0045, shade: mint, n: 30, m: 4 });
     k.patch('matt', body, [[0.92, 5.1], [-0.9, 3.09]], [[0.92, 4.98], [-0.9, 3.0]], { off: 0.0045, shade: '#f2f2ee', n: 30, m: 1 });
     sideSlab(c, 'gloss', [[0.82, 0.9], [0.92, 0.88], [0.97, 0.2], [0.98, -0.6], [0.95, -0.9], [0.82, -0.92]], 0.165, 0.022, BLACK);
-    // a scoop on the roof
-    k.add('gloss', new THREE.CylinderGeometry(0.17, 0.2, 0.42, 20).rotateX(-Math.PI / 2).scale(1, 0.32, 1), { at: [0, 1.255, 0.02], shade: '#101114' });
-    k.add('trim', new THREE.CircleGeometry(0.17, 20).scale(0.92, 0.3, 1), { at: [0, 1.255, 0.2325], shade: '#030304' });
+    // a scoop on the roof (what there is of it over the roof: the rest of it was in the cabin, through the ceiling)
+    k.add('gloss', new THREE.CylinderGeometry(0.17, 0.2, 0.42, 14, 1, false, -1.7, 3.4).rotateX(-Math.PI / 2).scale(1, 0.32, 1), { at: [0, 1.255, 0.02], shade: '#101114' });
+    k.add('trim', new THREE.CircleGeometry(0.17, 14, -0.13, Math.PI + 0.26).scale(0.92, 0.3, 1), { at: [0, 1.255, 0.2325], shade: '#030304' });
     // the tail: five upright bars of light each side, a cannon of a pipe under each
     k.hollow(rear, [0.26, 0.93, 0.6, 0.86], 0.045, { shade: '#0d0e10', way: [0, 0, 1] });
     for (let i = 0; i < 5; i++) k.patch('tail', rear, [[0.33 + i * 0.112, 0.645], [0.395 + i * 0.112, 0.645]], [[0.36 + i * 0.112, 0.815], [0.425 + i * 0.112, 0.815]], { off: -0.022, shade: ['#ff1c12', 1.8], m: 3, n: 2 });
@@ -1046,7 +1054,7 @@ export function carParts(id: CarBody): CarParts {
   };
   const dy = c.top(0, shape.cabin.dash + 0.16) - 0.05;
   const wheel = new Stock();
-  wheel.add('trim', new THREE.TorusGeometry(0.165, 0.016, 10, 32), { shade: '#1a1b1e' });
+  wheel.add('trim', new THREE.TorusGeometry(0.165, 0.016, 10, 32), { shade: seen('#1a1b1e', 3.6) });
   wheel.add('gloss', rounded(0.09, 0.075, 0.03, 0.012), { at: [0, 0, 0.005], shade: '#101114' });
   for (const a of [0, Math.PI, -Math.PI / 2]) wheel.add('metal', rounded(0.13, 0.022, 0.012, 0.005, 1), { at: [Math.cos(a) * 0.1, Math.sin(a) * 0.1, 0.004], turn: [0, 0, a], shade: '#3a3c41' });
   wheel.add('matt', rounded(0.012, 0.02, 0.036, 0.004, 1), { at: [0, 0.165, 0], shade: shape.cabin.accent });

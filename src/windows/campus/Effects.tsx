@@ -33,8 +33,9 @@ import { gradeNow, photo } from './photo';
 import { leftOutOfAO } from './aoMask';
 import { GAIN, HdrScreen } from './hdr';
 import { drawnAt, keepScale, keeper, keptScale } from './keepUp';
+import { hold, release, rising, risingBut } from './rising';
 import { settle } from './settled';
-import { byKind, warmer } from './warmUp';
+import { byKind, forgetShades, warmer } from './warmUp';
 
 /** A photo asked for: the frame just drawn, read before the browser shows
     (and clears) it */
@@ -254,6 +255,10 @@ class Chain extends EffectComposer {
   }
 }
 
+/** So much of a frame's spent getting things ready, before there's anything drawn; and for no longer than this (ms) */
+const AHEAD = 24;
+const PATIENCE = 8000;
+
 type ModernProps = {
   quality: QualitySpec;
   light: React.RefObject<Lighting>;
@@ -340,6 +345,14 @@ export function ModernEffects({ quality, light, finish, hdr = false, fog = null,
   // whatever's not been drawn yet, got ready for when it is
   const warm = useMemo(() => warmer(gl, scene, camera, chain.composer.drawn), [gl, scene, camera, chain]);
 
+  useEffect(() => forgetShades, [gl]);
+  /** since when it's been getting ready for its first frame (null: it's had it) */
+  const first = useRef<number | null>(0);
+  useEffect(() => {
+    if (first.current !== null) hold(first);
+    return () => release(first);
+  }, []);
+
   // as sharp as it can be and still keep up (and no fewer than half the page's own pixels, however it struggles)
   const keep = useMemo(() => {
     const target = cap > 0 ? Math.min(cap, 60) : 60;
@@ -393,6 +406,15 @@ export function ModernEffects({ quality, light, finish, hdr = false, fog = null,
   }, [gl, hdr]);
 
   useFrame((_, delta) => {
+    // (not till it's all there to be drawn: InTurn.tsx. Meanwhile, what there is of it's got ready, a bit at a time: all of it on the
+    // one frame, the first, was a second and more)
+    if (first.current !== null) {
+      first.current ||= performance.now();
+      const all = warm.ahead(AHEAD);
+      if (risingBut(first) || (!all && performance.now() - first.current < PATIENCE)) return;
+      first.current = null;
+      release(first);
+    }
     if (keep) {
       if (keep.frame(delta)) {
         sized(keep.scale);
@@ -523,6 +545,7 @@ export function OneBitEffects({ finish }: { finish: Finish }) {
   useEffect(() => settle(scene), [scene]);
 
   useFrame(() => {
+    if (rising()) return;
     const cam = camera as THREE.PerspectiveCamera;
     pass.material.uniforms.uNear.value = cam.near;
     pass.material.uniforms.uFar.value = cam.far;

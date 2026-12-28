@@ -35,6 +35,10 @@ export const byKind = (a: { object: THREE.Object3D; z: number }, b: { object: TH
 /** What instances are drawn into the shadows with, without a colour each and with. three.js has the one for everything there is,
     instances or not, and went from one program of it to the other a dozen times a frame */
 const SHADES = [new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }), new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking })];
+/** Whatever's drawn with them holds on to them, and they to it: let go of when it's done with, or every campus there's ever been
+    open would still be in memory (they're made afresh, for the next) */
+export const forgetShades = () => SHADES.forEach((m) => m.dispose());
+
 function shade(o: THREE.InstancedMesh) {
   const m = o.material as THREE.MeshStandardMaterial;
   const { customDepthMaterial: has } = o;
@@ -88,6 +92,35 @@ export function warmer(gl: THREE.WebGLRenderer, scene: THREE.Scene, camera: THRE
         }
   }
 
+  /** Whatever there is that's not been drawn yet, all of it, for as long as `ms` lets it: before the first frame of all. Whether
+      that's everything, and the card's done with it */
+  const early: THREE.Material[] = [];
+  function ahead(ms: number): boolean {
+    const till = performance.now() + ms;
+    let more = false;
+    scene.traverse((o) => {
+      const { material } = o as Drawn;
+      if (more || !material || !('isMesh' in o || 'isPoints' in o || 'isLine' in o || 'isSprite' in o)) return;
+      const list = Array.isArray(material) ? material : [material];
+      if (list.every((m) => ready.has(m))) return;
+      if (performance.now() > till) {
+        more = true;
+        return;
+      }
+      list.forEach((m) => ready.add(m));
+      early.push(...list);
+      if (o.castShadow && (o as THREE.InstancedMesh).isInstancedMesh) shade(o as THREE.InstancedMesh);
+      if (!list.every((m) => made.get(m).currentProgram)) prepare(o as Drawn, list);
+    });
+    while (pictures.length && performance.now() < till) {
+      gl.initTexture(pictures.pop()!);
+      st.pictures++;
+    }
+    if (more || pictures.length) return false;
+    // (the card's getting on with them by itself, if it's one that can: to draw with one that isn't done is to stand and wait for it)
+    return early.every((m) => (made.get(m).currentProgram as { isReady?: () => boolean } | undefined)?.isReady?.() ?? true);
+  }
+
   function step() {
     frame++;
     // (and again now and then, for whatever's been put there since)
@@ -119,5 +152,5 @@ export function warmer(gl: THREE.WebGLRenderer, scene: THREE.Scene, camera: THRE
       return;
     }
   }
-  return { step, st };
+  return { step, ahead, st };
 }
