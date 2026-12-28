@@ -158,6 +158,10 @@ describe('the ball and the hands', () => {
         // (a spike most of all: it's the palm that hits it, with the forearm rolled over into it)
         const spikes = mine.filter((h) => h.spike);
         if (spikes.length > 2) expect(Math.max(...spikes.map((h) => h.gap)), say(spikes)).toBeLessThan(0.06);
+        // (nor a serve, however early or late it's hit: the toss once went up out of reach. And the others' spikes, whose jump's not
+        // a hop: with few frames to do it in, they were folding up over it by the time they were drawn)
+        const rest = mine.filter((h) => h.how === 'palm' && !h.spike);
+        expect(Math.max(0, ...rest.map((h) => h.gap)), say(rest)).toBeLessThan(0.045);
       }
       // (and only the hand that's hitting it: the other one points, and keeps out of its way)
       expect(Math.min(...all.map((s) => s.other))).toBeGreaterThan(0.05);
@@ -182,6 +186,14 @@ describe('the ball and the hands', () => {
       expect(s.flung, said).toBeLessThan(11);
       expect(s.over, said).toBeLessThan(-0.1);
       expect(s.near, said).toBeGreaterThan(0.3);
+    }
+  }, 60000);
+
+  it('the both of you after the one ball, you pull up short of each other', () => {
+    // (it was 21 and 24 cm between the middles of you, in these: one in the other)
+    for (const seed of [6, 12, 14]) {
+      const s = play(seed, 75, 60, true, true);
+      expect(s.near, `seed ${seed}`).toBeGreaterThan(0.38);
     }
   }, 60000);
 

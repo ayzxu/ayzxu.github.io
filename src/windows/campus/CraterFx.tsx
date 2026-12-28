@@ -54,6 +54,9 @@ function dish(): THREE.BufferGeometry {
   return g;
 }
 
+/** Just round about a corner of it, out and across (in its own widths): halfway to the next */
+const ROUND_ABOUT = [[0.07, 0], [-0.05, 0], [0, 0.09], [0, -0.09], [0.06, 0.08], [0.06, -0.08]] as const;
+
 /** Laid over the ground as it is there now, with the dent in it */
 function lay(g: THREE.BufferGeometry, c: Crater) {
   const pos = g.getAttribute('position') as THREE.BufferAttribute;
@@ -63,7 +66,16 @@ function lay(g: THREE.BufferGeometry, c: Crater) {
     const x = c.x + uv.getX(i) * c.r;
     const z = c.z + uv.getY(i) * c.r;
     // (only cracks: over whatever it is, and not down the side of it)
-    const floor = Math.max(c.y - 0.8, Math.min(c.y + 0.8, (c.deep ? bareFloorAt : floorAt)(x, z, c.y + 0.6).y));
+    const ground = c.deep ? bareFloorAt : floorAt;
+    let floor = ground(x, z, c.y + 0.6).y;
+    // (where it's thrown up round the edge, over the highest there is of it till the next corner: down off a path in one go from
+    // here to there, the edge of the path came up through it)
+    const q = Math.hypot(uv.getX(i), uv.getY(i));
+    if (c.deep && q > 0.9 && q < 1.5) {
+      const [ux, uz] = [uv.getX(i) / q, uv.getY(i) / q];
+      for (const [a, b] of ROUND_ABOUT) floor = Math.max(floor, ground(x + (ux * a - uz * b) * c.r, z + (uz * a + ux * b) * c.r, c.y + 0.6).y);
+    }
+    floor = Math.max(c.y - 0.8, Math.min(c.y + 0.8, floor));
     const d = c.deep ? dentAt(x, z, true) : 0;
     pos.setXYZ(i, x - c.x, floor + d + 0.012 - c.y, z - c.z);
     dip.setX(i, d);

@@ -23,6 +23,7 @@ import { theirHoops, type Kit } from './kits';
 import { flowPose, flowRoot, gaitSpeed, makeFlow, resetFlow, type FlowIn, type PoseFlow } from './poseFlow';
 import { animateRunner, buildRunner, fitRig, freshPose, poseArena, poseFigure, sizeOf, type FigureRest, type PlayerState, type Rig, type RunnerAnim } from './runner';
 import { sim } from './sim';
+import { inVest } from './vest';
 
 /** The contest's clock, in real time: before everything else (it says how fast the world goes) */
 export function ContestStep({ player }: { player: React.RefObject<PlayerState> }) {
@@ -192,10 +193,10 @@ function Cast({ cast, people }: { cast: Actor[]; people: HumanSet | null }) {
     const keys = new Map<string, number>();
     /** the body, under that hair (each only once) */
     const bodyOf = (l: Look): number => {
-      const key = `${l.model} ${l.sex} ${l.hair?.join(' ') ?? ''}`;
+      const key = `${l.model} ${l.sex} ${l.hair?.join(' ') ?? ''}${l.kit?.vest ? ' vest' : ''}`;
       let i = keys.get(key);
       if (i === undefined) {
-        const worn = find(l.model, l.sex);
+        const worn = l.kit?.vest ? inVest(find(l.model, l.sex)) : find(l.model, l.sex);
         const donor = l.hair ? find(...l.hair) : worn;
         // (the front row's further off, and drawn as somebody further off)
         let lods = worn.lods.slice(0, 2);

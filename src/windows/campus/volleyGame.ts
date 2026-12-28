@@ -2200,7 +2200,7 @@ function leapServe(dt: number, i: number) {
       sfx('jump', w.x, w.y, w.z, 0.7);
     }
     // (in under it, but not past it: it's met out in front)
-    walkTo(i, s * (LEAP_AT + 0.24), v, 2.2, dt, DEC, [px, pz]);
+    walkTo(i, s * (LEAP_AT + 0.35), v, 2.2, dt, DEC, [px, pz]);
   }
   if (left < 0.3 && p.move === 'spike') reachFor(w, 'palm', px, py, pz, R, -1, strikeWeight(-left, 0.26), whipWeight(-left));
   if (left > 0) return;
@@ -2218,6 +2218,7 @@ function leapServe(dt: number, i: number) {
   b.y = py;
   b.z = pz;
   S.owe += Math.min(0.05, -left);
+  p.t += left;
   struck(w, 'palm', px, py, pz, R, -1, b);
   const K = skillOf(i);
   const fault = Math.random() < K.fault * 1.7 ? pick(['net', 'long'] as const) : null;
@@ -2303,9 +2304,10 @@ function spikeGrade(q: number, rel: number) {
   else grade('Good', 'info');
 }
 
-/** From the press to your hand on it, serving from the ground (s); and how high the toss for it goes over your feet (m) */
+/** From the press to your hand on it, serving from the ground (s); and how high the toss for it goes over your feet (m): as high as
+    your palm gets to on your toes, and no higher (hit at the very top of it, as you should, it was going by over your hand) */
 const SERVE_SWING = 0.1;
-const TOSS_UP = 2.18;
+const TOSS_UP = 2.04;
 const TOSS_OUT = 0.27;
 
 function yourServe(dt: number, you: LawnYou) {
@@ -2337,7 +2339,7 @@ function yourServe(dt: number, you: LawnYou) {
     if (S.t > 0.3 && (S.press || S.t > 14)) {
       S.press = null;
       // up from your hand to as high as you reach (the top's the sweet spot)
-      S.toss = { y: b.y, vh: Math.sqrt(2 * G * (you.y + TOSS_UP - b.y)), t: 0, high: null };
+      S.toss = { y: b.y, vh: Math.sqrt(2 * G * Math.max(0.3, you.y + TOSS_UP + arena.tall - AS_TALL - b.y)), t: 0, high: null };
       spinAlong(b, fx, fz, SPIN_TOSS);
       S.tossAt = [S.yu, S.yv];
       setPose('toss');
@@ -3945,6 +3947,8 @@ function stepNpcs(dt: number) {
       continue;
     }
     scrambled = sl.dove;
+    // (and them with it: the frame's a bit after it, and by then they're folding up over it, with it out of their reach)
+    if (w.play!.move === 'spike') w.play!.t -= f.t - p.at;
     backTo(f.t - p.at);
     const b0 = volley.ball;
     if (b0) struck(w, armsFor(p.kind, p.h), b0.x, b0.y, b0.z, b0.r, -1, b0);
@@ -4774,12 +4778,24 @@ const ELBOW = 0.62;
 function makeRoom(you: LawnYou, dt: number) {
   const sl = S.slots[partner(S.you)];
   const w = sl?.w;
-  if (!w || S.you < 0 || elsewhere(partner(S.you)) || sprawled(w) || knocked(w) || S.dive > 0) return;
+  if (!w || S.you < 0 || elsewhere(partner(S.you)) || sprawled(w) || knocked(w)) return;
   const dx = w.x - you.x - S.lean.x;
   const dz = w.z - you.z - S.lean.z;
   const d = Math.hypot(dx, dz);
   if (d >= ELBOW + 0.25 || Math.abs(w.y + w.hop - you.y) > 1) return;
   const [ux, uz] = d > 0.02 ? [dx / d, dz / d] : [Math.cos(you.facing), -Math.sin(you.facing)];
+  // (and at a run, or flat out, the both of you after the one ball: they pull up short of you, and you of them, not one through the other)
+  const theirs = -(sl.vel.vx * ux + sl.vel.vz * uz);
+  if (d < ELBOW && theirs > 0) {
+    sl.vel.vx += ux * theirs;
+    sl.vel.vz += uz * theirs;
+  }
+  if (S.dive > 0) return;
+  const yours = you.vx * ux + you.vz * uz;
+  if (d < ELBOW * 0.75 && yours > 0) {
+    volley.pull.vx -= ux * yours;
+    volley.pull.vz -= uz * yours;
+  }
   const k = 3.2 * clamp((ELBOW + 0.25 - d) / 0.35, 0, 1);
   // (theirs to play, or up in the air at it: it's you that gives way)
   if ((sl.plan && !sl.plan.done) || w.hop > 0.03 || !free(w)) {

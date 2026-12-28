@@ -2,23 +2,24 @@
    it, and nobody's shown it: there's no bar, and no number.
 
    Whatever hits them takes some of it: a jab a bit, a car most of it. With none
-   left they're finished; but not in the middle of anything. You can go on hitting
-   somebody for as long as you like (a flurry, or up and up through them), and it's
-   once they're let go of that they go: to dust, from one side of them to the
-   other, off on the wind (dust.ts is how that looks). A while later somebody
-   else comes along, and has all of theirs.
+   left they go, there and then: to dust, from one side of them to the other, off
+   on the wind (dust.ts is how that looks). They're still sent wherever it was
+   sending them, and come apart on the way there, in the air or down along the
+   ground (crowdSim.ts); but there's nothing of them to hit any more. A while later
+   somebody else comes along, and has all of theirs.
+
+   What's meant to go on for as long as you like (a flurry, or up and up through
+   them) never takes the last of it: that's for whatever ends it.
 
    Plain numbers, kept on whoever they're about; crowdSim.ts goes through them. */
 
 import type { Person } from './crowdSim';
-import { sfx } from './sfx';
 
 export const FULL = 100;
-/** With none left, how long after the last thing to hit them they go (s); and for somebody still up in the air */
-const LET_GO = 0.7;
-const ALOFT = 1.6;
-/** How long it takes to (s) */
-export const DUSTING = 1.9;
+/** How long all of it would take (s); and how far on it begins: any less, and there's nothing of them gone yet (dust.ts), which is
+    a third of a second of nothing happening to somebody who's had it */
+export const DUSTING = 1.5;
+export const BEGINS = 0.18;
 
 /** What each thing that isn't one of your blows takes: at so many m/s, by a car or whatever you're riding (all of it, by one
     that's really going); and somebody pulled out of a car, a snowball, being run into */
@@ -30,32 +31,22 @@ export const RUN_INTO = 5;
 export const byFall = (v: number) => Math.max(0, Math.min(45, (v - 6.5) * 2.4));
 
 export const healthOf = (w: Person) => w.hp ?? FULL;
-/** None left (they're on their way out, or already going) */
-export const finished = (w: Person) => w.hp === 0;
 /** Going, or gone: there's nothing there to hit any more */
 export const going = (w: Person) => w.dust !== undefined || w.away !== undefined;
 
-/** Hit, for that much. `now`: and if that's the end of them, it's at once. Whether it is the end of them */
-export function hurt(w: Person, much: number, now = false): boolean {
+/** What there still is of somebody who's had all of a flurry there is to have */
+const LAST = 1;
+
+/** Hit, for that much. Whether it's the end of them: and if it is, they're going from now. `spares`: it's one of those that isn't to be */
+export function hurt(w: Person, much: number, spares = false): boolean {
   if (going(w) || w.aloft) return false;
-  w.hp = Math.max(0, healthOf(w) - much);
-  w.left = now ? 9 : 0;
+  w.hp = Math.max(spares ? Math.min(LAST, healthOf(w)) : 0, healthOf(w) - much);
   if (w.hp > 0) return false;
+  w.dust = BEGINS;
   // (there's no fight left in them)
   if (w.scrap) {
     w.scrap.angry = false;
     w.scrap.beaten = true;
   }
-  return true;
-}
-
-/** On by dt for somebody with none left: whether it's now that they go */
-export function lapse(w: Person, dt: number): boolean {
-  w.left = (w.left ?? 0) + dt;
-  const up = w.hop > 0.35;
-  // (over in one piece, too far off to be anything else: once they're down)
-  if (w.left < (up ? ALOFT : LET_GO) || (up && !w.limp)) return false;
-  w.dust = 0;
-  sfx('dust', w.x, w.y + w.hop + 0.8, w.z, 1);
   return true;
 }

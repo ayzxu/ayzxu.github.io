@@ -1575,6 +1575,72 @@ function laid(s: Strip): Strip[] {
 }
 
 
+/** How far down it can be from one path to another it lies over for there to be no kerb there (m), and how often along it that's looked for */
+const LAPS = 0.16;
+const LOOK = 0.6;
+type Stretch = readonly [from: number, to: number, over: boolean];
+const WHOLE: readonly Stretch[] = [[0, 1, false]];
+/** Whether one goes on from an end of the other, more or less away from it (and not back alongside) */
+function onFrom(p: Strip, q: Strip): boolean {
+  const near = (x: number, z: number, u: number, v: number) => Math.abs(x - u) < 0.01 && Math.abs(z - v) < 0.01;
+  const [px, pz, qx, qz] = [p.bx - p.ax, p.bz - p.az, q.bx - q.ax, q.bz - q.az];
+  const along = px * qx + pz * qz;
+  if (near(p.bx, p.bz, q.ax, q.az) || near(p.ax, p.az, q.bx, q.bz)) return along > 0;
+  if (near(p.ax, p.az, q.ax, q.az) || near(p.bx, p.bz, q.bx, q.bz)) return along < 0;
+  return false;
+}
+const walks = new WeakMap<readonly Strip[], Strip[]>();
+/** The footpaths about there, and not the streets */
+function walksAt(x: number, z: number): Strip[] {
+  const all = stripGrid.at(x, z);
+  let some = walks.get(all);
+  if (!some) walks.set(all, (some = all.filter((s) => !s.road && !s.bridge)));
+  return some;
+}
+/**
+ * The edge of a path from A to B, in stretches that are over another path, and ones that aren't. Where two
+ * of them run together one's always a finger's breadth or a few over the other, and its kerb, all
+ * the way along, was a dark line across the middle of the paving.
+ */
+function stretches(of: Strip, A: number[], B: number[], nx: number, nz: number): readonly Stretch[] {
+  const len = Math.hypot(B[0] - A[0], B[2] - A[2]);
+  // (whatever other paths there are about: down onto a street is a kerb, and stays one)
+  const about: Strip[] = [];
+  const [x0, x1, z0, z1] = [Math.min(A[0], B[0]), Math.max(A[0], B[0]), Math.min(A[2], B[2]), Math.max(A[2], B[2])];
+  for (let d = 0, most = Math.max(1, Math.ceil(len / 6)); d <= most; d++)
+    for (const s of walksAt(A[0] + ((B[0] - A[0]) * d) / most, A[2] + ((B[2] - A[2]) * d) / most)) {
+      const h = s.half + 0.06;
+      if (Math.min(s.ax, s.bx) - h > x1 || Math.max(s.ax, s.bx) + h < x0 || Math.min(s.az, s.bz) - h > z1 || Math.max(s.az, s.bz) + h < z0) continue;
+      // (nor the path whose edge it is, or what's straight on from it)
+      const l = Math.hypot(s.bx - s.ax, s.bz - s.az) || 1;
+      if (Math.abs(((s.bx - s.ax) * nx + (s.bz - s.az) * nz) / l) < 0.01 && (A[0] - s.ax) * nx + (A[2] - s.az) * nz > s.half - 0.05) continue;
+      // (nor the next of it, round a bend: only one that goes off the way this does, from the same place)
+      if (onFrom(of, s)) continue;
+      if (!about.includes(s)) about.push(s);
+    }
+  if (!about.length) return WHOLE;
+  const n = Math.max(1, Math.round(len / LOOK));
+  const over = (t: number) => {
+    const [x, y, z] = [A[0] + (B[0] - A[0]) * t + nx * 0.06, A[1] + (B[1] - A[1]) * t, A[2] + (B[2] - A[2]) * t + nz * 0.06];
+    for (const s of about) {
+      const seg = toSegment(x, z, s.ax, s.az, s.bx, s.bz);
+      if (seg.d > s.half) continue;
+      const top = s.ya + (s.yb - s.ya) * seg.t;
+      if (top > y - LAPS && top < y + 0.05) return true;
+    }
+    return false;
+  };
+  const out: [number, number, boolean][] = [];
+  for (let i = 0; i < n; i++) {
+    const [from, to] = [i / n, (i + 1) / n];
+    const is = over((from + to) / 2);
+    const last = out[out.length - 1];
+    if (last && last[2] === is) last[1] = to;
+    else out.push([from, to, is]);
+  }
+  return out;
+}
+
 /** The surfaces of roads, paths and bridge decks, as ribbons, with a kerb
     down each side of the ones on the ground. Each vertex carries `aPath`:
     metres across from the middle (signed), metres along its path, the
@@ -1663,6 +1729,7 @@ export function pathGeometry(palette: PathPalette, strips: Strip[] = STRIPS, ori
       }
     if (!s.bridge) for (const side of [1, -1]) kerbs.push({ s, side, c, kind, nx: nx * side, nz: nz * side, len });
   }
+  const own = strips === STRIPS;
   // the kerbs: a face from each edge down into the ground, facing out
   for (const { s, side, c, kind, nx, nz, len } of kerbs) {
     const [max, maz] = s.ma ?? [nx * side, nz * side];
@@ -1673,21 +1740,20 @@ export function pathGeometry(palette: PathPalette, strips: Strip[] = STRIPS, ori
     A[1] = Math.max(A[1], groundAt(A[0], A[2]) + 0.1);
     B[1] = Math.max(B[1], groundAt(B[0], B[2]) + 0.1);
     const drop = s.road ? 0.3 : 0.38;
-    const A0 = [A[0], A[1] - drop, A[2]];
-    const B0 = [B[0], B[1] - drop, B[2]];
-    // wound so the face looks outward (+n) from the strip
-    const corners = [A, A0, B0, B];
-    idx.push(...(side > 0 ? [n, n + 1, n + 2, n, n + 2, n + 3] : [n, n + 2, n + 1, n, n + 3, n + 2]));
-    n += 4;
-    // (a kerb face carries a negative half-width, and how far down it is
-    // in the fraction of its kind)
-    for (const p of corners) {
-      pos.push(...p);
-      const along = p === B || p === B0 ? s.at + len : s.at;
-      att.push(side * s.half, along, -s.half, kind + (p === A0 || p === B0 ? 0.9 : 0));
-      road.push(p === B || p === B0 ? (s.jb ?? 99) : (s.ja ?? 99), (s.one ? 1 : 0) + (s.stop ? 2 : 0));
-      col.push(c.r, c.g, c.b);
-      nor.push(nx, 0, nz);
+    for (const [from, to, over] of own && !s.road ? stretches(s, A, B, nx, nz) : WHOLE) {
+      const at = (t: number, down: number) => [A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t - down, A[2] + (B[2] - A[2]) * t];
+      // wound so the face looks outward (+n) from the strip
+      idx.push(...(side > 0 ? [n, n + 1, n + 2, n, n + 2, n + 3] : [n, n + 2, n + 1, n, n + 3, n + 2]));
+      n += 4;
+      // (a kerb face carries a negative half-width, and how far down it is
+      // in the fraction of its kind. One that's down onto more paving is that paving, going on)
+      for (const [t, low] of [[from, false], [from, true], [to, true], [to, false]] as const) {
+        pos.push(...at(t, low ? (over ? LAPS : drop) : 0));
+        att.push(side * s.half, s.at + len * t, over ? s.half : -s.half, kind + (low && !over ? 0.9 : 0));
+        road.push((s.ja ?? 99) + ((s.jb ?? 99) - (s.ja ?? 99)) * t, (s.one ? 1 : 0) + (s.stop ? 2 : 0));
+        col.push(c.r, c.g, c.b);
+        nor.push(over ? 0 : nx, over ? 1 : 0, over ? 0 : nz);
+      }
     }
   }
   for (let i = 0; i < pos.length; i += 3) {

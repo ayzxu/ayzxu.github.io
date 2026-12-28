@@ -39,7 +39,7 @@ export function ring(seed: number, n = 1, good = false): { s: PlayerState; them:
 export function stand(s: PlayerState, p: Person, d: number, side = 0) {
   const x = s.x - Math.sin(s.yaw) * d + Math.cos(s.yaw) * side;
   const z = s.z - Math.cos(s.yaw) * d - Math.sin(s.yaw) * side;
-  Object.assign(p, { home: [x, z, 0], rx: x, rz: z, ox: 0, oz: 0, x, z, y: groundAt(x, z), hop: 0, vx: 0, vz: 0, vy: 0, react: Act.None, reactT: 0, fall: 0, limp: null, struck: null, rocked: null, scrap: null, hp: undefined, left: undefined, dust: undefined, away: undefined, far: d, yaw: Math.atan2(s.x - x, s.z - z) });
+  Object.assign(p, { home: [x, z, 0], rx: x, rz: z, ox: 0, oz: 0, x, z, y: groundAt(x, z), hop: 0, vx: 0, vz: 0, vy: 0, react: Act.None, reactT: 0, fall: 0, limp: null, struck: null, rocked: null, scrap: null, hp: undefined, dust: undefined, away: undefined, far: d, yaw: Math.atan2(s.x - x, s.z - z) });
 }
 
 export function clearRing() {

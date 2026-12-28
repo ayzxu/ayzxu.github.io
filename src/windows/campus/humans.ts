@@ -177,7 +177,12 @@ async function load(): Promise<HumanSet> {
   atlas.anisotropy = 4;
   atlas.needsUpdate = true;
 
-  const models = header.models.map((m, mi) => ({
+  return { models: dress(header, levels), atlas };
+}
+
+/** Everybody's body at each level, as it's drawn: what the file has, and what's put right about their clothes */
+export function dress(header: Header, levels: PeopleArrays[][]): HumanModel[] {
+  return header.models.map((m, mi) => ({
     name: m.name,
     sex: m.sex,
     skeleton: m.skeleton,
@@ -209,10 +214,9 @@ async function load(): Promise<HumanSet> {
       g.addGroup(0, L.split, 0);
       g.addGroup(L.split, index.length - L.split, 1);
       g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 1.2);
-      return beneath(tuckIn(hangOver(g), m.skeleton.neck[1] + 0.02), m.skeleton.neck[1]);
+      return unscrap(beneath(tuckIn(hangOver(g), m.skeleton.neck[1] + 0.02), m.skeleton.neck[1]), m.skeleton.neck[1]);
     }),
   }));
-  return { models, atlas };
 }
 
 /* --- Over the trousers ------------------------------------------------------------ */
@@ -229,7 +233,7 @@ const ROUND = 48;
     is (the corners that are `mine`), from one height to another: looking out
     along (dx, dz), at a height (-1 where there's none). (mx, mz) is that
     middle, the middle of the cloth over `mid` (the body's own is at x 0) */
-function around(g: THREE.BufferGeometry, mine: (i: number) => boolean, body: boolean, from: number, mid = from, to = Infinity) {
+export function around(g: THREE.BufferGeometry, mine: (i: number) => boolean, body: boolean, from: number, mid = from, to = Infinity) {
   const index = g.index!.array;
   const pos = g.getAttribute('position').array;
   const part = g.getAttribute('partId').array;
@@ -280,7 +284,7 @@ function around(g: THREE.BufferGeometry, mine: (i: number) => boolean, body: boo
 }
 
 /** How much of a corner is carried by the joints that are `which` (0 to 1) */
-function carried(g: THREE.BufferGeometry, i: number, which: (bone: number) => boolean): number {
+export function carried(g: THREE.BufferGeometry, i: number, which: (bone: number) => boolean): number {
   const bones = g.getAttribute('boneIndex')?.array;
   const weights = g.getAttribute('boneWeight')?.array;
   if (!bones || !weights) return 0;
@@ -290,7 +294,7 @@ function carried(g: THREE.BufferGeometry, i: number, which: (bone: number) => bo
 }
 
 /** Whether a corner goes with an arm rather than the body */
-const onArm = (g: THREE.BufferGeometry, i: number) => carried(g, i, (bone) => bone >= Joint.UpperL) > 0.2;
+export const onArm = (g: THREE.BufferGeometry, i: number) => carried(g, i, (bone) => bone >= Joint.UpperL) > 0.2;
 
 /**
  * A top worn outside the trousers hangs outside them. They were made apart,
@@ -456,6 +460,45 @@ export function beneath(g: THREE.BufferGeometry, neck: number): THREE.BufferGeom
     takeIn((i) => part[i] === 2 && arm[i] && here(i), (i) => part[i] === 0 && arm[i] && here(i), false, neck);
     takeIn((i) => part[i] === 3 && here(i), (i) => (part[i] === 0 || part[i] === 4) && here(i), false, SOCK);
   }
+  return g;
+}
+
+/**
+ * And scraps of it are left under the shoulders of a top, going half with the
+ * body and half with an arm: out of sight, till they reached up, and it came
+ * through their chest in strips. They're never to be seen, so they're cut
+ * away. (In place: what's drawn. Nothing over the `neck`.)
+ */
+export function unscrap(g: THREE.BufferGeometry, neck: number): THREE.BufferGeometry {
+  if (!g.getAttribute('boneIndex') || g.groups.length < 2) return g;
+  const pos = g.getAttribute('position').array;
+  const part = g.getAttribute('partId').array;
+  const cloth = (i: number) => part[i] === 2;
+  let hem = Infinity;
+  for (let i = 0; i < part.length; i++) if (cloth(i)) hem = Math.min(hem, pos[3 * i + 1]);
+  if (!(hem < neck)) return g;
+  const { mz, far } = around(g, cloth, true, hem, hem, neck);
+  const scrap = Array.from(part, (id, i) => {
+    const y = pos[3 * i + 1];
+    if (id !== 0 || y < hem || y > neck) return false;
+    const goes = carried(g, i, (bone) => bone >= Joint.UpperL);
+    if (goes < 0.2 || goes > 0.9) return false;
+    const [x, z] = [pos[3 * i], pos[3 * i + 2] - mz];
+    const r = Math.hypot(x, z);
+    return r > 1e-3 && r < far(x / r, z / r, y);
+  });
+  const index = g.index!.array;
+  const kept: number[] = [];
+  const groups = g.groups.map(({ start, count, materialIndex }) => {
+    const from = kept.length;
+    for (let t = start; t < start + count; t += 3) if (+scrap[index[t]] + +scrap[index[t + 1]] + +scrap[index[t + 2]] < 2) kept.push(index[t], index[t + 1], index[t + 2]);
+    return { from, count: kept.length - from, materialIndex };
+  });
+  if (kept.length === index.length) return g;
+  g.setIndex(new THREE.BufferAttribute(index.slice(0, kept.length), 1));
+  g.index!.array.set(kept);
+  g.clearGroups();
+  for (const q of groups) g.addGroup(q.from, q.count, q.materialIndex);
   return g;
 }
 
@@ -663,11 +706,12 @@ export function withHair(body: HumanModel, donor: HumanModel): THREE.BufferGeome
   const g = new THREE.BufferGeometry();
   for (const name of Object.keys(a.attributes)) {
     const src = a.getAttribute(name) as THREE.BufferAttribute;
-    const from = b.getAttribute(name) as THREE.BufferAttribute;
+    // (a vest has one of its own, vest.ts, that's nothing to do with a head of hair)
+    const from = b.getAttribute(name) as THREE.BufferAttribute | undefined;
     const size = src.itemSize;
     const array = new (src.array.constructor as new (n: number) => THREE.TypedArray)(total * size);
     array.set(src.array);
-    for (const [was, now] of remap) for (let k = 0; k < size; k++) array[now * size + k] = from.array[was * size + k];
+    if (from) for (const [was, now] of remap) for (let k = 0; k < size; k++) array[now * size + k] = from.array[was * size + k];
     g.setAttribute(name, new THREE.BufferAttribute(array, size, src.normalized));
   }
   // onto this head
@@ -701,6 +745,7 @@ attribute vec4 boneIndex;
 attribute vec4 boneWeight;
 attribute float partId;
 attribute vec3 heavy;
+attribute float cut;
 attribute float row;
 varying vec3 vTint;
 varying float vPart;
@@ -747,6 +792,8 @@ if (vKit.x > 0.5) {
   float gloves = step(8.0, more - 16.0 * vest);
   float boots = (more - 16.0 * vest - 8.0 * gloves) / 7.0;
   vKit.y = vest;
+  // (how far out of its armholes: vest.ts)
+  vKit.z = vest > 0.5 ? cut : 0.0;
   if (part == 4) vTint = vec3(0.2 + 1.3 * boots);
   if (part == 0 && gloves > 0.5) {
     if (boneIndex.x > 11.5) vTint = vec3(0.92);
@@ -797,10 +844,9 @@ if (vKit.x > 0.5) {
     tint = mix(tint, vSkinTone, 1.0 - smoothstep(0.575 - soft, 0.575 + soft, vRest.y));
     // (a band of the shirt's colour at the top of the sock would be lost at this size: plain)
     tint = mix(tint, vSock, 1.0 - smoothstep(0.445 - soft, 0.445 + soft, vRest.y));
-  } else if (vKit.y > 0.5 && vPart > 1.5 && vPart < 2.5 && abs(vRest.x) > (vKit.y > 1.5 ? 0.15 : 0.186)) {
+  } else if (vKit.y > 0.5 && vPart > 1.5 && vPart < 2.5 && vKit.z > 0.0) {
     // (a vest: the arm out of it, from the shoulder, and an edge to it)
-    float edge = vKit.y > 1.5 ? 0.158 : 0.194;
-    tint = mix(vSock, vSkinTone * 0.92, smoothstep(edge, edge + 0.004, abs(vRest.x)));
+    tint = mix(vSock, vSkinTone * 0.92, smoothstep(0.008, 0.012, vKit.z));
   } else if (vPart > 1.5 && vPart < 2.5 && abs(vRest.w) > 0.25) {
     float both = vKit.x - 0.5;
     float front = floor(both / ${(CELLS * CELLS).toFixed(1)});
@@ -876,8 +922,21 @@ function bodyMaterial(atlas: THREE.Texture, bones: THREE.Texture, side: THREE.Si
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${ASH.join(', ')}) * (0.6 + 0.7 * dNoise(vRest.xyz * 60.0)), 0.94 * (1.0 - smoothstep(0.02, 0.2, left)));
         }`,
       )
+      // (the far side of some cloth, from the inside: lit as the outside of it is, and darker the more it's looked into. Turned
+      // to face you, as three.js has it, what of it came through in the last pixel round an arm or a leg was lit from the wrong
+      // side altogether, and there was a dotted line of it, white, all the way round them)
+      .replace(
+        '#include <normal_fragment_begin>',
+        `#include <normal_fragment_begin>
+        #ifdef DOUBLE_SIDED
+          if (vPart > 1.5 && !gl_FrontFacing) {
+            normal *= -1.0;
+            diffuseColor.rgb *= 1.0 - 0.35 * abs(dot(normal, normalize(vViewPosition)));
+          }
+        #endif`,
+      )
       // skin a little glossy, hair less, cloth matte
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vPart < 0.5 ? 0.56 : vPart < 1.5 ? 0.62 : vPart < 3.5 ? 0.9 : 0.68;');
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vPart < 0.5 || (vKit.y > 0.5 && vKit.z > 0.01) ? 0.56 : vPart < 1.5 ? 0.62 : vPart < 3.5 ? 0.9 : 0.68;');
   };
   m.customProgramCacheKey = () => 'campus-human';
   return m;

@@ -45,7 +45,7 @@ function stood(d: number, side = 0): Person {
   const p = people.find((q) => q !== w)!;
   const x = s.x - Math.sin(s.yaw) * d + Math.cos(s.yaw) * side;
   const z = s.z - Math.cos(s.yaw) * d - Math.sin(s.yaw) * side;
-  Object.assign(p, { home: [x, z, 0], rx: x, rz: z, ox: 0, oz: 0, x, z, y: groundAt(x, z), hop: 0, vx: 0, vz: 0, vy: 0, react: Act.None, reactT: 0, fall: 0, limp: null, struck: null, rocked: null, scrap: null, hp: undefined, left: undefined, dust: undefined, away: undefined, seed: 0.5, far: d, yaw: Math.atan2(s.x - x, s.z - z) });
+  Object.assign(p, { home: [x, z, 0], rx: x, rz: z, ox: 0, oz: 0, x, z, y: groundAt(x, z), hop: 0, vx: 0, vz: 0, vy: 0, react: Act.None, reactT: 0, fall: 0, limp: null, struck: null, rocked: null, scrap: null, hp: undefined, dust: undefined, away: undefined, seed: 0.5, far: d, yaw: Math.atan2(s.x - x, s.z - z) });
   return p;
 }
 
@@ -215,6 +215,8 @@ describe('a punch', () => {
       expect(brawl.blow).toBe('kick');
     };
     for (let k = 0; k < 9; k++) {
+      // (how much of them there is left's another matter: health.test.ts)
+      w.hp = undefined;
       kick();
       expect(w.fall).toBe(0);
       on(5);

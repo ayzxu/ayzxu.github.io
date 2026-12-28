@@ -13,6 +13,13 @@ import { EDGES, parkU, parkV } from './skatepark';
 const BAY = 4;
 const SLABS = 2.4;
 
+/** How loud it is, going along: it's under you the whole time, and was by a long way the loudest thing on campus. On steel or a
+    ledge, and over a joint, which come and go; and one of its short sounds */
+const ROLLING = 0.3;
+const GRINDING = 0.45;
+const JOINTS = 0.36;
+const SHOTS = 0.6;
+
 type Band = { gain: GainNode; f: BiquadFilterNode };
 
 export class SkateVoice {
@@ -57,25 +64,25 @@ export class SkateVoice {
     const down = on && !r.airborne && !rail;
     const fast = Math.min(1, v / 11);
     if (on) this.voice.at(r.x, r.y + 0.1, r.z);
-    level(this.roll.gain, down ? (soft ? 0.5 : 0.85) * Math.min(1, v / 5) * (0.5 + 0.5 * fast) : 0, t, down ? 0.05 : 0.02);
+    level(this.roll.gain, down ? ROLLING * (soft ? 0.7 : 0.85) * Math.min(1, v / 5) * (0.5 + 0.5 * fast) : 0, t, down ? 0.05 : 0.02);
     param(this.roll.f.frequency, soft ? 240 : 420 + v * 70, t, 0.06);
     // (in the air they're only spinning)
-    level(this.hiss.gain, on && !soft ? (down ? 0.05 + 0.13 * fast : r.airborne ? 0.02 : 0) * Math.min(1, v / 3) : 0, t, 0.04);
+    level(this.hiss.gain, on && !soft ? ROLLING * (down ? 0.05 + 0.13 * fast : r.airborne ? 0.02 : 0) * Math.min(1, v / 3) : 0, t, 0.04);
     param(this.hiss.f.frequency, 900 + v * 130, t, 0.06);
     const steel = rail ? (EDGES[rail.edge].kind === 'ledge' ? 0.45 : 1) : sk.grind ? 0.5 : 0;
     const grind = on ? steel * Math.min(1, v / 4) : 0;
-    level(this.steel.gain, 0.2 * grind, t, 0.025);
-    level(this.ring.gain, 0.5 * grind * (steel === 1 ? 1 : 0.2), t, 0.025);
+    level(this.steel.gain, GRINDING * 0.2 * grind, t, 0.025);
+    level(this.ring.gain, GRINDING * 0.5 * grind * (steel === 1 ? 1 : 0.2), t, 0.025);
     param(this.steel.f.frequency, steel < 1 ? 1500 : 2300 + v * 90, t, 0.05);
     param(this.ring.f.frequency, 980 + v * 42, t, 0.05);
-    level(this.rub.gain, down ? 0.16 * sk.drag * Math.min(1, v / 3) + 0.3 * Math.abs(sk.slide) * Math.min(1, v / 5) : 0, t, 0.04);
+    level(this.rub.gain, down ? GRINDING * (0.16 * sk.drag * Math.min(1, v / 3) + 0.3 * Math.abs(sk.slide) * Math.min(1, v / 5)) : 0, t, 0.04);
     param(this.rub.f.frequency, 700 + 900 * Math.abs(sk.slide) + v * 20, t, 0.05);
 
     // the joints in the concrete
     const slab = sk.board ? Math.floor(parkU(r.x, r.z) / BAY) * 31 + Math.floor(parkV(r.x, r.z) / BAY) : Math.floor(r.rolled / SLABS);
     if (slab !== this.slab && down && !soft && v > 1.2) {
       const p = this.synth.place(r.x, r.y, r.z, 4);
-      const g = 0.05 + 0.13 * fast;
+      const g = JOINTS * (0.05 + 0.13 * fast);
       const gap = Math.min(0.2, 0.42 / v);
       for (const [at, k] of [
         [0, 1],
@@ -91,7 +98,10 @@ export class SkateVoice {
 }
 
 /** One of its short sounds into `o`; how long it lasts, seconds */
-export function skateShot(sy: Synth, o: AudioNode, t: number, kind: 'pop' | 'flick' | 'clack' | 'clank' | 'score', k: number): number {
+export function skateShot(sy: Synth, to: AudioNode, t: number, kind: 'pop' | 'flick' | 'clack' | 'clank' | 'score', k: number): number {
+  const o = sy.ctx.createGain();
+  o.gain.value = kind === 'score' ? 1 : SHOTS;
+  o.connect(to);
   const p = 0.95 + sy.rand() * 0.1;
   switch (kind) {
     case 'pop':

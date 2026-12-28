@@ -1,5 +1,6 @@
-/* How much somebody can take (health.ts): what hits them takes some of it, nobody goes in the
-   middle of a combo, and once they do it's all the way to dust, and somebody else after a while. */
+/* How much somebody can take (health.ts): what hits them takes some of it, and with the last of it
+   they go, there and then, wherever it's sending them: all the way to dust, and somebody else after
+   a while. A flurry's never the last of it. */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { askBlow, brawl } from '../brawl';
 import { Act, depart, knockPerson, personAt, stepCrowd, type Person } from '../crowdSim';
@@ -40,17 +41,78 @@ describe('how much somebody can take', () => {
     const { s, them } = ring(3);
     knockPerson(them[0], 0, 28, true, false, 'car');
     expect(healthOf(them[0])).toBe(0);
-    let dust = false;
-    run(s, 5, () => (dust ||= them[0].dust !== undefined));
-    expect(dust).toBe(true);
+    expect(going(them[0])).toBe(true);
+    void s;
   });
 
-  it('nobody goes while you’re still hitting them, however long that is; let go of, they do', () => {
+  it('they go with the blow that does it, and not when they’ve landed: sent flying all the same, and falling to bits on the way', () => {
     const { s, them } = ring(5);
     const w = them[0];
-    hurt(w, FULL - 1);
+    const z = w.z;
+    knockPerson(w, 0, 28, true, false, 'car');
+    let [dust, high, limp] = [0, 0, false];
+    const track: { dust: number; hop: number; z: number }[] = [];
+    run(s, 1.2, () => {
+      expect(w.dust).toBeGreaterThan(dust);
+      dust = w.dust!;
+      limp ||= !!w.limp;
+      high = Math.max(high, w.hop);
+      track.push({ dust, hop: w.hop, z: w.z });
+    });
+    expect(limp).toBe(true);
+    expect(high).toBeGreaterThan(0.5);
+    expect(w.z - z).toBeGreaterThan(5);
+    // (well on with it while they're still up in the air)
+    expect(Math.max(...track.filter((f) => f.hop > 0.3).map((f) => f.dust))).toBeGreaterThan(0.2);
+    // (and nowhere all at once)
+    for (let i = 1; i < track.length; i++) expect(Math.abs(track[i].z - track[i - 1].z)).toBeLessThan(0.6);
+  });
+
+  it('with no room for another ragdoll, they go over in one piece, and it’s the same', () => {
+    const { s, them } = ring(5);
+    const w = them[0];
+    // (as falls.ts has it when there are too many of them)
+    knockPerson(w, 0, 28, true, false);
+    hurt(w, FULL);
+    const z = w.z;
+    let high = 0;
+    run(s, 1.2, () => {
+      expect(w.limp).toBeFalsy();
+      high = Math.max(high, w.hop);
+    });
+    expect(high).toBeGreaterThan(0.3);
+    expect(w.z - z).toBeGreaterThan(3);
+    expect(w.fall).toBe(1);
+    expect(w.dust).toBeGreaterThan(0.5);
+  });
+
+  it('kicked with the last of it, they’re sent off by it, going already', () => {
+    const { s, them } = ring(5);
+    const w = them[0];
+    hurt(w, FULL - 5);
+    Object.assign(brawl, { step: 2, since: 0 });
+    askBlow();
+    let from = -1;
+    let n = 0;
+    run(s, 1, () => {
+      n++;
+      if (from < 0 && healthOf(w) === 0) {
+        from = n;
+        expect(going(w)).toBe(true);
+      }
+    });
+    expect(from).toBeGreaterThan(0);
+    expect(w.limp).toBeTruthy();
+    expect(Math.hypot(w.x - s.x, w.z - s.z)).toBeGreaterThan(2.5);
+  });
+
+  it('a flurry goes on for as long as you like, and it’s the last one, as you let go, that’s the end of them', () => {
+    const { s, them } = ring(5);
+    const w = them[0];
     s.keys.add('KeyF');
     askBlow();
+    run(s, 1);
+    hurt(w, healthOf(w) - 4);
     let hits = 0;
     let v = brawl.version;
     run(s, 9, () => {
@@ -58,17 +120,20 @@ describe('how much somebody can take', () => {
       v = brawl.version;
       expect(going(w)).toBe(false);
     });
-    expect(healthOf(w)).toBe(0);
+    expect(healthOf(w)).toBeGreaterThan(0);
+    expect(healthOf(w)).toBeLessThan(2);
     expect(hits).toBeGreaterThan(30);
-    // (let go of without the last of it: they've only to be left alone)
     s.keys.delete('KeyF');
-    Object.assign(brawl, { on: false, rush: 0, kept: false, ends: false });
-    let when = 0;
-    run(s, 4, () => {
-      if (!going(w)) when += DT;
+    let landed = false;
+    v = brawl.version;
+    run(s, 1.5, () => {
+      const last = brawl.blow === 'finish' && brawl.version !== v;
+      // (the very frame it lands, and not one before)
+      if (!landed) expect(going(w)).toBe(last);
+      landed ||= last;
+      v = brawl.version;
     });
-    expect(when).toBeGreaterThan(0.4);
-    expect(when).toBeLessThan(2.6);
+    expect(landed).toBe(true);
   });
 
   it('going, there’s nothing there to hit; gone, they’re off the lawn, and then it’s somebody else, whole', () => {
@@ -76,7 +141,7 @@ describe('how much somebody can take', () => {
     const w = them[0];
     const [hx, hz] = w.home;
     const was = w.look;
-    hurt(w, 999, true);
+    hurt(w, 999);
     frame(s);
     frame(s);
     expect(w.dust).toBeGreaterThan(0);

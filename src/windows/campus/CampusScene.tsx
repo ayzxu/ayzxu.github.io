@@ -64,6 +64,7 @@ import { Buskers } from './Buskers';
 import { Sound } from './Sound';
 import { sfx } from './sfx';
 import { boardPush } from './venues';
+import { inVest } from './vest';
 import { sim } from './sim';
 import { PHOTO_FOV, photo } from './photo';
 import { flowPose, flowRoot, gaitSpeed, makeFlow, resetFlow, type FlowIn } from './poseFlow';
@@ -392,9 +393,11 @@ export default function CampusScene({
         <ChessTable still={reducedMotion} />
         <Carnival light={light} />
       </Outdoors>
-      <Ride player={player} garage={garage} seat={seat} modern={modern} light={light} />
-      <TakenCar player={player} seat={seat} light={light} modern={modern} />
-      <CarFx player={player} light={light} modern={modern} effects={reducedMotion ? 0 : graphics.fovEffects} inside={graphics.view === 'eyes'} />
+      <Outdoors>
+        <Ride player={player} garage={garage} seat={seat} modern={modern} light={light} />
+        <TakenCar player={player} seat={seat} light={light} modern={modern} />
+        <CarFx player={player} light={light} modern={modern} effects={reducedMotion ? 0 : graphics.fovEffects} inside={graphics.view === 'eyes'} />
+      </Outdoors>
       <Runner player={player} view={graphics.view} seat={seat} body={garage.body} closet={closet} still={reducedMotion} />
       <Outdoors>
         <Visitors player={player} hud={hud} closet={closet} garage={garage} modern={modern} />
@@ -428,13 +431,17 @@ export default function CampusScene({
       <DunkCast />
       <DunkHall modern={modern} full={Math.min(1, quality.crowd / 200)} gloss={!modern || quality.ao <= 0 ? 0 : quality.ao >= 1 ? 1024 : 640} still={reducedMotion} />
       <Replays on={graphics.replays} />
-      <CarDamage player={player} light={light} spec={spec} modern={modern} />
-      <Waters player={player} setting={graphics.water} modern={modern} still={reducedMotion} light={light} />
+      <Outdoors>
+        <CarDamage player={player} light={light} spec={spec} modern={modern} />
+        <Waters player={player} setting={graphics.water} modern={modern} still={reducedMotion} light={light} />
+      </Outdoors>
       <HudFeed player={player} hud={hud} />
       <ChatPlaces player={player} touch={!!touch} />
       <DashFeed player={player} />
       <Sound player={player} garage={garage} light={light} volume={volume} />
-      <Buskers hud={hud} volume={volume * graphics.music} />
+      <Outdoors>
+        <Buskers hud={hud} volume={volume * graphics.music} />
+      </Outdoors>
       <Anisotropy level={graphics.aniso} modern={modern} garage={garage} />
       <FrameCap cap={cap} />
       {modern ? (
@@ -1785,8 +1792,9 @@ function Runner({
     const find = (b: Baked) => people.models.find((m) => m.name === b.model && (m.sex === 'male') === (b.build === 'm'));
     const worn = find(FITS[closet.fit]) ?? people.models[0];
     const donor = find(HAIRS[closet.hair]) ?? worn;
-    const spliced = donor === worn ? null : withHair(worn, donor);
-    const whole = spliced ?? worn.lods[0];
+    const dressed = dunking ? inVest(worn) : worn;
+    const spliced = donor === worn ? null : withHair(dressed, donor);
+    const whole = spliced ?? dressed.lods[0];
     // (and what they see of themselves on a skateboard)
     const limbs = limbsOf(whole);
     // (and, on foot, all of them there is below the neck)
@@ -1804,7 +1812,7 @@ function Runner({
     };
     // (a change of colour alone is the next effect's)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rig, people, closet.fit, closet.hair]);
+  }, [rig, people, closet.fit, closet.hair, dunking]);
   useEffect(() => {
     figure?.human.colours(0, new THREE.Color(closet.skin), new THREE.Color(closet.hairColour), new THREE.Color(closet.top), new THREE.Color(closet.bottom), 0.15, kitted);
   }, [figure, closet.skin, closet.hairColour, closet.top, closet.bottom, kitted]);
