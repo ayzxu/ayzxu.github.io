@@ -32,7 +32,7 @@ import { initialPlayer, parkBeside, type Mode, type PlayerState } from './runner
 import { dismount, mount, syncRider } from './drive';
 import { carToTake, jack, leaveCar, resetJack, takeCar } from './carjack';
 import { foldWings } from './glide';
-import { CHESS_SEAT, CHESS_TABLE, CORE, LANDMARKS, floorAt, groundMask, groundPainted, isFree, viewpointFor, type Viewpoint } from './world';
+import { CHESS_SEAT, CHESS_TABLE, CORE, LANDMARKS, floorAt, groundMask, groundPainted, isFree, standAt, viewpointFor, type Viewpoint } from './world';
 import ChessIntro from './ChessIntro';
 import { ACTIVITIES, activityFor, type ActivityId } from './activities';
 import { groundDrawn, loadOutskirts, outskirtPlaces, readyAt, subscribeOutskirts, worldNamed, type Place } from './outskirts';
@@ -69,6 +69,12 @@ import { endSpike, rematchSpike, spike, spikeNear, startSpike, subscribeSpike } 
 import { SpikeHud } from './SpikeHud';
 import { endPenalties, penalty, penaltyButton, penaltyNear, rematchPenalties, startPenalties, subscribePenalty } from './penalty';
 import { PenaltyHud } from './PenaltyHud';
+import { OctagonHud } from './OctagonHud';
+import { CAGE, toWorld } from './octagon';
+import { againFight, nextFight } from './octagonGame';
+import { enterFight, leaveFight } from './octagonLeave';
+import type { Button } from './octagonMoves';
+import { fight, hands, subscribeFight } from './octagonState';
 import { againContest, contest, stage, contestButton, endContest, startContest, steerPick, subscribeContest } from './contest';
 import { DunkHud } from './DunkHud';
 import { Curtain } from './Curtain';
@@ -637,6 +643,7 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: Win
       endSpike();
       endPenalties();
       endContest();
+      leaveFight();
       leaveChess();
       quitMatch();
       leaveTopple();
@@ -667,6 +674,10 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: Win
   const playingSpike = useSyncExternalStore(subscribeSpike, () => spike.on);
   const takingPenalties = useSyncExternalStore(subscribePenalty, () => penalty.on);
   const dunking = useSyncExternalStore(subscribeContest, () => contest.on);
+  const fighting = useSyncExternalStore(subscribeFight, () => fight.on);
+  // (there's no fighting without a keyboard)
+  const [byCage, setByCage] = useState(false);
+  const nearRing = byCage && !touch;
   const dunkDoes = useSyncExternalStore(subscribeContest, contestButton);
   /** in line for a game with whoever's here (gotNext.ts) */
   useSyncExternalStore(subscribeNext, nextVersion);
@@ -733,6 +744,7 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: Win
   const onNearChess = useCallback((near: boolean) => setNearChess(near), []);
   const onNearCar = useCallback((near: boolean) => setNearCar(near), []);
   const onNearWheel = useCallback((near: boolean) => setNearWheel(near), []);
+  const onNearCage = useCallback((near: boolean) => setByCage(near), []);
   const onNearPark = useCallback((near: boolean) => setNearPark(near), []);
   /** thrown off the ride in a crash: on foot (the scene's already put you there) */
   const onThrown = useCallback(() => {
@@ -1317,6 +1329,23 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: Win
     setTourAt(null);
     focusView();
   };
+  /** Into the octagon, with whoever's next on the card */
+  const startBout = () => {
+    const s = player.current;
+    if (s.mode !== 'walk' || race !== 'off' || aboard() || touch) return;
+    if (kick.phase !== 'off') endFieldGoal();
+    leaveTopple();
+    s.jet.equipped = false;
+    s.glide.on = false;
+    setJetOn(false);
+    s.keys.clear();
+    s.throwAsk = false;
+    setPanel(null);
+    setTourAt(null);
+    // (the mouse has nothing to do in there till it's over)
+    enterFight(fight.foe, isHard('fight'));
+    focusView();
+  };
   /** A dunk contest at the nearest basket (or as many as you like on your own) */
   const startDunks = (practice = false) => {
     const s = player.current;
@@ -1436,6 +1465,14 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: Win
       });
       return;
     }
+    if (fight.on) {
+      // (out by your own gate, on the lawn, looking back at it)
+      leaveFight();
+      const s = player.current;
+      const [x, z] = toWorld(-9.5, 5);
+      Object.assign(s, { x, z, y: standAt(x, z).y, vx: 0, vy: 0, vz: 0, yaw: Math.atan2(-(CAGE.x - x), -(CAGE.z - z)), pitch: -0.06, airborne: false });
+      s.facing = s.yaw;
+    }
     endMatch();
     endTennis();
     endVolley();
@@ -1470,7 +1507,7 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: Win
     focusView();
     backToView();
   };
-  const inGame = hooping || playingTennis || onLawn || takingPenalties || dunking;
+  const inGame = hooping || playingTennis || onLawn || takingPenalties || dunking || fighting;
   /** The map in the corner: out of the way of a game, a photo, a full panel, and (where thumbs go) of a strip or a menu */
   const radar =
     graphics.radar && !shooting && !seated && mode !== 'fly' && !inGame && kicking === 'off' && !toppling && panel !== 'map' && !isSheetTab(panel) && !(touch && (panel === 'swap' || panel === 'menu'));
@@ -1842,11 +1879,36 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: Win
       return;
     }
     // something to say (in a shootout, Enter's a kick)
-    if (e.code === 'Slash' || (e.code === 'Enter' && !penalty.on && !contest.on)) {
+    if (e.code === 'Slash' || (e.code === 'Enter' && !penalty.on && !contest.on && !fight.on)) {
       // (or the press would be typed into the box, or send it)
       e.preventDefault();
       if (!e.repeat) openChat();
       return;
+    }
+    if (fight.on && s.mode === 'walk') {
+      // in the octagon: the left hand moves you about and the right one throws. H and U are your punches and J and I your
+      // kicks, by the hand and the leg they are (a pad's square, triangle, cross and circle); what's held down with them is
+      // read by the scene. None of the window's own keys: they're all blows here
+      const blow = BLOWS[e.code];
+      if (blow) {
+        e.preventDefault();
+        if (!e.repeat) hands.presses.push({ button: blow, tech: e.shiftKey, low: s.keys.has('KeyE') || s.keys.has('KeyC') });
+        return;
+      }
+      if (FIGHT_HELD.has(e.code)) {
+        e.preventDefault();
+        s.keys.add(e.code);
+        if (!e.repeat && e.code === 'Space') hands.skip = true;
+        return;
+      }
+      if (e.repeat) return;
+      if (e.code === 'KeyK') hands.slip = true;
+      else if (e.code === 'KeyL') hands.duck = true;
+      else if (e.code === 'KeyN') hands.swap = true;
+      else if (e.code === 'KeyT') hands.taunt = true;
+      else if (e.code === 'Enter') hands.skip = true;
+      else if (e.code === 'KeyB') leaveHoops();
+      if (e.code !== 'Escape') return;
     }
     if (aboard() && s.mode === 'walk') {
       // on the Ferris wheel: E gets off; the mouse looks about, F throws a
@@ -2067,6 +2129,7 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: Win
       case 'KeyB':
         if (!e.repeat && (match.on || tennis.on || volley.on || spike.on || penalty.on)) leaveHoops();
         else if (!e.repeat && nearCourt && mode === 'walk') startHoops();
+        else if (!e.repeat && nearRing && mode === 'walk' && !inGame) startBout();
         return;
       case 'KeyQ':
         if (!e.repeat && match.on) matchInput.pass = true;
@@ -2133,6 +2196,7 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: Win
         if (!e.repeat && guide.on) endGuide();
         // (by a court: how good the ones you'll play are)
         else if (!e.repeat && courtHere && !inGame && mode === 'walk') setHard(courtHere, !isHard(courtHere));
+        else if (!e.repeat && nearRing && !inGame && mode === 'walk') setHard('fight', !isHard('fight'));
         return;
     }
     if (!MOVE_KEYS.has(e.code)) return;
@@ -2305,6 +2369,8 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: Win
     ? // (at the chess table: the mouse is the board's)
       // (and what else there is to do has a button)
       [canFull && !full ? `${keyLabel(FULL_KEY)} full screen` : '']
+    : fighting
+      ? ['B leave the fight', canFull && !full ? `${keyLabel(FULL_KEY)} full screen` : '']
     : dunking
       ? ['B leave the contest', canFull && !full ? `${keyLabel(FULL_KEY)} full screen` : '', helpKey]
     : mode === 'fly'
@@ -2327,6 +2393,7 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: Win
             facedOff && !inGame ? 'Q dodge' : '',
             inGame ? 'B leave the game' : nearCourt === 'hoops' && race === 'off' && !nearChess ? 'C dunk contest' : '',
             !inGame && nearCourt && race === 'off' ? `B play ${COURT_NAME[nearCourt]}${hardHere ? ' on hard' : ''} · X hard mode ${hardHere ? 'off' : 'on'}${hasLine(nearCourt) ? ` · N got next` : ''}` : '',
+            nearRing && !nearCourt && !inGame && race === 'off' ? `B fight in the octagon${isHard('fight') ? ' on hard' : ''} · X hard mode ${isHard('fight') ? 'off' : 'on'}` : '',
             nearField && kicking === 'off' && race === 'off' && !inGame ? 'K kick a field goal' : '',
             nearTrack && !toppling && race === 'off' && !inGame ? `${keyLabel(TOPPLE_KEY)} run Tartan Topple` : '',
             nearChess && !inGame ? `C play chess${!nearCourt ? `${hardHere ? ' on hard' : ''} · X hard mode ${hardHere ? 'off' : 'on'}${hasLine('chess') ? ' · N got next' : ''}` : ''}` : '',
@@ -2360,6 +2427,8 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: Win
                   ? 'spike'
                   : takingPenalties
                   ? 'penalty'
+                  : fighting || nearRing
+                  ? 'fight'
                   : dunking
                   ? 'dunk'
                   : onFerris
@@ -2413,7 +2482,7 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: Win
           ))}
         </optgroup>
         <optgroup label="Things to do">
-          {ACTIVITIES.map((a) => (
+          {ACTIVITIES.filter((a) => !a.keys || !touch).map((a) => (
             <option key={a.id} value={a.id}>
               {a.label}
             </option>
@@ -2475,6 +2544,13 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: Win
       {inGame ? 'Leave game' : nearCourt ? `Play ${COURT_NAME[nearCourt]}` : ''}
     </button>
   );
+  const fightButton = mode === 'walk' && race === 'off' && nearRing && !nearCourt && !inGame && (
+    <button type="button" className="mac-button default" onClick={startBout}>
+      Fight
+      {cap('KeyB')}
+    </button>
+  );
+  const fightHard = mode === 'walk' && race === 'off' && nearRing && !courtHere && !inGame && <HardToggle key="hard" game="fight" short={touch} cap={cap('KeyX')} />;
   const dunkButton = mode === 'walk' && race === 'off' && nearCourt === 'hoops' && !inGame && (
     <button type="button" className="mac-button" onClick={() => startDunks()}>
       Dunk contest
@@ -2641,7 +2717,7 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: Win
     </>
   );
   // (these stay out of the menu)
-  const here = (touch ? [boardButton, launchButton, paintButton, !onFerris && wheelButton, !inGame && gameButton, dunkButton, nextButton, chessButton, hardButton, kicking === 'off' && kickButton, !toppling && toppleButton, mode === 'fly' && flyButton] : [launchButton, paintButton, takeCarButton, wheelButton, boardButton, gameButton, dunkButton, nextButton, chessButton, hardButton, kickButton, toppleButton, race !== 'off' && raceButton, mode === 'fly' && flyButton])
+  const here = (touch ? [boardButton, launchButton, paintButton, !onFerris && wheelButton, !inGame && gameButton, dunkButton, nextButton, chessButton, hardButton, kicking === 'off' && kickButton, !toppling && toppleButton, mode === 'fly' && flyButton] : [launchButton, paintButton, takeCarButton, wheelButton, boardButton, gameButton, fightButton, fightHard, dunkButton, nextButton, chessButton, hardButton, kickButton, toppleButton, race !== 'off' && raceButton, mode === 'fly' && flyButton])
     .filter(Boolean)
     .map((b, i) => <Fragment key={i}>{b}</Fragment>);
   const helpButton = (
@@ -2739,6 +2815,7 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: Win
           onNearCar={onNearCar}
           onNearWheel={onNearWheel}
           onNearPark={onNearPark}
+          onNearCage={onNearCage}
           onWater={onWater}
           onThrown={onThrown}
           onNearCourt={onNearCourt}
@@ -2746,11 +2823,11 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: Win
         />
       </Canvas>
 
-      {!shooting && <ChatLayer others={graphics.chat} aloud={takingPenalties || dunking || !chatDownSide} overhead={!seated || !chatDownSide} touch={touch} onDone={focusView} />}
+      {!shooting && <ChatLayer others={graphics.chat} aloud={takingPenalties || dunking || fighting || !chatDownSide} overhead={!seated || !chatDownSide} touch={touch} onDone={focusView} />}
 
       <div className="campus-hud">
         {/* (a shootout's as it'd be on television: only what's said over people's heads) */}
-        {!shooting && !takingPenalties && !dunking && graphics.feed !== 'off' && <Feed shows={graphics.feed} others={graphics.chat} free={free()} near={courtHere} keys={!touch && mode === 'walk'} onGo={goJoin} onJoin={gotNext} />}
+        {!shooting && !takingPenalties && !dunking && !fighting && graphics.feed !== 'off' && <Feed shows={graphics.feed} others={graphics.chat} free={free()} near={courtHere} keys={!touch && mode === 'walk'} onGo={goJoin} onJoin={gotNext} />}
         {!shooting && (
           <p className="campus-place" aria-live="polite">
             {mode === 'fly' ? 'Flyover' : place ?? 'Carnegie Mellon University'}
@@ -3524,6 +3601,7 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: Win
         {takingPenalties && !shooting && <PenaltyHud touch={touch} onPress={pressPenalty} onLift={liftPenalty} onRematch={again(rematchPenalties)} onComputer={again(playComputer)} onNext={backInLine} onLeave={leaveHoops} onOver={freeCursor} />}
 
         {dunking && !shooting && <DunkHud touch={touch} onPress={pressDunk} onLift={liftPenalty} onAgain={again(() => toHall(againContest))} onPractice={() => startDunks(true)} onLeave={leaveHoops} onCursor={freeCursor} />}
+        {fighting && !shooting && <OctagonHud onAgain={again(againFight)} onNext={again(nextFight)} onLeave={leaveHoops} onOver={freeCursor} />}
         <Curtain />
 
         {mode === 'walk' && jetOn && !panel && !shooting && (
@@ -3913,4 +3991,7 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: Win
 }
 
 /** what B (or the button) starts by each court */
+/** In the octagon, a hand or a leg to a key; and what's held down */
+const BLOWS: Record<string, Button | undefined> = { KeyH: 'leftHand', KeyU: 'rightHand', KeyJ: 'leftLeg', KeyI: 'rightLeg' };
+const FIGHT_HELD = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'ShiftLeft', 'ShiftRight', 'KeyE', 'KeyC']);
 const COURT_NAME: Record<NonNullable<NearCourt>, string> = { hoops: '2-on-2', tennis: 'tennis', volley: 'volleyball', spike: 'spikeball', penalty: 'a penalty shootout' };

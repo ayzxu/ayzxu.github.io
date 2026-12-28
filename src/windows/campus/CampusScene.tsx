@@ -132,6 +132,11 @@ import { NextSigns } from './NextSigns';
 import { PenaltyStadium } from './PenaltyStadium';
 import { DunkHall } from './DunkHall';
 import { ContestStep, DunkCast } from './DunkCast';
+import { Octagon } from './OctagonScene';
+import { OctagonCast } from './OctagonCast';
+import { OctagonStep } from './OctagonStep';
+import { fight as cageFight } from './octagonState';
+import { nearCage } from './octagon';
 import { contest, subscribeContest } from './contest';
 import { stands } from './stands';
 import { SPOT, kickWay, penalty, subscribePenalty, yourKickT } from './penalty';
@@ -290,6 +295,7 @@ type SceneProps = {
   /** by the Ferris wheel, free to ride it */
   onNearWheel?: (near: boolean) => void;
   onNearPark?: (near: boolean) => void;
+  onNearCage?: (near: boolean) => void;
   /** by the water (near enough to launch something), in it, or neither */
   onWater?: (where: Wetness) => void;
   /** thrown off the ride in a crash: you're on foot now */
@@ -322,6 +328,7 @@ export default function CampusScene({
   onNearCar,
   onNearWheel,
   onNearPark,
+  onNearCage,
   onWater,
   onThrown,
   onNearCourt,
@@ -373,6 +380,7 @@ export default function CampusScene({
         onNearCar={onNearCar}
         onNearWheel={onNearWheel}
         onNearPark={onNearPark}
+        onNearCage={onNearCage}
         onWater={onWater}
         onThrown={onThrown}
       />
@@ -397,6 +405,7 @@ export default function CampusScene({
           <Landmarks fencePaint={fencePaint} />
           <ChessTable still={reducedMotion} />
           <Carnival light={light} />
+          <Octagon light={light} modern={modern} full={Math.min(1, quality.crowd / 200)} still={reducedMotion} />
         </InTurn>
       </Outdoors>
       <Outdoors>
@@ -428,6 +437,8 @@ export default function CampusScene({
         <PenaltyStep player={player} />
         <PenaltyFx />
         <PenaltyStadium light={light} full={Math.min(1, quality.crowd / 200)} still={reducedMotion} />
+        <OctagonStep player={player} />
+        <OctagonCast closet={closet} still={reducedMotion} />
         <Topple />
         <Crowd player={player} walkers={quality.crowd} near={quality.figures} still={reducedMotion} />
         <InTurn>
@@ -1857,11 +1868,11 @@ function Runner({
     // seat being one you're seen in)
     const on = jack.car ? jack.spec!.body : body;
     const inCar = on === 'car';
-    rig.root.visible = ((view === 'behind' ? !s.camClose : s.camOut) || arena.on || s.mode === 'fly' || s.showroom || dressingNow(s) || photo.on || fieldGoal.phase !== 'off' || !!s.seat) && (boarding || (!(s.mode === 'ride' && on === 'buggy') && !inCar)) && !topple.on;
+    rig.root.visible = ((view === 'behind' ? !s.camClose : s.camOut) || arena.on || s.mode === 'fly' || s.showroom || dressingNow(s) || photo.on || fieldGoal.phase !== 'off' || !!s.seat) && (boarding || (!(s.mode === 'ride' && on === 'buggy') && !inCar)) && !topple.on && !cageFight.on;
     // (posed for this: over from whatever you were doing the frame before,
     // if anyone could see it)
     ownEyes.current =
-      view === 'eyes' && !rig.root.visible && s.mode === 'walk' && !arena.on && !s.thrown && !s.swim && !s.glide.on && !topple.on && !wheel.ride && fieldGoal.phase === 'off';
+      view === 'eyes' && !rig.root.visible && s.mode === 'walk' && !arena.on && !s.thrown && !s.swim && !s.glide.on && !topple.on && !cageFight.on && !wheel.ride && fieldGoal.phase === 'off';
     const posed = (what: string, T?: number) => {
       if (!rig.root.visible && !ownEyes.current) doing.key = '';
       else flowBody(rig, doing, what, dt, T);
@@ -2392,6 +2403,7 @@ type WalkerProps = {
   onNearCar?: (near: boolean) => void;
   onNearWheel?: (near: boolean) => void;
   onNearPark?: (near: boolean) => void;
+  onNearCage?: (near: boolean) => void;
   /** by the water (near enough to launch something), in it, or neither */
   onWater?: (where: Wetness) => void;
   /** thrown off the ride in a crash: you're on foot now */
@@ -2837,7 +2849,7 @@ function runTopple(s: PlayerState, camera: THREE.PerspectiveCamera, dt: number) 
   s.pitch = -0.08;
 }
 
-function Walker({ player, graphics, spec: garageSpec, reducedMotion, onPlace, onNearFence, onNearField, onNearTrack, onNearChess, onNearCar, onNearWheel, onNearPark, onWater, onThrown }: WalkerProps) {
+function Walker({ player, graphics, spec: garageSpec, reducedMotion, onPlace, onNearFence, onNearField, onNearTrack, onNearChess, onNearCar, onNearWheel, onNearPark, onNearCage, onWater, onThrown }: WalkerProps) {
   const { camera } = useThree();
   const lastPlace = useRef<string | null | undefined>(undefined);
   const lastNear = useRef(false);
@@ -2847,6 +2859,7 @@ function Walker({ player, graphics, spec: garageSpec, reducedMotion, onPlace, on
   const lastCar = useRef(false);
   const lastWheel = useRef(false);
   const lastPark = useRef(false);
+  const lastCage = useRef(false);
   const lastWater = useRef<Wetness>('dry');
   const skateLook = useRef(makeSkateLook());
   /** where the kick camera looks, eased */
@@ -3642,6 +3655,12 @@ function Walker({ player, graphics, spec: garageSpec, reducedMotion, onPlace, on
       if (skating !== lastPark.current) {
         lastPark.current = skating;
         onNearPark?.(skating);
+      }
+      // by the cage, on foot and free to fight in it
+      const ring = free && nearCage(s.x, s.z);
+      if (ring !== lastCage.current) {
+        lastCage.current = ring;
+        onNearCage?.(ring);
       }
       // by the water, or in it
       const wet: Wetness = s.mode === 'walk' && s.swim ? 'in' : s.mode === 'ride' && spec.craft ? 'on' : s.mode === 'walk' && launchAt(s.x, s.z) ? 'near' : 'dry';

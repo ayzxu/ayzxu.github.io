@@ -3,21 +3,21 @@
    Not quicker, stronger or luckier than anyone's allowed to be: the bodies and the
    rules are the ones you've got. They see the open man, hit where you aren't, get
    back to where they should be, and hardly ever give one away. What each game makes of it is in the game
-   (hoopsGame.ts and the dunk contest's contestJudge.ts, volleyGame.ts, spikeballGame.ts, tennisGame.ts, penalty.ts,
+   (hoopsGame.ts and the dunk contest's contestJudge.ts, volleyGame.ts, spikeballGame.ts, tennisGame.ts, penalty.ts, octagonGame.ts,
    and the chess's andyBot.worker.ts); here's only whether it's on, for which, and
    whether you've ever beaten it. It's read as a match begins and kept to the end of it.
    With other people in a game it's off: whoever's page plays the computer's, everyone's got to
    have the same. */
 
-export type HardGame = 'hoops' | 'volley' | 'tennis' | 'spike' | 'penalty' | 'chess';
-export const HARD_GAMES: readonly HardGame[] = ['hoops', 'volley', 'tennis', 'spike', 'penalty', 'chess'];
+export type HardGame = 'hoops' | 'volley' | 'tennis' | 'spike' | 'penalty' | 'chess' | 'fight';
+export const HARD_GAMES: readonly HardGame[] = ['hoops', 'volley', 'tennis', 'spike', 'penalty', 'chess', 'fight'];
 
 const KEY = 'andyos-campus-hard-v1';
 
 type Kept = { on: Record<HardGame, boolean>; beat: Record<HardGame, number> };
 const none = (): Kept => ({
-  on: { hoops: false, volley: false, tennis: false, spike: false, penalty: false, chess: false },
-  beat: { hoops: 0, volley: 0, tennis: 0, spike: 0, penalty: 0, chess: 0 },
+  on: { hoops: false, volley: false, tennis: false, spike: false, penalty: false, chess: false, fight: false },
+  beat: { hoops: 0, volley: 0, tennis: 0, spike: 0, penalty: 0, chess: 0, fight: 0 },
 });
 
 /** What was kept, whatever state it's in */
