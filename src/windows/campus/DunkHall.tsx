@@ -128,7 +128,7 @@ varying float vDown;
 void main() {
   // (thickest seen through its middle, and thinning out on the way down)
   float through = pow(abs(dot(normalize(vN), normalize(vTo))), 2.2);
-  float a = through * pow(1.0 - vDown, 1.2) * smoothstep(0.0, 0.03, vDown) * uHow * 0.5;
+  float a = through * pow(max(0.0, 1.0 - vDown), 1.2) * smoothstep(0.0, 0.03, vDown) * uHow * 0.5;
   gl_FragColor = vec4(uColour * a, a);
   #include <colorspace_fragment>
 }`;
@@ -574,12 +574,15 @@ function Inside({ hall, modern, full, gloss, still }: Props & { hall: Hall }) {
     /* and the pair that are lights */
     const face = lookedAt();
     const on = !!face && modern;
-    for (const [l, side, high, how] of [[kit.front, 1, 3.4, 1.9], [kit.behind, -1, 4.6, 2.2]] as const) {
+    // (the one behind's well round to a side, and as far over their head however high they've gone: dead opposite you, and level
+    // with somebody up at the rim, all it caught of them was the last pixel all the way round, in broken lines about their head
+    // and the ball)
+    for (const [l, round, high, how] of [[kit.front, 0, 2.2, 1.9], [kit.behind, 2.25, 2.6, 1.5]] as const) {
       l.intensity += ((on ? how : 0) - l.intensity) * Math.min(1, dt * 7);
       if (!face) continue;
       aim.set(...face);
-      from.copy(camera.position).sub(aim).setY(0).normalize().multiplyScalar(side * 5.5);
-      l.position.set(aim.x + from.x, hall.y + high, aim.z + from.z);
+      from.copy(camera.position).sub(aim).setY(0).normalize().multiplyScalar(5.5).applyAxisAngle(UP, round);
+      l.position.set(aim.x + from.x, aim.y + high, aim.z + from.z);
       l.target.position.copy(aim);
       l.target.updateMatrixWorld();
     }
@@ -611,6 +614,7 @@ function lookedAt(): [number, number, number] | null {
   return who ? [who.x, who.y + 1.2, who.z] : null;
 }
 const quat = new THREE.Quaternion();
+const UP = new THREE.Vector3(0, 1, 0);
 const tint = new THREE.Color();
 /** Where whoever's up is, to be lit (the world's; null: nobody is) */
 function scoutOf(): [number, number, number] | null {
