@@ -1205,7 +1205,7 @@ function official(h: number) {
         if (-(nx * facingCam.ux + nz * facingCam.uz) * 1.4 - Math.sign(on) * 0.5 > 0) [nx, nz] = [-nx, -nz];
         // (and off past the one they're nearer, or they'd be in the middle of the picture, between the two of them)
         const past = (ref.x - mx) * dx + (ref.z - mz) * dz < 0 ? -1 : 1;
-        [x, z] = [mx + nx * 1.75 + (dx / d) * past * 1.85, mz + nz * 1.75 + (dz / d) * past * 1.85];
+        [x, z] = [mx + nx * 1.5 + (dx / d) * past * 2.6, mz + nz * 1.5 + (dz / d) * past * 2.6];
         if (pose !== 'start' || ref.t > 0.9) pose = 'watch';
       }
   }

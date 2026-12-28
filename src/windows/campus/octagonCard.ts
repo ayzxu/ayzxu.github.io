@@ -145,8 +145,8 @@ export const CARD: Foe[] = [
     about: 'Waits for your mistake, then grades it. Don’t lead with the big one.',
     lead: 1,
     ...both({ skin: '#a26a45', hair: ['shirt', 'male'], hairColour: '#17120f', trunks: '#1b1c22', trim: '#c9ced6', gloves: '#1b1c22', heavy: 0.2 }, { hair: ['tee-shorts', 'female'], heavy: 0.1 }),
-    body: { power: 1.04, speed: 1.04, chin: 1.02, cardio: 1.05, feet: 1.06 },
-    mind: { sees: 0.23, guards: 0.68, reads: 0.78, slick: 0.72, busy: 0.5, flows: 0.65, counters: 0.7, range: 0.88, patience: 0.8, finisher: 0.75, likes: 1.5, presses: -0.1 },
+    body: { power: 1, speed: 1.02, chin: 0.98, cardio: 1.02, feet: 1.05 },
+    mind: { sees: 0.27, guards: 0.56, reads: 0.66, slick: 0.66, busy: 0.44, flows: 0.55, counters: 0.52, range: 0.84, patience: 0.75, finisher: 0.6, likes: 1.5, presses: -0.1 },
     habits: [
       [4, 'jab'],
       [2, 'jab', 'cross'],
@@ -167,8 +167,8 @@ export const CARD: Foe[] = [
     about: 'Everything, from either side, for five rounds. Counts for the whole grade.',
     lead: 1,
     ...both({ skin: '#c98f68', hair: ['tee-jeans', 'male'], hairColour: '#1c1613', trunks: '#c9a23a', trim: '#101114', gloves: '#101114', heavy: 0.4 }, { hair: ['tee-jeans', 'female'], heavy: 0.2 }),
-    body: { power: 1.08, speed: 1.06, chin: 1.12, cardio: 1.12, feet: 1.08 },
-    mind: { sees: 0.21, guards: 0.74, reads: 0.84, slick: 0.55, busy: 0.72, flows: 0.8, counters: 0.65, range: 0.92, patience: 0.75, finisher: 0.9, likes: 1.36, presses: 0.4 },
+    body: { power: 1.03, speed: 1.04, chin: 1.06, cardio: 1.08, feet: 1.06 },
+    mind: { sees: 0.25, guards: 0.62, reads: 0.72, slick: 0.5, busy: 0.58, flows: 0.66, counters: 0.46, range: 0.87, patience: 0.7, finisher: 0.7, likes: 1.36, presses: 0.4 },
     habits: [
       [3, 'jab', 'cross', 'leadHook'],
       [2, 'jab', 'cross', 'leadHook', 'rearLegKick'],
@@ -189,26 +189,30 @@ export const CARD: Foe[] = [
   },
 ];
 
+const NIGHT = [0.62, 0.8, 0.8, 0.78, 1];
 /** On hard: the same person, the same body, and they're having the night of their life. Nobody's let see quicker than anybody can */
 export function onHard(f: Foe): Foe {
   const m = f.mind;
-  const up = (x: number, k: number) => x + (1 - x) * k;
+  // (the further up the card, the better a night of it: or there's nothing in it between the first of them and the last)
+  const at = CARD.findIndex((c) => c.nick === f.nick);
+  const good = at < 0 ? 1 : NIGHT[at];
+  const up = (x: number, k: number) => x + (1 - x) * k * good;
   const b = f.body;
   // (nor hit harder than a champion does)
-  const least = (x: number, y: number) => Math.max(x, y);
+  const least = (x: number, y: number) => x + Math.max(0, y - x) * good;
   return {
     ...f,
-    body: { power: least(b.power, 1), speed: least(b.speed, 1.02), chin: least(b.chin, 1.02), cardio: least(b.cardio, 1.08), feet: least(b.feet, 1.04) },
+    body: { power: least(b.power, 1.03), speed: least(b.speed, 1.04), chin: least(b.chin, 1.1), cardio: least(b.cardio, 1.12), feet: least(b.feet, 1.06) },
     mind: {
       ...m,
-      sees: Math.max(0.16, 0.12 + m.sees * 0.28),
-      guards: up(m.guards, 0.6),
-      reads: up(m.reads, 0.6),
+      sees: m.sees + (Math.max(0.16, 0.11 + m.sees * 0.26) - m.sees) * good,
+      guards: up(m.guards, 0.72),
+      reads: up(m.reads, 0.76),
       slick: up(m.slick, 0.2),
-      busy: up(m.busy, 0.45),
-      flows: up(m.flows, 0.6),
-      counters: up(m.counters, 0.5),
-      range: up(m.range, 0.8),
+      busy: up(m.busy, 0.52),
+      flows: up(m.flows, 0.7),
+      counters: up(m.counters, 0.6),
+      range: up(m.range, 0.88),
       patience: up(m.patience, 0.6),
       finisher: up(m.finisher, 0.7),
     },

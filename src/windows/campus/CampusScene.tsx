@@ -624,6 +624,8 @@ const FLOOD_WHITE = new THREE.Color('#fff6e6');
 const HALL_SUN = new THREE.Vector3(90, 640, 150);
 const FLOOD_SUN = 1.25;
 const FLOOD_SKY = 0.6;
+/** (and in the octagon, the lamps are right over them) */
+const FLOOD_CAGE = [1.75, 0.85] as const;
 const floodFrom = new THREE.Vector3();
 const lampsFrom = new THREE.Vector3();
 /** Over the octagon: from high up on the side the main camera's on, in under the ring of lamps and between the claws */
@@ -752,7 +754,7 @@ export function Atmosphere({ modern, still, graphics, season, climate, quality, 
       d.intensity = modern ? l.lightIntensity * (climate === 'bay' && graphics.seaFog ? 1 - 0.85 * fogAt(focus.x, focus.y, focus.z, sim.time, graphics.time, worldAt(focus.x, focus.z)?.def.dx ?? 0) : 1) : 2.4;
       if (lit) {
         d.color.lerp(FLOOD_WHITE, lit);
-        d.intensity += (FLOOD_SUN - d.intensity) * lit;
+        d.intensity += ((cageFight.on ? FLOOD_CAGE[0] : FLOOD_SUN) - d.intensity) * lit;
       }
     }
     const inside = arena.indoors;
@@ -774,7 +776,7 @@ export function Atmosphere({ modern, still, graphics, season, climate, quality, 
       h.intensity = modern ? l.hemiIntensity : 1.1;
       if (lit) {
         h.color.lerp(FLOOD_WHITE, lit);
-        h.intensity += (FLOOD_SKY - h.intensity) * lit;
+        h.intensity += ((cageFight.on ? FLOOD_CAGE[1] : FLOOD_SKY) - h.intensity) * lit;
       }
     }
     if (h && inside) {

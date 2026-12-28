@@ -79,9 +79,38 @@ function outOfReach(o: THREE.Mesh, eye: THREE.Vector3): boolean {
   return middle.distanceTo(eye) - round.radius * size > PLAIN;
 }
 
+/** Putting the shade onto the picture; but not onto whatever's in front of what it's the shade of. Whoever's been left out (people, for
+    the most part) had the creases of the wall behind them, or the steps, drawn right across them: lines over their backs, and a black
+    band wherever there was a deep one. (By as near as any of what's round about, or there'd be a bright edge down every corner) */
+const NOT_IN_FRONT = /* glsl */ `
+  uniform float intensity;
+  uniform sampler2D tDiffuse;
+  uniform highp sampler2D tSeen;
+  uniform highp sampler2D tFelt;
+  uniform vec2 uTexel;
+  uniform float uNear;
+  uniform float uFar;
+  varying vec2 vUv;
+  float away(highp float d) { return uNear * uFar / (uFar - (uFar - uNear) * d); }
+  void main() {
+    vec4 texel = texture2D(tDiffuse, vUv);
+    highp float felt = min(texture2D(tFelt, vUv).r, min(
+      min(texture2D(tFelt, vUv + vec2(uTexel.x, 0.0)).r, texture2D(tFelt, vUv - vec2(uTexel.x, 0.0)).r),
+      min(texture2D(tFelt, vUv + vec2(0.0, uTexel.y)).r, texture2D(tFelt, vUv - vec2(0.0, uTexel.y)).r)));
+    float seen = away(texture2D(tSeen, vUv).r);
+    float front = smoothstep(0.12, 0.4, (away(felt) - seen) / (1.0 + 0.02 * seen));
+    gl_FragColor = vec4(mix(vec3(1.0), texel.rgb, intensity * (1.0 - front)), texel.a);
+  }`;
+
 /** GTAO, minus whatever leftOutOfAO says has no solid surface to shade with */
 class CampusAO extends GTAOPass {
   private readonly eye = new THREE.Vector3();
+  /** (how far off everything in the picture is, whoever's been left out of this included) */
+  constructor(scene: THREE.Scene, camera: THREE.Camera, private readonly seen: () => THREE.Texture | null) {
+    super(scene, camera, 1, 1);
+    Object.assign(this.blendMaterial.uniforms, { tSeen: { value: null }, tFelt: { value: null }, uTexel: { value: new THREE.Vector2(1, 1) }, uNear: { value: 0.1 }, uFar: { value: 1000 } });
+    this.blendMaterial.fragmentShader = NOT_IN_FRONT;
+  }
   /** (its own going over of the whole scene, for the points and the lines in it: they've been left out by then) */
   _overrideVisibility() {}
   render(
@@ -91,6 +120,13 @@ class CampusAO extends GTAOPass {
     deltaTime: number,
     maskActive: boolean,
   ) {
+    const u = this.blendMaterial.uniforms;
+    const { near, far } = this.camera as THREE.PerspectiveCamera;
+    u.tSeen.value = this.seen();
+    u.tFelt.value = this.depthTexture;
+    u.uTexel.value.set(1 / this.width, 1 / this.height);
+    u.uNear.value = near;
+    u.uFar.value = far;
     const hidden = HIDDEN;
     look(this.scene, hidden, this.eye.setFromMatrixPosition(this.camera.matrixWorld));
     // (where everything is, and what there is of it to see, was worked out a moment ago for the picture itself)
@@ -279,13 +315,13 @@ export function ModernEffects({ quality, light, finish, hdr = false, fog = null,
   const foggy = fog !== null;
   const chain = useMemo(() => {
     const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: quality.msaa });
-    if (foggy) target.depthTexture = new THREE.DepthTexture(1, 1, THREE.UnsignedIntType);
+    if (foggy || quality.ao > 0) target.depthTexture = new THREE.DepthTexture(1, 1, THREE.UnsignedIntType);
     const composer = new Chain(gl, target);
     const drawn = new DepthRender(scene, camera);
     composer.addPass(drawn);
     let ao: CampusAO | null = null;
     if (quality.ao > 0) {
-      ao = new CampusAO(scene, camera, 1, 1);
+      ao = new CampusAO(scene, camera, () => drawn.depth);
       ao.updateGtaoMaterial({ radius: 1.4, distanceExponent: 1.6, thickness: 2.2, scale: 1.15, samples: 12, distanceFallOff: 1 });
       ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
       ao.blendIntensity = 0.95;

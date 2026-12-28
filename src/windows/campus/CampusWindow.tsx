@@ -3403,7 +3403,7 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: Win
           </Sheet>
         )}
 
-        {locked && mode === 'walk' && !shooting && <span className="campus-crosshair" aria-hidden />}
+        {locked && mode === 'walk' && !shooting && !fighting && <span className="campus-crosshair" aria-hidden />}
 
         {shooting && (
           <div className="campus-panel campus-photo" role="toolbar" aria-label="Photo mode">

@@ -147,6 +147,9 @@ function Night({ light, modern, full, still }: Props) {
       tier.receiveShadow = tier.castShadow = true;
       const crowd = crowdIn(at, rand, cloth);
       const board = new THREE.Mesh(boardOf(s), lit);
+      // (they're lit from inside: no creases. And seen from behind as they are, they came out as one long black one, right across
+      // anybody stood in front of it)
+      board.userData.noAO = true;
       const pops = new THREE.Points(camerasIn(at, 46, rand), flash);
       pops.frustumCulled = false;
       pops.userData.noAO = true;
@@ -218,7 +221,8 @@ function Night({ light, modern, full, still }: Props) {
     own.uLit.value = 0.02 + 0.06 * night;
     own.uDay.value = 1 - 0.35 * night;
     says.offset.x = still ? 0 : clock.current * 0.012;
-    lit.color.setScalar(0.85 + 0.35 * night);
+    // (at night they're about the brightest thing there is: any more, and they're a glare behind whoever's fighting)
+    lit.color.setScalar(0.85 - 0.5 * night);
     uBeam.value = night * 0.3;
     beam.visible = night > 0.05;
   });
