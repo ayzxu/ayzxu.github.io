@@ -66,6 +66,7 @@ function merge(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
 
 import { floorAt } from './world';
 import { easePose } from './poseEase';
+import { sideOf } from './dust';
 import { CrowdFists } from './fists';
 import { clenched, endScraps, scrapPose } from './scrap';
 import { CHEST, FORE, HIP, NECK, SHIN, SHOULDER, THIGH, UPPER, LYING, fallenTilt, finishPlayer, floorLimbs, limb, poseOf, rise, type Pose } from './crowdPose';
@@ -352,6 +353,7 @@ export function Crowd({ player, walkers, near, still }: Props) {
     fists.begin();
     for (const list of EVERYONE) for (const w of list) {
       if (n >= kit.max) break;
+      if (w.away !== undefined) continue;
       // (up with their car, before asking whether they're in view)
       if (w.aloft) carry(w);
       const far = Math.hypot(w.x - camX, w.z - camZ);
@@ -427,6 +429,19 @@ export function Crowd({ player, walkers, near, still }: Props) {
         lg.shin = sk ? sk.shin : SHIN;
         scrapPose(w, pose, dt, size, lg);
       }
+      // (going to dust, on their feet: they look at their hands)
+      if (w.dust !== undefined && !limp && w.fall === 0 && w.kind !== 'sit') {
+        const u = Math.min(1, w.dust * 3.2);
+        const k = u * u * (3 - 2 * u);
+        for (const a of [pose.armL, pose.armR]) {
+          a.rx += (-0.62 - a.rx) * k;
+          a.rz *= 1 - 0.6 * k;
+          a.bend += (-1.3 - a.bend) * k;
+        }
+        pose.nod += (0.5 - pose.nod) * k;
+        pose.turn *= 1 - k;
+      }
+      const dusty = w.dust ?? w.comes ?? 0;
       if (!w.play && w.react === Act.Throw) {
         // (someone throwing a snowball back: where their hand is, for it to leave from)
         const a = tmp.arms;
@@ -479,6 +494,8 @@ export function Crowd({ player, walkers, near, still }: Props) {
       }
       tmp.base.elements[12] -= from.x;
       tmp.base.elements[14] -= from.z;
+      // (the simple figures: only smaller and smaller)
+      if (dusty && !(human && sk)) tmp.base.scale(tmp.sc.setScalar(Math.max(0.001, 1 - dusty)));
 
       const pants = palette.pants[L.pants];
       const shirt = palette.shirts[L.shirt];
@@ -509,7 +526,7 @@ export function Crowd({ player, walkers, near, still }: Props) {
           human.joint(row, Joint.ForeL + side, tmp.b, x, ay - sk.upper, az);
           joint(tmp.c, tmp.b, 0, -sk.fore, 0, -(l.wrist ?? 0), 0, 0);
           // (closed: there's a fist drawn there instead)
-          if (w.scrap && clenched(w)) {
+          if (w.scrap && clenched(w) && !dusty) {
             fists.put(side, tmp.c, skin);
             tmp.c.scale(TUCKED);
           }
@@ -524,10 +541,10 @@ export function Crowd({ player, walkers, near, still }: Props) {
         if (w.far < 6 && !limp) {
           tmp.v.set(0, 0.13, 0.02).applyMatrix4(tmp.a).toArray((w.head ??= [0, 0, 0]));
         } else if (w.head) w.head = null;
-        human.colours(row, skin, palette.hairs[L.hair], shirt, pants, Math.max(0, (L.girth - 0.92) / 0.22) ** 1.5 * 0.75, L.kit);
+        human.colours(row, skin, palette.hairs[L.hair], shirt, pants, Math.max(0, (L.girth - 0.92) / 0.22) ** 1.5 * 0.75, L.kit, dusty, dusty ? sideOf(w) : 1);
         human.draw(model, far < near ? 0 : far < LOD_MID ? 1 : 2, row);
         if (L.pack >= 0) {
-          tmp.local.makeTranslation(0, ay - 0.24, sk.back - 0.075);
+          tmp.local.makeTranslation(0, ay - 0.24, sk.back - 0.075).scale(tmp.sc.setScalar(Math.max(0.001, 1 - dusty * 1.6)));
           put(kit.pack, packs++, tmp.m.multiplyMatrices(trunk, tmp.local), palette.packs[L.pack]);
         }
         n++;

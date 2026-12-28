@@ -23,11 +23,12 @@
 
 import type * as THREE from 'three';
 import { FightBody, J, CHANNELS, type Drawing, type Place } from './fightBody';
+import { kame } from './kame';
 import type { Rung } from './ladder';
 import { HIP_Y, type Rig } from './runner';
 
 /** One after another on your feet; what the third can be instead; up off them; and in the air, by which way you're holding (none, toward, away, up, and down onto somebody) */
-export type Blow = 'jab' | 'cross' | 'kick' | 'whirl' | 'sweep' | 'rise' | 'nair' | 'fair' | 'bair' | 'uair' | 'dair' | Rush | 'finish' | 'hado' | Rung;
+export type Blow = 'jab' | 'cross' | 'kick' | 'whirl' | 'sweep' | 'rise' | 'nair' | 'fair' | 'bair' | 'uair' | 'dair' | Rush | 'finish' | 'hado' | 'kame' | Rung;
 /** With the button held: one after another after another, for as long as you like */
 export type Rush = 'flickL' | 'flickR' | 'hookR' | 'ribL' | 'ribR' | 'chinL' | 'spun';
 
@@ -123,6 +124,14 @@ export const BUCKLED = drawn({ feet: [0.1, 0.2, -0.26, -0.2], low: 0.27, waist: 
 /** Covered up: both forearms in front of the face, and into the knees */
 export const COVERED = drawn({ feet: [0.14, 0.13, -0.24, -0.15], low: 0.13, waist: [0.24, -0.02, 0], armL: [-1.4, -0.12, -2.0], armR: [-1.34, 0.12, -2.05], head: [0.32, 0.3], turn: -0.35, heel: 0.3 });
 
+/** Out of the way of one: right back from it, over the back foot; down and round to either side, the head off the line of it; or in under it, past them */
+export const DODGES = {
+  back: drawn({ feet: [0.1, 0.13, -0.42, -0.17], low: 0.17, waist: [-0.38, -0.2, 0.04], armL: [-1.15, 0.3, -1.55], armR: [-0.7, -0.4, -1.95], head: [0.3, 0.4], turn: -0.42, tip: -0.2, heel: 0.1 }),
+  left: drawn({ feet: [0.12, 0.34, -0.14, -0.2], low: 0.3, waist: [0.42, 0.3, -0.42], armL: [-1.1, 0.4, -1.75], armR: [-1.0, -0.12, -2.1], head: [-0.22, -0.1], turn: -0.12, roll: -0.16, heel: 0.35 }),
+  right: drawn({ feet: [0.14, 0.2, -0.16, -0.36], low: 0.3, waist: [0.42, -0.45, 0.42], armL: [-1.05, 0.12, -2.05], armR: [-1.05, -0.42, -1.8], head: [-0.22, 0.5], turn: -0.42, roll: 0.16, heel: 0.3 }),
+  on: drawn({ feet: [0.4, 0.14, -0.34, -0.16], low: 0.4, waist: [0.72, -0.25, 0.1], armL: [-0.95, 0.35, -1.85], armR: [-0.85, -0.3, -2.0], head: [-0.45, 0.25], turn: -0.25, tip: 0.12, heel: 0.6 }),
+} as const;
+
 /* The flurry. Squarer on than a jab and a cross, so either hand's as near as the other, and
    what one shoulder does the other undoes */
 const FLICK_L = drawn({ feet: [0.24, 0.11, -0.18, -0.13], low: 0.1, waist: [0.2, -0.5, 0.05], armL: [-1.66, 0.58, -0.05], armR: [-0.62, -0.24, -2.15], head: [0.08, 0.42], turn: -0.3, heel: 0.4 });
@@ -139,6 +148,10 @@ const SLAMMED = drawn({ feet: [0.44, 0.13, -0.3, -0.14], low: 0.2, waist: [0.36,
 /** Both hands, cupped at the hip with something in them; and pushed out in front, the heels of them together (strike.ts puts them on it) */
 const CUPPED = drawn({ feet: [0.3, 0.15, -0.3, -0.2], low: 0.25, waist: [0.3, -0.72, -0.14], armL: [-0.55, -0.35, -1.15], armR: [0.35, -0.3, -1.35], head: [0, 0.95], turn: -0.5, heel: 0.05 });
 const PUSHED = drawn({ feet: [0.42, 0.15, -0.36, -0.18], low: 0.22, waist: [0.32, 0.08, 0], armL: [-1.45, -0.12, -0.25], armR: [-1.45, 0.12, -0.25], head: [-0.02, 0], turn: 0, heel: 0.55 });
+
+/** The same, over nothing: the one knee up and the other leg trailing, and everything wound back round to the hip; and braced behind it */
+const CALLED = drawn({ feet: STOOD, low: 0, waist: [0.34, -0.85, -0.16], armL: [-0.5, -0.38, -1.2], armR: [0.42, -0.32, -1.4], head: [0, 1.0], turn: -0.42, tip: 0.1, legL: [-0.95, 0.16, 1.35, 0.45], legR: [0.32, -0.12, 0.75, 0.75] });
+const LOOSED = drawn({ feet: STOOD, low: 0, waist: [0.24, 0.04, 0], armL: [-1.5, -0.1, -0.12], armR: [-1.5, 0.1, -0.12], head: [-0.06, 0], tip: 0.1, legL: [-0.62, 0.2, 0.95, 0.5], legR: [0.42, -0.18, 0.5, 0.75] });
 
 /* Up through somebody (ladder.ts). Gathered; long and thin, both hands over your head and turning like a drill; and opened out of it, to stop */
 const COILED = drawn({ feet: STOOD, low: 0, waist: [0.4, -0.5, 0], armL: [-0.9, 0.2, -1.9], armR: [-0.7, -0.3, -1.9], head: [-0.35, 0.3], legL: [-1.3, 0.1, 2.0, 0.4], legR: [-0.7, -0.1, 1.9, 0.5] });
@@ -166,6 +179,7 @@ const KEYS: Record<Blow, readonly Key[]> = {
   spun: [[0, SPUN, 32]],
   finish: [[0, LOADED, 24], [0.15, SLAMMED, 27], [0.5, CROSSED, 11], [0.68, GUARD, 11]],
   hado: [[0, CUPPED, 20], [0.302, PUSHED, 38], [0.68, GUARD, 9]],
+  kame: [[0, CALLED, 13], [0.302, LOOSED, 34], [0.62, FLY_IN, 8]],
   kick: [[0, COIL, 22], [0.12, CHAMBER, 27], [0.2, KICK, 34], [0.44, ROUND, 13], [0.6, LANDED, 12]],
   whirl: [[0, COIL, 24], [0.1, WHIRL, 26], [0.74, LANDED, 13]],
   sweep: [[0, DUCKED, 28], [0.09, SWEPT, 32], [0.5, DUCKED, 14], [0.64, GUARD, 12]],
@@ -245,11 +259,14 @@ export function during(blow: Blow, t: number, own = false): { as: Drawing; quick
   // (in your own eyes an uppercut's only that: not your arm going round and round them)
   const spin = own && blow === 'rise' ? undefined : SPINS[blow];
   const flip = FLIPS[blow];
-  if (spin || flip) {
+  // (leant the way it's going, as it's pushed out)
+  const lean = blow === 'kame' && t > 0.3 && t < 0.62 && !own ? Math.max(-0.75, Math.min(0.95, -Math.asin(kame.dy) * 0.8)) : 0;
+  if (spin || flip || lean) {
     turned.j.set(said.as.j);
     turned.feet = said.as.feet;
     if (spin) turned.j[J.Turn] += spin(t);
     if (flip) turned.j[J.Tip] += flip(t);
+    turned.j[J.Tip] += lean;
     said.as = turned;
   }
   return said;

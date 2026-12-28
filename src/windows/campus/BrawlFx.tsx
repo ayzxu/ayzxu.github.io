@@ -7,7 +7,6 @@ import { useEffect, useMemo } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { ARM, BLOWS, brawl, lastOf, type Hit } from './brawl';
-import { splash } from './blood';
 import { getCampusGraphics } from './graphics';
 import { Particles } from './particles';
 import type { PlayerState } from './runner';
@@ -90,7 +89,7 @@ export function BrawlFx({ player }: { player: React.RefObject<PlayerState> }) {
     const trails = [0, 1].map(() => new WingTrail({ n: 90, step: 0.02, life: 0.15, colour: '#fff1da', peak: 0.45, spread: 0.9 }));
     // where each has been, the last few frames: the streak's a curve through them, not a line from one to the next
     const been = [0, 1].map(() => ({ n: 0, p: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] }));
-    return { starMap, ringMap, ringGeo, root, stars, trails, been, sparks: new Particles(160, 0.09, 7), spit: new Particles(90, 0.022, 9), puffs: new Particles(200, 0.26, -0.6), next: 0, clock: 0 };
+    return { starMap, ringMap, ringGeo, root, stars, trails, been, sparks: new Particles(160, 0.09, 7), puffs: new Particles(200, 0.26, -0.6), next: 0, clock: 0 };
   }, []);
   useEffect(
     () => () => {
@@ -104,7 +103,6 @@ export function BrawlFx({ player }: { player: React.RefObject<PlayerState> }) {
       fx.trails.forEach((t) => t.dispose());
       fx.sparks.dispose();
       fx.puffs.dispose();
-      fx.spit.dispose();
     },
     [fx],
   );
@@ -116,14 +114,9 @@ export function BrawlFx({ player }: { player: React.RefObject<PlayerState> }) {
     fx.clock += dt;
     for (const h of brawl.hits.splice(0)) {
       if (brawl.real) {
-        // (in your own eyes, what there'd be: a bit of spit off the far side, and blood, if there's to be any)
-        const n = h.dull ? 0 : Math.round(3 + 10 * h.power);
-        for (let i = 0; i < n; i++) {
-          const a = Math.random() * Math.PI * 2;
-          const on = 0.6 + Math.random() * 2.2;
-          fx.spit.emit(h.x, h.y - 0.04, h.z, h.dx * on - h.dz * Math.cos(a) * 0.8, 0.5 + Math.random() * 0.9, h.dz * on + h.dx * Math.cos(a) * 0.8, WHITE, 0.28, 0.25 + Math.random() * 0.25);
-        }
-        if (!h.dull && h.power >= 0.5) splash(h.x, h.y - 0.05, h.z, h.dx * 1.6, 0.5, h.dz * 1.6, 0.05);
+        // (in your own eyes, what there'd be: a bit of dust beaten out of their clothes)
+        const n = h.dull ? 0 : Math.round(1 + 4 * h.power);
+        for (let i = 0; i < n; i++) fx.puffs.emit(h.x, h.y - 0.04, h.z, h.dx * Math.random() * 0.8, 0.1 + Math.random() * 0.3, h.dz * Math.random() * 0.8, DUST, 0.12, 0.25 + Math.random() * 0.3);
         continue;
       }
       const s = fx.stars[fx.next];
@@ -209,7 +202,6 @@ export function BrawlFx({ player }: { player: React.RefObject<PlayerState> }) {
     }
     fx.sparks.update(dt);
     fx.puffs.update(dt);
-    fx.spit.update(dt);
   });
 
   return (
@@ -219,7 +211,6 @@ export function BrawlFx({ player }: { player: React.RefObject<PlayerState> }) {
       <primitive object={fx.trails[1].mesh} />
       <primitive object={fx.sparks.points} />
       <primitive object={fx.puffs.points} />
-      <primitive object={fx.spit.points} />
     </>
   );
 }

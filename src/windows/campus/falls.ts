@@ -20,16 +20,17 @@ import type { Skeleton } from './humans';
 import { Part, letGo, lyingOf, push, stance, stanceOf, stepRagdoll, tumble, uprightOf, wake, type Around, type Build, type Hull, type Pole, type Ragdoll, type Stance } from './ragdoll';
 import type { PlayerState } from './runner';
 import { sfx } from './sfx';
+import { crater } from './craters';
+import { byCar, byFall, hurt } from './health';
 import { CAR_BODIES, isCarBody } from './sportsCars';
 import { CAR_TYPES, SPORTS, cars, type CarType } from './trafficSim';
 import type { Spec } from './vehicle';
 import { STEP, floorAt, postsNear, roofAt, wallAt, type Post } from './world';
 import { jack } from './carjack';
-import { bleed, struck as wound } from './blood';
 
 /** Someone who's a ragdoll: their body, how it's lying, and how much of how
     they're drawn is that (1, then less and less as they get up) */
-export type Limp = { doll: Ragdoll; now: Stance; weight: number; ridden: number; jolted: number };
+export type Limp = { doll: Ragdoll; now: Stance; weight: number; ridden: number; jolted: number; /** how fast they're coming down (m/s), till they're down */ drop?: number };
 
 /** At most this many at once, and no further from you than this */
 export const MOST = 12;
@@ -272,10 +273,6 @@ function begin(w: Person, s: PlayerState, t: number, sk: Skeleton | null, size: 
   const side = (w.seed * 7.3) % 1 < 0.5 ? -1 : 1;
   const n = speed || 1;
   const turn = (hit.by === 'door' ? 5 : 0.6 + speed * 0.05) * side;
-  // (pulled out of a car, or run into by someone on foot: knocked over, not cut open)
-  if (hit.by === 'ride' || hit.by === 'car') wound(doll, hit.vx * 1.4, hit.vz * 1.4);
-  // (over backwards, for a kick)
-  if (hit.by === 'kick') wound(doll, hit.vx * 0.8, hit.vz * 0.8);
   // (as it comes: nobody's spun over by it)
   if (hit.at !== undefined) {
     tumble(doll, 0, 0.8 * side, 0);
@@ -327,9 +324,11 @@ export function stepFalls(dt: number, t: number, s: PlayerState, lookOf: (w: Per
     const h = l.doll.bodies[0];
     const near = lookAround(h.x, h.z, 1.6 + Math.hypot(h.vx, h.vz) * dt, s);
     if (l.doll.settled || w.react === Act.Down) runOver(w, l, near, dt);
+    const down = -h.vy;
+    if (w.hop > 0.5 && down > 0) l.drop = Math.max(down, l.drop ?? 0);
     stepRagdoll(l.doll, dt, near);
+    if (l.drop && l.doll.thud > 3) into(w, l);
     offTheBonnet(l, near, dt);
-    bleed(l.doll, dt);
     stanceOf(l.doll, l.now);
     follow(w, l);
     if (l.doll.thud > 2.2 && clock - lastThud > 0.07 && w.far < 40) {
@@ -348,6 +347,27 @@ export function stepFalls(dt: number, t: number, s: PlayerState, lookOf: (w: Per
       w.reactT = 0;
     }
   }
+}
+
+/** Down out of the air at this (m/s), they leave a dent: put there by somebody up there with them; and otherwise */
+const DENTS = 7;
+const DENTS_ANYWAY = 14;
+
+/** They've met the ground (or whatever's there) */
+function into(w: Person, l: Limp) {
+  const v = l.drop!;
+  l.drop = 0;
+  if (v > (w.driven ? DENTS : DENTS_ANYWAY) && l.now.y - w.y < 2.2) {
+    const h = l.doll.bodies[0];
+    crater(h.x, h.y - 0.1, h.z, v);
+    // (nor do they skid out of it)
+    for (const b of l.doll.bodies) {
+      b.vx *= 0.35;
+      b.vz *= 0.35;
+    }
+  }
+  hurt(w, byFall(v));
+  w.driven = false;
 }
 
 /** Somebody still in the air, or on their way down, hit again: off they go afresh */
@@ -429,8 +449,8 @@ function runOver(w: Person, l: Limp, near: Around, dt: number) {
       const k = 0.35 + 0.4 * Math.abs(Math.sin(i * 12.9 + w.seed * 78));
       push(l.doll, i, o.vx * v * k + o.fz * side * 1.4, 0.9 + 1.6 * k, o.vz * v * k - o.fx * side * 1.4);
     }
-    wound(l.doll, o.vx, o.vz);
-    sfx('squish', h.x, h.y, h.z, Math.min(1.5, speed / 12));
+    hurt(w, byCar(speed) * 0.6);
+    sfx('bump', h.x, h.y, h.z, Math.min(1.5, speed / 12));
     return;
   }
 }

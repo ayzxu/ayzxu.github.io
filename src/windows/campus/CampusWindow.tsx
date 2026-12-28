@@ -57,6 +57,8 @@ import {
 import { sim } from './sim';
 import { HardToggle } from './HardToggle';
 import { snowOut } from './snowy';
+import { askDodge } from './brawl';
+import { squared, subscribeSquared } from './scrapList';
 import { hardVersion, isHard, setHard, subscribeHard } from './hardMode';
 import { courtNear, endMatch, match, matchInput, rematch, startMatch, subscribeMatch } from './hoopsGame';
 import { HoopsHud } from './HoopsHud';
@@ -632,6 +634,8 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: Win
   const [nearCourt, setNearCourt] = useState<NearCourt>(null);
   // whether there's snow to throw: a click's a snowball, or a punch
   const [snowy, setSnowy] = useState(false);
+  /** somebody's squared up to you */
+  const facedOff = useSyncExternalStore(subscribeSquared, () => squared.on);
   useEffect(() => {
     const id = window.setInterval(() => setSnowy(snowOut()), 400);
     return () => window.clearInterval(id);
@@ -2049,6 +2053,8 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: Win
       case 'KeyQ':
         if (!e.repeat && match.on) matchInput.pass = true;
         if (!e.repeat && tennis.on) tennisInput.q = true;
+        // (on foot, with nothing on: out of the way of whoever's swinging at you)
+        if (!e.repeat && s.mode === 'walk' && !inGame) askDodge();
         return;
       case 'KeyP':
         if (!e.repeat) enterPhoto();
@@ -2134,6 +2140,7 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: Win
         }
       } else if (e.button === 2 && tennis.on) tennisInput.q = true;
       else if (e.button === 2 && (volley.on || spike.on)) lawnInput.alt = true;
+      else if (e.button === 2 && s.mode === 'walk' && !inGame) askDodge();
       return;
     }
     if ((e.target as HTMLElement).tagName !== 'CANVAS') return;
@@ -2299,6 +2306,7 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: Win
             nearCar && race === 'off' && !inGame ? 'E take the car' : nearWheel && race === 'off' && !inGame && !toppling ? 'E ride the Ferris wheel' : '',
             nearPark && !nearCar && race === 'off' && !inGame ? 'E get on a skateboard' : '',
             jetOn && !inGame ? 'Shift in the air to glide' : '',
+            facedOff && !inGame ? 'Q dodge' : '',
             inGame ? 'B leave the game' : nearCourt === 'hoops' && race === 'off' && !nearChess ? 'C dunk contest' : '',
             !inGame && nearCourt && race === 'off' ? `B play ${COURT_NAME[nearCourt]}${hardHere ? ' on hard' : ''} · X hard mode ${hardHere ? 'off' : 'on'}${hasLine(nearCourt) ? ` · N got next` : ''}` : '',
             nearField && kicking === 'off' && race === 'off' && !inGame ? 'K kick a field goal' : '',
@@ -3166,7 +3174,6 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: Win
                           <Toggle label="Clouds" checked={graphics.clouds} onChange={(clouds) => setCampusGraphics({ clouds })} />
                           <Segmented<WaterSetting> label="Water" value={graphics.water} options={WATER_LABEL} onChange={(water) => setCampusGraphics({ water })} />
                           <Toggle label="San Francisco fog" checked={graphics.seaFog} onChange={(seaFog) => setCampusGraphics({ seaFog })} />
-                          <Toggle label="Blood" checked={graphics.blood} onChange={(blood) => setCampusGraphics({ blood })} />
                           <Toggle label="Chat from other people" checked={graphics.chat} onChange={(chat) => setCampusGraphics({ chat })} />
                           <Segmented<FeedSetting> label="Chat and announcements" value={graphics.feed} options={FEED_LABEL} onChange={(feed) => setCampusGraphics({ feed })} />
                           <Toggle label="Highlight replays" checked={graphics.replays} onChange={(replays) => setCampusGraphics({ replays })} />
@@ -3809,10 +3816,7 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: Win
                     <button
                       type="button"
                       className={`mac-button${wants(snowy ? 'Throw' : 'Punch')}`}
-                      onPointerDown={(e) => {
-                        e.preventDefault();
-                        player.current.throwAsk = true;
-                      }}
+                      {...holdKey('KeyF', () => (player.current.throwAsk = true))}
                     >
                       {snowy ? 'Throw' : 'Punch'}
                     </button>
@@ -3831,6 +3835,19 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: Win
                     {jetButton}
                     {rideButton}
                     {takeCarButton}
+                    {/* (last, so none of the others move under your thumb as it comes and goes) */}
+                    {facedOff && !jetOn && (
+                      <button
+                        type="button"
+                        className="mac-button"
+                        onPointerDown={(e) => {
+                          e.preventDefault();
+                          askDodge();
+                        }}
+                      >
+                        Dodge
+                      </button>
+                    )}
                   </>
                 )}
               </div>

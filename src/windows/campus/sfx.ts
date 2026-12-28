@@ -26,6 +26,17 @@ export type SfxKind =
   | 'hadoHit'
   /** up through somebody, and out over the top (ladder.ts; power: how many it's been, each a hair higher than the last) */
   | 'rung'
+  /** someone going to dust (health.ts) */
+  | 'dust'
+  /** someone put into the ground (craters.ts; power: how hard) */
+  | 'crater'
+  /** the kamehameha (kame.ts): gathering, a beat at a time (power: how much there is of it, 0 … 1), let go of (power: how
+      much), and what it does where it ends, a beat at a time */
+  | 'kameGather'
+  | 'kame'
+  | 'kameBurn'
+  /** out of the way of one (dodge.ts): and only just (power 2) */
+  | 'dodge'
   /** someone knocked down, or just jostled */
   | 'knock'
   | 'bump'

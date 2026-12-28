@@ -8,20 +8,29 @@
    your back. Some of your punches they see coming and take on their arms;
    never a kick. Put one of them down enough times and they've had enough: up, and away.
 
+   One in ten of them (scrapList.ts `handy`) is something else. You don't know
+   which till you try it. They're out of the way of most of what you throw
+   before it gets there, and there's one on its way back as they do it; they throw
+   longer ones, with less warning, don't wait their turn, and are back on their feet as
+   soon as they're off them. What beats them is what beats anybody: not being there
+   (dodge.ts). Do it just as one of theirs lands and they go stumbling past, open to
+   whatever you like.
+
    Get far enough off, or onto something, and they let it go.
 
    What they throw are your own blows (brawl.ts BLOWS), a little slower. This is what's in
    their heads and where their feet take them; brawlPose.ts is how it looks, on
    a fightBody.ts of their own, and crowdSim.ts moves them about. */
 
-import { BLOWS, brawl, hitYou, type Blow } from './brawl';
-import { BUCKLED, COVERED, GUARD, PITCHED, REELS, SETTLED, WINDED, WOUND, during, ready } from './brawlPose';
+import { BLOWS, brawl, hitYou, neat, type Blow } from './brawl';
+import { DODGES, BUCKLED, COVERED, GUARD, PITCHED, REELS, SETTLED, WINDED, WOUND, during, ready } from './brawlPose';
 import { Act, cryOut, floored, people, type Person } from './crowdSim';
 import type { Pose } from './crowdPose';
 import type { Legs } from './contact';
 import { FightBody, J, type Drawing, type Place } from './fightBody';
+import { gotAway, missed, type Way } from './dodge';
 import type { PlayerState } from './runner';
-import { fighting, scraps } from './scrapList';
+import { fighting, handy, outOfIt, scraps, setSquared } from './scrapList';
 import { sfx } from './sfx';
 import { sim } from './sim';
 import { knockOff } from './thrown';
@@ -47,6 +56,13 @@ export type Scrap = {
   /** covered up, for this much longer (s); and there's one coming straight back, with no winding up to speak of */
   cover: number;
   counter: boolean;
+  /** getting out of the way of one of yours: how far into it (s), which way, and how long before they can again (s) */
+  slip: number;
+  slipWay: Way;
+  slipIn: number;
+  /** one of theirs has gone by you, and they've gone after it: this much longer to do what you like about it (s) */
+  open: number;
+  went: boolean;
   /** how they're moving (m/s), and which way round you they're going */
   vx: number;
   vz: number;
@@ -77,6 +93,17 @@ const BORED = 11;
 const TEMPO = 0.86;
 /** How likely they are to take a punch on their arms */
 const SEES = { jab: 0.36, cross: 0.28 };
+/** Somebody who can fight: how much of what you throw they're out of the way of, stood there minding their own business, squared
+    up to you, and in the middle of a flurry of them; how long one takes, and how much of it there's nothing to hit; and how soon they can again (s) */
+const SLIPS = { fresh: 0.5, square: 0.7, rush: 0.34 };
+const SLIP = 0.38;
+const SLIP_SAFE = 0.32;
+const SLIP_AGAIN: [number, number] = [0.75, 1.5];
+/** They're quicker about it, and they've more in them */
+const HANDY_TEMPO = 1.06;
+const HANDY_GRIT = 5;
+/** How long somebody who's missed you's open for (s) */
+const OPENS = 1.35;
 /** This near to letting one go (s), a punch won't stop it */
 const SET = 0.2;
 
@@ -98,7 +125,7 @@ const couldFight = (w: Person) => w.kind !== 'sit' && !w.play && !w.busk && !w.a
 function scrapOf(w: Person): Scrap {
   if (!w.scrap) {
     w.scrap = {
-      angry: false, grit: 0, beaten: false, mode: 'square', wait: 1, quiet: 0, combo: [], i: 0, bt: 0, landed: false, wind: 0, dash: 0, cover: 0, counter: false,
+      angry: false, grit: 0, beaten: false, mode: 'square', wait: 1, quiet: 0, combo: [], i: 0, bt: 0, landed: false, wind: 0, dash: 0, cover: 0, counter: false, slip: 9, slipWay: 'back', slipIn: 0, open: 0, went: false,
       vx: 0, vz: 0, ring: Math.random() < 0.5 ? 1 : -1, turnIn: 1, px: 0, pz: 0, pt: 9, body: new FightBody(), left: 0,
     };
     scraps.push(w);
@@ -108,7 +135,8 @@ function scrapOf(w: Person): Scrap {
 
 function rile(w: Person) {
   const sc = scrapOf(w);
-  Object.assign(sc, { angry: true, beaten: false, grit: Math.random() < 0.5 ? 1 : 0, wait: rand(0.25, 0.8), quiet: 0, mode: 'square' });
+  const good = handy(w);
+  Object.assign(sc, { angry: true, beaten: false, grit: good ? HANDY_GRIT : Math.random() < 0.5 ? 1 : 0, wait: good ? rand(0.1, 0.35) : rand(0.25, 0.8), quiet: 0, mode: 'square' });
 }
 
 /** They've been hit (`down`: and sent flying). Do they mind? */
@@ -126,7 +154,7 @@ export function hitScrap(w: Person, down: boolean) {
   sc.pz = w.vz;
   sc.pt = 0;
   w.vx = w.vz = 0;
-  if (fresh && fighting() < MOST && Math.random() < SPIRIT) {
+  if (fresh && (handy(w) || (fighting() < MOST && Math.random() < SPIRIT))) {
     rile(w);
     // and whoever's with them
     for (const o of people) {
@@ -139,7 +167,7 @@ export function hitScrap(w: Person, down: boolean) {
       o.reactT = 0;
     }
   } else if (sc.angry) {
-    sc.wait = Math.max(sc.wait, rand(0.3, 0.7));
+    sc.wait = Math.max(sc.wait, handy(w) ? rand(0.12, 0.3) : rand(0.3, 0.7));
     if (down && --sc.grit < 0) {
       sc.angry = false;
       sc.beaten = true;
@@ -151,6 +179,42 @@ export function hitScrap(w: Person, down: boolean) {
 export function hangBack(kicked: boolean) {
   pause = Math.max(pause, kicked ? rand(1.1, 1.7) : 0.6);
 }
+
+/** You've started something at them. Somebody who can fight sees it coming, more often than not, and isn't there */
+export function reads(w: Person, s: PlayerState, rush: boolean) {
+  if (!handy(w) || !couldFight(w) || w.hp === 0 || (w.react !== Act.Fight && w.react !== Act.None && w.react !== Act.Shake)) return;
+  // (not from behind them)
+  if (Math.sin(w.yaw) * (s.x - w.x) + Math.cos(w.yaw) * (s.z - w.z) < 0) return;
+  const had = w.scrap?.angry;
+  const sc = scrapOf(w);
+  if (sc.slipIn > 0 || sc.mode === 'throw' || Math.random() > (rush ? SLIPS.rush : had ? SLIPS.square : SLIPS.fresh)) return;
+  if (!had) {
+    rile(w);
+    w.react = Act.Fight;
+    w.reactT = 0;
+  }
+  const roll = Math.random();
+  Object.assign(sc, { slip: 0, slipWay: roll < 0.4 ? 'back' : roll < 0.7 ? 'left' : 'right', slipIn: SLIP + rand(...SLIP_AGAIN), wait: 0, counter: true, cover: 0, quiet: 0 });
+  // (and it's their go)
+  turn = w;
+  pause = 0;
+  sfx('dodge', w.x, w.y + 1, w.z, 0.7);
+}
+
+/** There's nothing there to hit, just now */
+export const slipped = (w: Person) => !!w.scrap && w.scrap.slip < SLIP_SAFE;
+
+/** One of theirs has gone by you, and they've gone with it */
+function overreach(w: Person, sc: Scrap, ux: number, uz: number) {
+  Object.assign(sc, { open: OPENS, mode: 'square', px: ux * 5.2, pz: uz * 5.2, pt: 0, wait: rand(0.5, 1), counter: false, cover: 0 });
+  w.rocked = { side: Math.random() < 0.5 ? 1 : -1, hard: 1, front: -1, reels: OPENS, legs: false };
+  w.react = Act.Stagger;
+  w.reactT = 0;
+  if (turn === w) turn = null;
+  pause = Math.max(pause, 1.1);
+}
+/** Wide open: they went for you, and you weren't there */
+export const isOpen = (w: Person) => (w.scrap?.open ?? 0) > 0;
 
 /** Whether they take this one on their arms (asked as it gets to them) */
 export function covers(w: Person): boolean {
@@ -174,9 +238,7 @@ export function setOnIt(w: Person): boolean {
 
 /** Nothing more to it */
 function drop(w: Person) {
-  const i = scraps.indexOf(w);
-  if (i >= 0) scraps.splice(i, 1);
-  w.scrap = null;
+  outOfIt(w);
   if (turn === w) turn = null;
 }
 
@@ -202,7 +264,17 @@ function calm(w: Person) {
 
 const COMBOS: readonly (readonly Blow[])[] = [['jab'], ['jab', 'cross'], ['jab', 'cross', 'kick'], ['cross']];
 const ODDS = [0.28, 0.3, 0.27, 0.15];
-function pickCombo(): readonly Blow[] {
+/** and somebody who can fight's */
+const HANDY: readonly (readonly Blow[])[] = [
+  ['jab', 'cross', 'kick'],
+  ['jab', 'jab', 'cross', 'kick'],
+  ['flickL', 'flickR', 'ribL', 'hookR', 'kick'],
+  ['cross', 'hookR', 'finish'],
+  ['jab', 'ribR', 'chinL', 'spun', 'kick'],
+  ['sweep'],
+];
+function pickCombo(good: boolean): readonly Blow[] {
+  if (good) return HANDY[Math.floor(Math.random() * HANDY.length)];
   let r = Math.random();
   for (let i = 0; i < COMBOS.length; i++) if ((r -= ODDS[i]) <= 0) return COMBOS[i];
   return COMBOS[0];
@@ -210,6 +282,7 @@ function pickCombo(): readonly Blow[] {
 
 /** All of them on by dt (stepBrawl, before the crowd's moved). `able`: you're on your feet, with nothing else going on */
 export function stepScraps(s: PlayerState, dt: number, able: boolean) {
+  setSquared(able && bothered());
   if (!scraps.length || dt <= 0) return;
   pause -= dt;
   for (const w of [...scraps]) {
@@ -222,6 +295,10 @@ export function stepScraps(s: PlayerState, dt: number, able: boolean) {
     sc.pt += dt;
     sc.quiet += dt;
     sc.cover = Math.max(0, sc.cover - dt);
+    sc.slip += dt;
+    sc.slipIn = Math.max(0, sc.slipIn - dt);
+    sc.open = Math.max(0, sc.open - dt);
+    const good = handy(w);
     const dx = s.x - w.x;
     const dz = s.z - w.z;
     const d = Math.hypot(dx, dz) || 1e-3;
@@ -255,6 +332,15 @@ export function stepScraps(s: PlayerState, dt: number, able: boolean) {
     }
 
     const [ux, uz] = [dx / d, dz / d];
+    if (sc.slip < SLIP) {
+      // (out of the way of it: back, or round to one side)
+      const u = sc.slip / SLIP;
+      const v = ((sc.slipWay === 'back' ? 1.25 : 1.1) * 3 * (1 - u) * (1 - u)) / SLIP;
+      const side = sc.slipWay === 'back' ? 0 : sc.slipWay === 'left' ? 1 : -1;
+      sc.vx = (side ? uz * side + ux * 0.12 : -ux) * v;
+      sc.vz = (side ? -ux * side + uz * 0.12 : -uz) * v;
+      continue;
+    }
     let tx = 0;
     let tz = 0;
     let grip = 7;
@@ -269,7 +355,8 @@ export function stepScraps(s: PlayerState, dt: number, able: boolean) {
         sc.turnIn = rand(1.1, 2.6);
         if (Math.random() < 0.6) sc.ring = sc.ring > 0 ? -1 : 1;
       }
-      const ready = able && !s.thrown && sc.wait <= 0 && pause <= 0 && (!turn || turn === w);
+      // (somebody who can fight doesn't wait their turn)
+      const ready = able && !s.thrown && sc.wait <= 0 && (good || (pause <= 0 && (!turn || turn === w)));
       if (ready) turn = w;
       const want = s.thrown ? OFF + 0.6 : ready ? IN : OFF;
       const along = clamp((d - want) * 3, -1.5, d > 4 ? 4.8 : d > 2.4 ? 3 : ready ? 2.2 : 1.3);
@@ -277,7 +364,7 @@ export function stepScraps(s: PlayerState, dt: number, able: boolean) {
       tx = ux * along + uz * round;
       tz = uz * along - ux * round;
       if (ready && d < IN + 0.32 && sc.cover <= 0 && Math.abs(s.y - w.y) < 0.9) {
-        Object.assign(sc, { mode: 'throw', combo: pickCombo(), i: 0, bt: 0, landed: false, wind: sc.counter ? 0.1 : rand(0.3, 0.42), dash: 0, counter: false });
+        Object.assign(sc, { mode: 'throw', combo: pickCombo(good), i: 0, bt: 0, landed: false, went: false, wind: sc.counter ? 0.1 : good ? rand(0.2, 0.3) : rand(0.3, 0.42), dash: 0, counter: false });
       }
     }
     // (and not through each other)
@@ -315,33 +402,46 @@ function throwing(s: PlayerState, w: Person, sc: Scrap, d: number, ux: number, u
   const blow = sc.combo[sc.i];
   const m = BLOWS[blow];
   const was = sc.bt;
-  sc.bt += dt * TEMPO;
+  const good = handy(w);
+  const tempo = good ? HANDY_TEMPO : TEMPO;
+  sc.bt += dt * tempo;
+  // (you were there a moment ago)
+  if (!sc.landed && !sc.went && !s.thrown && missed() && sc.bt >= m.hit[0] - 0.03 && was < m.hit[1] && d < m.reach + 2) {
+    sc.went = true;
+    if (gotAway(s)) {
+      neat();
+      overreach(w, sc, ux, uz);
+      return 0;
+    }
+  }
   if (!sc.landed && !s.thrown && sc.bt >= m.hit[0] && was < m.hit[1]) {
     const facing = Math.abs(wrap(Math.atan2(ux, uz) - w.yaw));
     if (d < m.reach + 0.24 && facing < 0.7 && s.y - w.y < 0.75 && w.y - s.y < 1 && hitYou(s, blow, ux, uz)) {
       sc.landed = true;
       sc.quiet = 0;
-      if (blow === 'kick') {
-        knockOff(s, 7.4, ux, uz, 5.2);
+      if (m.send) {
+        // (off your feet, however it was: out from under you, or right across the grass)
+        const [out, up] = blow === 'sweep' ? [3.2, 4] : blow === 'finish' ? [9, 5.6] : [7.4, 5.2];
+        knockOff(s, out, ux, uz, up);
         cryOut(w, 4);
         won(w);
       }
     }
   }
-  const more = !s.thrown && sc.i + 1 < sc.combo.length && (sc.combo[sc.i + 1] !== 'kick' || sc.landed);
+  const more = !s.thrown && sc.i + 1 < sc.combo.length && (!BLOWS[sc.combo[sc.i + 1]].send || sc.landed || good);
   if (more && sc.bt >= m.next) {
     sc.i++;
     sc.bt = 0;
-    sc.landed = false;
+    sc.landed = sc.went = false;
     sc.dash = clamp(d - BLOWS[sc.combo[sc.i]].near, -0.1, 0.8);
-    sfx('swing', w.x, w.y + 1.3, w.z, sc.combo[sc.i] === 'kick' ? 1.2 : 0.8);
+    sfx('swing', w.x, w.y + 1.3, w.z, BLOWS[sc.combo[sc.i]].send ? 1.2 : 0.8);
   } else if (sc.bt >= m.len) {
     sc.mode = 'square';
-    sc.wait = rand(0.7, 1.7);
+    sc.wait = good ? rand(0.3, 0.85) : rand(0.7, 1.7);
     pause = rand(0.15, 0.5);
     if (turn === w) turn = null;
   }
-  return (sc.dash / m.in) * stride(sc.bt / m.in) * TEMPO;
+  return (sc.dash / m.in) * stride(sc.bt / m.in) * tempo;
 }
 
 /** You're on your back: that'll do, for some of them; and the rest give you a moment */
@@ -351,7 +451,8 @@ function won(w: Person) {
     o.scrap!.wait = rand(1.2, 2.2);
     if (o !== w && Math.random() < 0.5) calm(o);
   }
-  if (Math.random() < 0.55) w.scrap!.quiet = BORED - 1.6;
+  // (somebody who can fight isn't done with you)
+  if (Math.random() < 0.55 && !handy(w)) w.scrap!.quiet = BORED - 1.6;
 }
 
 /* --- How they're drawn ---------------------------------------------------------------------------- */
@@ -382,6 +483,11 @@ function doing(w: Person, sc: Scrap): typeof want | null {
     return fresh || sc.angry ? want : null;
   }
   if (!sc.angry || w.react !== Act.Fight) return null;
+  if (sc.slip < SLIP) {
+    want.as = DODGES[sc.slipWay];
+    want.quick = 30;
+    return want;
+  }
   if (sc.mode === 'throw') {
     if (sc.wind > 0) {
       want.as = WOUND;
