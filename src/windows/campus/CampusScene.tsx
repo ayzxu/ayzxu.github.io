@@ -60,8 +60,6 @@ import { IDLE, isCraft, stepCraft, type CraftInput } from './craft';
 import { craftEyes, poseOnCraft } from './craftRig';
 import { Crowd } from './Crowd';
 import { Shatter } from './Shatter';
-import { Blood } from './Blood';
-import { bleed, struck } from './blood';
 import { Buskers } from './Buskers';
 import { Sound } from './Sound';
 import { sfx } from './sfx';
@@ -157,11 +155,17 @@ import { letGoOf, strike } from './strike';
 import { armsLength, brawl, brawlPush, dazed, pull, squaredUp, stepBrawl, upNext } from './brawl';
 import { BrawlFx } from './BrawlFx';
 import { HadoFx } from './HadoFx';
+import { KameFx } from './KameFx';
+import { kameKick, showKame } from './kame';
+import { DustFx } from './DustFx';
+import { CraterFx } from './CraterFx';
+import { holed } from './craterGround';
 import './lightsOut';
 import { drawnAt } from './keepUp';
 import { LadderFx } from './LadderFx';
 import { RushFx } from './RushFx';
-import { PITCHED, REELS, RigFight, TOUCHED, during, opens, ready } from './brawlPose';
+import { dodge, dodging } from './dodge';
+import { DODGES, PITCHED, REELS, RigFight, TOUCHED, during, opens, ready } from './brawlPose';
 import type { Drawing } from './fightBody';
 import { bothered } from './scrap';
 import { Fists } from './fists';
@@ -398,6 +402,9 @@ export default function CampusScene({
         <RushFx />
         <LadderFx />
         <HadoFx />
+        <KameFx player={player} />
+        <DustFx light={light} />
+        <CraterFx light={light} still={reducedMotion} />
         <Trial />
         <Pushers player={player} />
         <FieldGoal />
@@ -413,7 +420,6 @@ export default function CampusScene({
       <ContestStep player={player} />
       <DunkCast />
       <DunkHall modern={modern} full={Math.min(1, quality.crowd / 200)} gloss={!modern || quality.ao <= 0 ? 0 : quality.ao >= 1 ? 1024 : 640} still={reducedMotion} />
-      <Blood on={graphics.blood} />
       <Replays on={graphics.replays} />
       <CarDamage player={player} light={light} spec={spec} modern={modern} />
       <Waters player={player} setting={graphics.water} modern={modern} still={reducedMotion} light={light} />
@@ -789,7 +795,7 @@ export function Ground({ modern, fine = true }: { modern: boolean; fine?: boolea
     patchGroundMaterial(m, pal.ground, modern, fine);
     // (from a distance, the campus as it is from the air: aerialFar.ts)
     if (modern) aerialFarPatch(m, 'aerial-far', 'diffuseColor.rgb = ground;');
-    return m;
+    return holed(m);
   }, [pal, modern, fine]);
   // the paths and lots score, wear and (in winter) clear themselves in the
   // modern look; flat colours suit the 1-bit one
@@ -800,7 +806,7 @@ export function Ground({ modern, fine = true }: { modern: boolean; fine?: boolea
       patchPathMaterial(p);
       patchLotMaterial(l);
     }
-    return [p, l];
+    return [holed(p), holed(l)];
   }, [modern]);
   useEffect(
     () => () => {
@@ -1667,6 +1673,7 @@ function yourMove(s: PlayerState): { as: Drawing; quick: number } | null {
     if (h.t < 0.15) return { as: from > 0 ? PITCHED : REELS[h.blow][h.side > 0 ? 0 : 1], quick: 24 };
     return ready(sim.time);
   }
+  if (dodging()) return { as: DODGES[dodge.way], quick: dodge.t < 0.2 ? 32 : 15 };
   if (brawl.on) {
     const d = during(brawl.blow, brawl.t, brawl.real);
     // (it's landed, and there's another to come: on the way to that already, and not back to where it started first)
@@ -1814,8 +1821,6 @@ function Runner({
     if (s.thrown && !s.thrown.doll && s.mode === 'walk') {
       const near = Math.hypot(rig.root.position.x - s.x, rig.root.position.z - s.z) < 2.5 && Math.abs(rig.root.position.y - s.y) < 2.5;
       comeOff(s.thrown, buildOfRig(rig), near ? stanceOfRig(rig) : stood(s), s.y);
-      // (into a wall hurts; off a board it's the ground that does)
-      if (s.thrown.how === 'wall' && s.thrown.doll) struck(s.thrown.doll, s.thrown.dx * s.thrown.speed, s.thrown.dz * s.thrown.speed);
     }
     const boarding = s.mode === 'ride' && !!s.boarding;
     // (what you're on: your own ride, or a car you took, a sports car's
@@ -2006,7 +2011,7 @@ function Runner({
       }
     }
     // (a fist, to their face: in your own eyes, once you're stood under them)
-    fight.palms = brawl.on && brawl.blow === 'hado';
+    fight.palms = brawl.on && (brawl.blow === 'hado' || brawl.blow === 'kame');
     if (!fight.showing) letGoOf();
     else if (!ownEyes.current) strike(rig, s.x, s.z, dt);
     // (another throw, before the arm's back from the last one or not: up from where it is)
@@ -3187,7 +3192,7 @@ function Walker({ player, graphics, spec: garageSpec, reducedMotion, onPlace, on
         if (s.speed > 0.35) turnTo(Math.atan2(-s.vx, -s.vz), turns, gathers, most);
       } else if (eyes && over.current.key === 'walk eyes' && !over.current.on) s.facing = s.yaw;
       // (round to them as smoothly as anything else)
-      else if ((brawl.on || dazed()) && !thrown) turnTo(brawl.face, 17, 260);
+      else if ((brawl.on || dazed() || dodging()) && !thrown) turnTo(brawl.face, 17, 260);
       else if (eyes || s.throwT < 0.3) turnTo(s.yaw, 18);
       else if (s.airborne) {
         if (s.speed > 0.35) turnTo(Math.atan2(-s.vx, -s.vz), 11);
@@ -3196,7 +3201,6 @@ function Walker({ player, graphics, spec: garageSpec, reducedMotion, onPlace, on
         s.facing = thrown.facing;
         stepThrown(s, dt, (x, z, reach) => lookAround(x, z, reach, null), (x, z, y) => isFree(x, z, 0.38, y), eager);
         const thud = thrown.phase !== 'up' && thrown.doll ? thrown.doll.thud : 0;
-        if (thrown.phase !== 'up' && thrown.doll) bleed(thrown.doll, dt);
         if (thud > 2) sfx('land', s.x, s.y, s.z, Math.min(1.5, thud / 6));
       }
       s.turnRate = dt > 0 ? wrap(s.facing - before) / dt : 0;
@@ -3314,7 +3318,9 @@ function Walker({ player, graphics, spec: garageSpec, reducedMotion, onPlace, on
         if (gl.on) chase(camera, s, s.y + 1.2, s.zoom + 1.2 + Math.min(gl.speed, 60) * 0.075, dt, 9);
         else {
           const near = shoulder(s.zoom, graphics.fov, (camera as THREE.PerspectiveCamera).aspect);
-          chase(camera, s, s.y + 1.75 - near.down - dip * 0.03, s.zoom + Math.min(s.speed, 24) * (0.1 - 0.05 * near.in), dt, s.airborne ? 4 : 10 + 4 * near.in, near.side);
+          // (out to one side and back a bit, to see past yourself, with both hands full of it: kame.ts)
+          const wide = showKame(dt);
+          chase(camera, s, s.y + 1.75 - near.down - dip * 0.03 + 0.25 * wide, s.zoom + Math.min(s.speed, 24) * (0.1 - 0.05 * near.in) + 0.9 * wide, dt, s.airborne ? 4 : 10 + 4 * near.in, near.side + (1.35 - near.side) * wide);
         }
         if (b.amount > 0.001) camera.rotateZ(sway * 0.005);
       }
@@ -3325,7 +3331,7 @@ function Walker({ player, graphics, spec: garageSpec, reducedMotion, onPlace, on
         ? 0
         : gl.on
         ? THREE.MathUtils.clamp((gl.speed - 12) * 0.42, 0, 22) + gl.boost * 6
-        : THREE.MathUtils.smoothstep(s.speed, RUN, SPRINT) * 9 - brawl.punch * 4 + jet.thrust * 4 + THREE.MathUtils.clamp((s.speed - SPRINT) * 0.45, 0, 20);
+        : THREE.MathUtils.smoothstep(s.speed, RUN, SPRINT) * 9 - brawl.punch * 4 + kameKick() + jet.thrust * 4 + THREE.MathUtils.clamp((s.speed - SPRINT) * 0.45, 0, 20);
     } else if (riding) {
       syncRider(s);
       const r = s.ride;

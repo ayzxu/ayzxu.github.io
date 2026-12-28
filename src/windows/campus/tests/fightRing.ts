@@ -1,10 +1,10 @@
 /* A fight on open grass, the way the scene runs one: you (standing there, or hitting back) and up to three people. */
-import { armsLength, askBlow, brawl, brawlPush, endBrawl, pull, stepBrawl } from '../brawl';
+import { BLOWS, armsLength, askBlow, askDodge, brawl, brawlPush, endBrawl, pull, stepBrawl } from '../brawl';
 import { Act, people, populate, stepCrowd, type Person } from '../crowdSim';
 import { clearFalls, lookAround, stepFalls } from '../falls';
 import { initialPlayer, type PlayerState } from '../runner';
 import { endScraps } from '../scrap';
-import { scraps } from '../scrapList';
+import { handy, scraps } from '../scrapList';
 import { stepThrown } from '../thrown';
 import { groundAt, isFree } from '../world';
 import { mulberry, restoreRandom, seedRandom } from './seeded';
@@ -14,13 +14,20 @@ const [X, Z] = [-140, 128];
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** You on open lawn, with `n` people stood in front of you and nobody else about */
-export function ring(seed: number, n = 1): { s: PlayerState; them: Person[] } {
+/** Somebody's seed who can really fight, or one of the other nine */
+export function seedOf(good: boolean, i = 0): number {
+  for (let k = 1 + i * 7; ; k++) if (handy({ seed: (k * 0.0137) % 1 } as Person) === good) return (k * 0.0137) % 1;
+}
+
+export function ring(seed: number, n = 1, good = false): { s: PlayerState; them: Person[] } {
   seedRandom(seed);
   populate(30, X, Z);
   const s = initialPlayer();
   Object.assign(s, { x: X, z: Z, y: groundAt(X, Z), yaw: 0.3, facing: 0.3 });
   const them = people.filter((p) => p.kind === 'stand' && !p.play && !p.busk && !p.aloft).slice(0, n);
   people.splice(0, people.length, ...them);
+  // (nobody who can really fight, unless that's who's asked for)
+  them.forEach((p, i) => (p.seed = seedOf(good, i)));
   them.forEach((p, i) => stand(s, p, i ? 2.6 : 1.2, i === 1 ? 1.2 : i === 2 ? -1.2 : 0));
   endBrawl();
   endScraps();
@@ -32,7 +39,7 @@ export function ring(seed: number, n = 1): { s: PlayerState; them: Person[] } {
 export function stand(s: PlayerState, p: Person, d: number, side = 0) {
   const x = s.x - Math.sin(s.yaw) * d + Math.cos(s.yaw) * side;
   const z = s.z - Math.cos(s.yaw) * d - Math.sin(s.yaw) * side;
-  Object.assign(p, { home: [x, z, 0], rx: x, rz: z, ox: 0, oz: 0, x, z, y: groundAt(x, z), hop: 0, vx: 0, vz: 0, vy: 0, react: Act.None, reactT: 0, fall: 0, limp: null, struck: null, rocked: null, scrap: null, far: d, yaw: Math.atan2(s.x - x, s.z - z) });
+  Object.assign(p, { home: [x, z, 0], rx: x, rz: z, ox: 0, oz: 0, x, z, y: groundAt(x, z), hop: 0, vx: 0, vz: 0, vy: 0, react: Act.None, reactT: 0, fall: 0, limp: null, struck: null, rocked: null, scrap: null, hp: undefined, left: undefined, dust: undefined, away: undefined, far: d, yaw: Math.atan2(s.x - x, s.z - z) });
 }
 
 export function clearRing() {
@@ -74,15 +81,17 @@ export function frame(s: PlayerState, able = true) {
 
 export type Bout = { /** how many ever put their hands up */ fought: number; hits: number; downs: number; secs: number; /** the most of them ever swinging at once */ atOnce: number; over: boolean };
 
-/** All of it, from your first punch. `how`: stood there taking it, or hitting back, now and then stepping out of the way */
-export function bout(seed: number, how: 'stands' | 'fights', n = 3, most = 40): Bout {
-  const { s } = ring(seed, n);
+/** All of it, from your first punch. `how`: stood there taking it; or hitting back, now and then stepping out of the way; or
+    dodging them as they come, and making something of it. `good`: with those who can really fight */
+export function bout(seed: number, how: 'stands' | 'fights' | 'dodges', n = 3, most = 40, good = false): Bout {
+  const { s } = ring(seed, n, good);
   const r = mulberry(seed + 99);
   const out: Bout = { fought: 0, hits: 0, downs: 0, secs: 0, atOnce: 0, over: false };
   const seen = new Set<Person>();
   let hurt = 9;
   let down = false;
   let click = 0.3;
+  let saw = false;
   askBlow();
   for (; out.secs < most; out.secs += DT) {
     const angry = scraps.filter((p) => p.scrap!.angry);
@@ -93,7 +102,11 @@ export function bout(seed: number, how: 'stands' | 'fights', n = 3, most = 40): 
     }
     const wind = angry.some((p) => p.scrap!.mode === 'throw' && p.scrap!.wind > 0 && p.scrap!.wind < 0.25);
     out.atOnce = Math.max(out.atOnce, angry.filter((p) => p.scrap!.mode === 'throw').length);
-    if (how === 'fights' && !s.thrown && angry.length && (click -= DT) <= 0 && !wind) {
+    // (as soon as anybody would see it; and not always)
+    const coming = angry.some((p) => p.scrap!.mode === 'throw' && !p.scrap!.landed && (p.scrap!.wind > 0 ? p.scrap!.wind < 0.03 : p.scrap!.bt < BLOWS[p.scrap!.combo[p.scrap!.i]].hit[0] - 0.02));
+    if (how === 'dodges' && coming && !saw && r() < 0.8) askDodge();
+    saw = coming;
+    if (how !== 'stands' && !s.thrown && angry.length && (click -= DT) <= 0 && !(how === 'dodges' ? coming : wind)) {
       askBlow();
       click = 0.2 + r() * 0.14 + (r() < 0.12 ? 0.6 : 0);
     }

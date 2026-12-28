@@ -71,8 +71,6 @@ export type CampusGraphics = {
   hdr: boolean;
   /** the map in the corner */
   radar: boolean;
-  /** splashes of it when someone's run over, or you come off something */
-  blood: boolean;
   /** a game's best plays, shown again */
   replays: boolean;
   /** what other people on the campus say, over their heads */
@@ -186,10 +184,6 @@ export const sensitivityScale = (v: number) => Math.pow(4, (v - 0.5) * 2);
 export const brightnessScale = (v: number) => 0.62 + 0.76 * v;
 
 const KEY = 'andyos-campus-v1';
-/** Saved along with the settings. They're all kept together, so ones from
-    before blood was off by default (no version) have it on whether or not
-    anyone chose that: they start again with it off. */
-const VERSION = 2;
 
 /** Whether a touch screen's the main way in */
 const defaultsPhone = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
@@ -241,7 +235,6 @@ function defaults(): CampusGraphics {
     fpsCap: 0,
     hdr: false,
     radar: true,
-    blood: false,
     chat: true,
     feed: 'all',
     replays: true,
@@ -257,7 +250,7 @@ const bool = (v: unknown, d: boolean) => (typeof v === 'boolean' ? v : d);
 function load(): CampusGraphics {
   const base = defaults();
   try {
-    const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Record<keyof CampusGraphics | 'version', unknown>>;
+    const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Record<keyof CampusGraphics, unknown>>;
     const quality = startingQuality({ quality: saved.quality, qualityAuto: saved.qualityAuto, qualityCap: saved.qualityCap }, base.quality, defaultsPhone());
     return {
       ...quality,
@@ -282,7 +275,6 @@ function load(): CampusGraphics {
       fpsCap: FPS_CAPS.find((n) => n === saved.fpsCap) ?? base.fpsCap,
       hdr: bool(saved.hdr, base.hdr),
       radar: bool(saved.radar, base.radar),
-      blood: saved.version === VERSION ? bool(saved.blood, base.blood) : base.blood,
       chat: bool(saved.chat, base.chat),
       feed: FEED_SETTINGS.find((f) => f === saved.feed) ?? base.feed,
       replays: bool(saved.replays, base.replays),
@@ -316,7 +308,6 @@ export function resetViewSettings() {
     fpsCap: d.fpsCap,
     hdr: d.hdr,
     radar: d.radar,
-    blood: d.blood,
     chat: d.chat,
     feed: d.feed,
     replays: d.replays,
@@ -333,7 +324,7 @@ export function getCampusGraphics(): CampusGraphics {
 export function setCampusGraphics(patch: Partial<CampusGraphics>) {
   current = { ...current, ...patch };
   try {
-    localStorage.setItem(KEY, JSON.stringify({ ...current, version: VERSION }));
+    localStorage.setItem(KEY, JSON.stringify(current));
   } catch {
     /* private mode: keep it for this visit only */
   }

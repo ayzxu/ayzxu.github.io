@@ -9,6 +9,7 @@ import { ARM, BLOWS, brawl, faceOf } from './brawl';
 import { reachRig } from './contact';
 import type { Blow } from './brawlPose';
 import { hado } from './hado';
+import { kame } from './kame';
 import type { Rig } from './runner';
 
 /** How far back a head goes with it, hit (m) */
@@ -107,11 +108,40 @@ function cup(rig: Rig, want: number[]) {
   if (t < BLOWS.hado.hit[0]) Object.assign(hado, { x: at.x + fx * 0.06 * k, y: at.y, z: at.z + fz * 0.06 * k });
 }
 
+/** Both hands again, up in the air (kame.ts): round it at your hip, and out behind it, whichever way that is */
+function hold(rig: Rig, want: number[]) {
+  const { face, t, real } = brawl;
+  const [fx, fz] = [-Math.sin(face), -Math.cos(face)];
+  const [rx, rz] = [Math.cos(face), -Math.sin(face)];
+  const k = ease(0.305, 0.4, t);
+  rig.root.updateMatrixWorld(true);
+  rig.shoulder[0].getWorldPosition(from);
+  rig.shoulder[1].getWorldPosition(goal);
+  const mid = from.add(goal).multiplyScalar(0.5);
+  const hip = rig.root.position;
+  // (from down by your right hip; or where you can see it, in your own eyes)
+  const at = { x: mid.x + kame.dx * 0.6, y: mid.y + kame.dy * 0.6, z: mid.z + kame.dz * 0.6 };
+  const [ahead, aside, high] = real ? [0.52, 0.2, 1.36] : [-0.02, 0.32, 0.98];
+  at.x += (hip.x + fx * ahead + rx * aside - at.x) * (1 - k);
+  at.y += (hip.y + high - at.y) * (1 - k);
+  at.z += (hip.z + fz * ahead + rz * aside - at.z) * (1 - k);
+  const size = 0.07 + 0.09 * kame.power;
+  for (const i of [0, 1] as const) {
+    const side = i ? 1 : -1;
+    const round = side * (0.03 + size) * (1 - k);
+    const [f, r, u] = [side * -0.05 * (1 - k), side * 0.06 * k + (real ? round : 0), real ? -0.05 * (1 - k) : -round + side * -0.02 * k];
+    Object.assign(arms[i], { x: at.x + fx * f + rx * r, y: at.y + u, z: at.z + fz * f + rz * r });
+    want[i] = ease(0, 0.22, t) * (1 - ease(0.62, 0.86, t));
+  }
+  Object.assign(kame, { x: at.x + kame.dx * 0.16 * k, y: at.y + kame.dy * 0.16 * k, z: at.z + kame.dz * 0.16 * k });
+}
+
 /** The arm that's throwing it, to them (once the figure's stood where it's to be drawn; its matrices are brought up to date) */
 export function strike(rig: Rig, x: number, z: number, dt = 1 / 60) {
   const { on, blow, at, t } = brawl;
   const want = [0, 0];
   if (on && blow === 'hado') cup(rig, want);
+  else if (on && blow === 'kame') hold(rig, want);
   else if (on && at) {
     if (blow === 'kick' || blow === 'fair' || blow === 'bair' || ((blow === 'whirl' || blow === 'nair') && brawl.real)) plant(rig, x, z);
     const i = ARM[blow];

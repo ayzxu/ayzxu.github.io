@@ -10,6 +10,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { solidAt, standAt, treeHit } from './world';
 import { hitPerson, personAt, throwsBack, type Person } from './crowdSim';
+import { SNOWBALL, hurt } from './health';
 import { carAt } from './trafficSim';
 import { Particles } from './particles';
 import { THROW_RELEASE, type PlayerState } from './runner';
@@ -204,7 +205,10 @@ export function Snowballs({ player }: { player: React.RefObject<PlayerState> }) 
           }
           const who = personAt(b.p.x, b.p.y, b.p.z, 0.08, b.by ?? undefined);
           if (who) {
-            if (!b.theirs) hitPerson(who, b.v.x, b.v.z);
+            if (!b.theirs) {
+              hurt(who, SNOWBALL);
+              hitPerson(who, b.v.x, b.v.z);
+            }
             hit = 'puff';
           } else if (carAt(b.p.x, b.p.z, 0.08, b.p.y)) hit = 'puff';
           else if ((b.by || b.theirs) && s.mode !== 'fly' && Math.hypot(b.p.x - me.x, b.p.z - me.z) < 0.42 && b.p.y > me.y && b.p.y < me.y + 1.9) hit = 'puff';

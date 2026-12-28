@@ -23,12 +23,16 @@
 import type { Blow, Rush } from './brawlPose';
 import { hurtCar, carAt } from './trafficSim';
 import { Act, cryOut, floored, knockPerson, people, punchPerson, type Person } from './crowdSim';
-import { shove } from './falls';
+import { carry, shove } from './falls';
 import { J } from './fightBody';
 import type { PlayerState } from './runner';
+import { finished, hurt } from './health';
 import { forgetWave, hado, letGo, stepHado, watchWave, waved, waving } from './hado';
+import { HOLDS, FILLS, endKame, fadeKame, firing, gather, gathering, kame, release, standing } from './kame';
 import { SKY, climb, endLadder, height, isRung, kickOff, ladder, overhead, sendOn, stepLadder, type Rung } from './ladder';
-import { covers, hangBack, hitScrap, setOnIt, stepScraps } from './scrap';
+import { covers, hangBack, hitScrap, isOpen, reads, setOnIt, slipped, stepScraps } from './scrap';
+import { dodge, dodgeSpeed, dodging, endDodge, missed, paceOfThem, startDodge, stepDodge } from './dodge';
+import { handy, scraps } from './scrapList';
 import { sfx } from './sfx';
 import { solidAt } from './world';
 
@@ -96,6 +100,8 @@ export const BLOWS: Record<Blow, Moves> = {
   twist: { hit: [0.07, 0.12], more: [[0.14, 0.2], [0.25, 0.3]], len: 0.62, next: 0.42, reach: 0, wide: -1, high: 1.6, step: 0, most: 0, near: 0, in: 0.2, keep: 1, slow: [0.35, 0.025], air: true, name: 'Corkscrew' },
   burner: { hit: [0.07, 0.13], more: [[0.25, 0.3]], len: 0.62, next: 0.42, reach: 0, wide: -1, high: 1.6, step: 0, most: 0, near: 0, in: 0.2, keep: 1, slow: [0.35, 0.025], air: true, name: 'Afterburner' },
   meteor: { hit: [0.34, 0.4], len: 0.85, next: 0.75, reach: 0, wide: -1, high: 0.2, step: 0, most: 0, near: 0, in: 0.2, keep: 1, slow: [0.06, 0.12], air: true, name: 'Heel drop' },
+  // held on to up there, and let go of (kame.ts has it from there)
+  kame: { hit: [0.42, 0.46], len: 1.05, next: 1, reach: 0, wide: 1, high: 1.2, step: 0, most: 0, near: 1, in: 0.3, keep: 0, slow: [1, 0], air: true, name: 'Kamehameha' },
   hado: { hit: [0.4, 0.44], len: 1, next: 0.82, reach: 0, wide: 1, high: 1.2, step: 0.1, most: 0.1, near: 1, in: 0.3, keep: 0, slow: [1, 0], name: 'Hadouken' },
 };
 
@@ -125,10 +131,16 @@ const REALLY: Record<Blow, [away: number, up: number, at: number]> = {
   spun: [1.4, 0.1, 1.5],
   finish: [4.2, 0.6, 1.45],
   hado: [5.4, 1.5, 1.2],
+  kame: [9, 3, 1.2],
   // (not in your own eyes)
   twist: [1.2, 1.8, 1.4],
   burner: [1.2, 1.8, 1.4],
   meteor: [0.6, -2.5, 1.5],
+};
+/** What each takes out of whoever it lands on, every time it does (health.ts: they've 100) */
+const TAKES_OUT: Record<Blow, number> = {
+  jab: 5, cross: 7, kick: 12, whirl: 5, sweep: 11, rise: 10, nair: 6, fair: 14, bair: 17, uair: 9, dair: 15,
+  flickL: 1.6, flickR: 1.6, hookR: 2.4, ribL: 2, ribR: 2, chinL: 2.4, spun: 4, finish: 18, twist: 2.5, burner: 2.5, meteor: 16, hado: 24, kame: 0,
 };
 /** and you're in closer than that to throw one that's to be seen to land (m), and there sooner */
 const CLOSER = 0.16;
@@ -213,6 +225,12 @@ const ENOUGH = 5;
 const TIRED_OF_IT = 24;
 /** and the same up there, going up through them: after this many there's a heel to end it */
 const HIGH_ENOUGH = 3;
+/** Held on to this long up there with nobody to go up through, it's the kamehameha: straight away if there was nobody to hit either (s) */
+const CALLS = 0.34;
+const CALLS_NOW = 0.18;
+/** Hands at your hip, this far into it (s); and it's gone from them */
+const CUPPED = 0.3;
+const PUSHED = 0.46;
 /** The ball's ready to go this far into it (s), and held on to, it grows for this long */
 const GATHERED = 0.3;
 const GROWS = 1.1;
@@ -269,6 +287,8 @@ export const brawl = {
   /** how long the button's been held for (s), if it was pressed for this; how many of the flurry that's been; and how quickly it's all going (1 as ever) */
   held: 0,
   mine: false,
+  /** (and if you were off the ground when it was) */
+  high: false,
   rush: 0,
   pace: 1,
   /** it's been let go of, and there's the last one to come; and it's the ball that's been asked for */
@@ -320,6 +340,28 @@ export function askBlow() {
   brawl.asked = true;
 }
 
+/** Q (or the other button, or Dodge): out of the way */
+export function askDodge() {
+  dodge.asked = true;
+  wants = 0;
+}
+/** How long since it was asked for: early, it's kept, but not for ever (s) */
+let wants = 0;
+const KEPT = 0.22;
+
+/** One of theirs has only just missed you */
+export function neat() {
+  tally({ ...BLOWS.jab, name: 'Perfect dodge' });
+  brawl.count--;
+  brawl.tiltV += dodge.way === 'left' ? 0.5 : dodge.way === 'right' ? -0.5 : 0;
+  brawl.punch = Math.max(brawl.punch, brawl.real ? 0 : 0.5);
+}
+
+/** How much of one of yours gets through to them: less, if they know what they're doing; more, if they've left themselves open */
+const TOUGH = 0.62;
+const WIDE = 1.7;
+const through = (w: Person) => (handy(w) ? TOUGH : 1) * (isOpen(w) ? WIDE : 1);
+
 /** Being hit, and not over it */
 export const dazed = () => brawl.hurt.t < DAZED;
 
@@ -332,6 +374,8 @@ export function endBrawl() {
   hado.charge = 0;
   forgetWave();
   endLadder();
+  endKame();
+  endDodge();
 }
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -426,7 +470,7 @@ const nearTo = (m: Moves) => m.near - (brawl.real ? (m.send ? 0.06 : CLOSER) : 0
 function begin(s: PlayerState, blow: Blow) {
   const m = BLOWS[blow];
   const way = m.behind ? s.facing + Math.PI : m.air ? holding(s) : null;
-  const at = isRung(blow) ? overhead(s, -1, brawl.at) : pickOut(s, m, way);
+  const at = blow === 'kame' ? null : isRung(blow) ? overhead(s, -1, brawl.at) : pickOut(s, m, way);
   Object.assign(brawl, { on: true, blow, t: 0, n: brawl.n + 1, since: 0, kept: false, at, round: 0, leapt: false });
   const to = at ? Math.atan2(-(at.x - s.x), -(at.z - s.z)) : 0;
   const d = at ? Math.hypot(at.x - s.x, at.z - s.z) : 0;
@@ -437,10 +481,17 @@ function begin(s: PlayerState, blow: Blow) {
   brawl.dash = at ? Math.max(-0.12, Math.min(brawl.most, d - nearTo(m))) : m.step;
   struck.clear();
   thumped = false;
+  if (at && !m.air && blow !== 'hado') reads(at, s, isRush(blow));
   if (isRung(blow)) {
     if (at) brawl.face = kickOff(s, at);
     brawl.idle = 0;
     sfx('rung', s.x, s.y + 1, s.z, ladder.n);
+    return;
+  }
+  if (blow === 'kame') {
+    brawl.face = s.yaw;
+    brawl.idle = 0;
+    gather(s.yaw, s.pitch);
     return;
   }
   if (m.air) {
@@ -519,6 +570,12 @@ function tally(m: Moves) {
   b.version++;
   listeners.forEach((f) => f());
 }
+/** Said out loud, up where it's counted */
+function say(what: string) {
+  brawl.called = what;
+  brawl.version++;
+  listeners.forEach((f) => f());
+}
 const listeners = new Set<() => void>();
 /** For whoever says how many it's been (BrawlHud.tsx) */
 export function subscribeBrawl(f: () => void) {
@@ -554,7 +611,8 @@ function land(s: PlayerState, w: Person) {
   dz /= l;
   const y = m.air || aloft ? Math.max(w.y + w.hop + 0.2, Math.min(w.y + w.hop + 1.6 * w.look.size, s.y + m.high)) : w.y + w.hop + (w.kind === 'sit' ? 0.75 : m.high * w.look.size);
   if (big && m.third && w.kind !== 'sit') {
-    big = enough(w, blow);
+    // (nor are they, with nothing left)
+    big = enough(w, blow) || finished(w);
     reeling = !big;
   }
   const hit: Hit = { x: w.x - dx * 0.2, y, z: w.z - dz * 0.2, dx, dz, power: big ? 1 : reeling ? 0.75 : blow === 'cross' || blow === 'spun' ? 0.5 : rush ? 0.22 : 0.3, dull: false, first: struck.size === 1, small: rush && blow !== 'spun' };
@@ -575,9 +633,12 @@ function land(s: PlayerState, w: Person) {
     sfx('bump', w.x, y, w.z, 0.9);
     return;
   }
-  tally(m);
+  const wide = isOpen(w);
+  const done = hurt(w, TAKES_OUT[blow] * through(w));
+  // (they left themselves open to it)
+  tally(wide && fist && !rush ? { ...m, name: 'Counter' } : m);
   // (the flurry's for as long as you like: it isn't what puts them down)
-  if (fist && !rush && w.kind !== 'sit') big = enough(w, blow) && real && !aloft;
+  if (fist && !rush && w.kind !== 'sit') big = (enough(w, blow) || done) && real && !aloft;
   // (up there, it keeps the both of you up, a bit less each time)
   const tired = left();
   if (real) {
@@ -600,6 +661,8 @@ function land(s: PlayerState, w: Person) {
     if (!w.limp) punchPerson(w, dx * 0.6, dz * 0.6, 1, 1);
     // (one put down is one put down, however many it took up there)
     hitScrap(w, !aloft);
+    // (from up there, it's into the ground they go)
+    if (s.airborne) w.driven = true;
     // (down onto the ground from on it is only down)
     off.push({ w, vx: dx * (v + (up > 7.5 ? 0 : run)), vz: dz * (v + (up > 7.5 ? 0 : run)), up: up > 0 ? up * (aloft ? tired : 1) : aloft || real ? up : 1.2, at });
     sfx(real ? 'punch' : 'smash', w.x, y, w.z, real ? 1.3 : 1);
@@ -644,10 +707,12 @@ function goThrough(w: Person, last: boolean) {
   tally(m);
   // (up the way you're going, or down it; and nothing to see for the ones in the middle of it, there's so many)
   const [dx, dz] = [-Math.sin(brawl.face), -Math.cos(brawl.face)];
+  hurt(w, TAKES_OUT[blow] * through(w));
   if (last) brawl.hits.push({ x: w.x, y: heel ? y + 0.3 : y, z: w.z, dx, dz, power: heel ? 0.8 : 0.3, dull: false, first: true, small: !heel });
   if (last) {
     slowFor(m.slow);
     sendOn(w, blow);
+    w.driven = true;
     brawl.nodV += heel ? -1 : 0.2;
     if (heel) brawl.punch = Math.max(brawl.punch, 0.7);
     brawl.float = FLOAT;
@@ -674,6 +739,7 @@ function inLine(s: PlayerState, face: number): number {
 function blasted(w: Person, dx: number, dz: number, k: number, power: number) {
   const aloft = w.hop > 0.35 || !!w.limp;
   tally(BLOWS.hado);
+  hurt(w, TAKES_OUT.hado * k * (1 + power));
   taken.delete(w);
   if (!w.limp) punchPerson(w, dx * 0.6, dz * 0.6, 1, 1);
   hitScrap(w, !aloft);
@@ -681,6 +747,27 @@ function blasted(w: Person, dx: number, dz: number, k: number, power: number) {
   const f = k * (0.85 + 0.35 * power);
   send({ w, vx: dx * v * f, vz: dz * v * f, up: up * (0.6 + 0.4 * f), at });
   cryOut(w, 9);
+}
+
+/** Somebody in the beam (kame.ts): `much` more of it */
+function burnt(w: Person, much: number, first: boolean) {
+  // (as soon as there's nothing left of them, that's it: they come apart in it)
+  hurt(w, much, true);
+  const { dx, dy, dz } = kame;
+  if (first) {
+    taken.delete(w);
+    w.driven = false;
+    cryOut(w, 9);
+    tally(BLOWS.kame);
+    if (standing(w)) {
+      punchPerson(w, dx, dz, 1, 1);
+      hitScrap(w, true);
+      send({ w, vx: dx * 11, vz: dz * 11, up: Math.max(2.4, dy * 11 + 2.5) });
+      return;
+    }
+  }
+  // (along with it, and up off the ground if it's going along that)
+  carry(w, dx * 14, dy * 14 + (dy > -0.25 ? 1.2 : 0), dz * 14, 0.16);
 }
 
 /** What's to come after this one, if there's anything kept (for the body to be on its way to it already) */
@@ -703,7 +790,7 @@ function reachOut(s: PlayerState) {
   const { blow } = brawl;
   const m = BLOWS[blow];
   // (it's the ball that does)
-  if (blow === 'hado') return;
+  if (blow === 'hado' || blow === 'kame') return;
   const big = !!m.send;
   const sign = m.behind ? -1 : 1;
   const fx = -Math.sin(brawl.face) * sign;
@@ -711,7 +798,7 @@ function reachOut(s: PlayerState) {
   let one: Person | null = null;
   let near = Infinity;
   for (const w of people) {
-    if (struck.has(w) || w.far > 12 || w.aloft) continue;
+    if (struck.has(w) || w.far > 12 || w.aloft || slipped(w)) continue;
     // (as high as it is: on the ground, whoever's on it too)
     if (m.air || s.airborne ? Math.abs(middle(w) - (s.y + m.high)) > (m.tall ?? 1.4) : !hittable(w, s.y)) continue;
     // (down on the ground they're left alone, but not if they're still on the way there)
@@ -751,14 +838,16 @@ function reachOut(s: PlayerState) {
  */
 export function hitYou(s: PlayerState, blow: Blow, dx: number, dz: number): boolean {
   const h = brawl.hurt;
-  if (h.t < SPARED) return false;
-  const big = blow === 'kick';
+  if (h.t < SPARED || missed()) return false;
+  const big = !!BLOWS[blow].send;
   brawl.hits.push({ x: s.x - dx * 0.2, y: s.y + (big ? 1.15 : 1.5), z: s.z - dz * 0.2, dx, dz, power: big ? 1 : blow === 'cross' ? 0.5 : 0.3, dull: false, first: true });
-  sfx(big ? 'smash' : 'punch', s.x, s.y + 1.4, s.z, blow === 'jab' ? 0.7 : 1);
-  const v = blow === 'jab' ? 1.6 : 2.6;
+  const light = blow === 'jab' || isRush(blow);
+  sfx(big ? 'smash' : 'punch', s.x, s.y + 1.4, s.z, light ? 0.7 : 1);
+  const v = light ? 1.6 : 2.6;
   Object.assign(h, { t: 0, blow: blow === 'cross' ? 'cross' : 'jab', side: blow === 'cross' ? -1 : 1, vx: dx * v, vz: dz * v });
   Object.assign(brawl, { on: false, since: 0, step: 0, kept: false, up: false, asked: false, rush: 0, ends: false, ball: false });
   hado.charge = 0;
+  endKame();
   // (still facing it)
   brawl.face = Math.atan2(dx, dz);
   slowFor(blow === 'cross' ? [0.35, 0.04] : [0.45, 0.03]);
@@ -797,9 +886,17 @@ export function stepBrawl(s: PlayerState, dt: number, able: boolean) {
     off.forEach(send);
     off.length = 0;
   }
-  stepScraps(s, dt * b.rate, able);
+  // (the dodge is yours: it's only them it all slows down for)
+  stepDodge(dt);
+  stepScraps(s, dt * b.rate * paceOfThem(), able);
   clock += dt;
   stepHado(dt, blasted);
+  // (whatever's put a stop to it)
+  if (kame.phase !== 'off' && !(b.on && b.blow === 'kame')) {
+    if (kame.phase === 'gather') endKame();
+    else kame.phase = 'off';
+  }
+  fadeKame(dt);
   const down = stepLadder(s, dt);
   if (down) {
     // (all that way: you'd hear it)
@@ -815,6 +912,7 @@ export function stepBrawl(s: PlayerState, dt: number, able: boolean) {
   b.put += ((into ? 1 : 0) - b.put) * Math.min(1, dt * (into ? 16 : 9));
   b.hurt.t += dt;
   b.open = Math.max(0, b.open - dt);
+  if (dodge.asked && ((wants += dt) > KEPT || s.airborne)) dodge.asked = false;
   if (!able) {
     if (b.on || b.asked || b.since < 9 || off.length) endBrawl();
     return;
@@ -824,7 +922,7 @@ export function stepBrawl(s: PlayerState, dt: number, able: boolean) {
   if ((b.last += dt) > GOING) b.count = 0;
   const pressed = s.keys.has('Mouse0') || s.keys.has('KeyF');
   b.held = pressed && b.mine ? b.held + dt : 0;
-  if (!pressed) b.mine = false;
+  if (!pressed) b.mine = b.high = false;
   watchWave(+(s.keys.has('KeyW') || s.keys.has('ArrowUp')) - +(s.keys.has('KeyS') || s.keys.has('ArrowDown')) - s.joy.y, dt);
   const next = () => {
     const blow = s.airborne ? aerial(s) : b.ball ? 'hado' : b.up ? 'rise' : b.step === 2 ? third(s) : COMBO[b.step];
@@ -839,10 +937,25 @@ export function stepBrawl(s: PlayerState, dt: number, able: boolean) {
     s.jump = false;
     b.asked = b.up = true;
   }
+  // out of the way: out of the middle of anything but the moment it lands
+  if (dodge.asked && !dazed()) {
+    const q = b.on ? BLOWS[b.blow] : null;
+    if (!q || b.t < q.hit[0] - 0.02 || b.t > lastOf(b.blow) || b.rush) {
+      const foe = scraps.reduce<Person | null>((a, w) => (w.scrap?.angry && w.far < 5 && (!a || w.far < a.far) ? w : a), null);
+      const face = foe ? Math.atan2(-(foe.x - s.x), -(foe.z - s.z)) : b.on || b.since < LINK ? b.face : s.facing;
+      if (startDodge(s, holding(s), face)) {
+        dodge.asked = false;
+        Object.assign(b, { on: false, face, since: 0, step: 0, kept: false, up: false, ends: false, ball: false, rush: 0, pace: 1, held: 0, mine: false, open: 0, n: b.n + 1 });
+        hado.charge = 0;
+        if (b.real) b.tiltV += dodge.way === 'left' ? 0.35 : dodge.way === 'right' ? -0.35 : 0;
+      }
+    }
+  }
   // (whenever it's clicked, it's thrown: now, or as soon as it can be)
-  if (b.asked && !dazed()) {
+  if (b.asked && !dazed() && dodge.t > 0.2) {
     b.asked = false;
     b.kept = b.mine = true;
+    b.high = s.airborne;
     if (!s.airborne && !b.up && waved()) b.ball = true;
   }
   // held on to: it's one after another after another
@@ -864,6 +977,16 @@ export function stepBrawl(s: PlayerState, dt: number, able: boolean) {
     return true;
   };
   if (!b.on && climbing && ladder.n) up();
+  // or with nobody up there, or nobody there at all: both hands, and everything you've got
+  const hangs = pressed && b.high && b.held > 0.07 && s.airborne && !ladder.n && !s.jet.equipped && b.on && !!BLOWS[b.blow].air && !isRung(b.blow) && b.blow !== 'kame';
+  const calls = climbing && b.high && !ladder.n && !s.jet.equipped && b.blow !== 'kame' && height(s) > 0.12;
+  // (held on to up there, with nobody there to hit: you've stopped falling already)
+  if (hangs && !b.at) s.vy = Math.max(s.vy, -0.5);
+  const call = () => {
+    begin(s, 'kame');
+    Object.assign(b, { kept: false, rush: 0, pace: 1, step: 0 });
+  };
+  if (calls && (b.on ? b.held > CALLS_NOW && !b.at && !!BLOWS[b.blow].air && !isRung(b.blow) : b.held > CALLS)) call();
   if (!pressed && ladder.held && b.on && isRung(b.blow)) {
     ladder.held = false;
     if (ladder.n >= HIGH_ENOUGH) b.ends = true;
@@ -910,6 +1033,33 @@ export function stepBrawl(s: PlayerState, dt: number, able: boolean) {
       if (!b.real) b.punch = 0.6 + 0.4 * power;
     }
   } else if (hado.charge) hado.charge = 0;
+  if (b.blow === 'kame') {
+    const g = dt * b.rate;
+    b.face += wrap(s.yaw - b.face) * (1 - Math.exp(-g * (kame.phase === 'fire' ? 7 : 14)));
+    // (hung there over nothing: a hair higher, all the while; and pushed back by it)
+    const back = kame.phase === 'fire' ? 1.1 + 1.9 * kame.power : 0;
+    const e = Math.exp(-g * 7);
+    s.vx = -kame.dx * back + (s.vx + kame.dx * back) * e;
+    s.vz = -kame.dz * back + (s.vz + kame.dz * back) * e;
+    s.vy = 0.14 - kame.dy * back * 0.4 + (s.vy - 0.14 + kame.dy * back * 0.4) * e;
+    const [hx, hz] = [Math.sin(b.face), Math.cos(b.face)];
+    if (b.t < PUSHED) Object.assign(kame, { x: s.x - hx * 0.1, y: s.y + 1.05, z: s.z - hz * 0.1 });
+    if (kame.phase === 'gather') {
+      const word = gathering(g, s.yaw, s.pitch);
+      if (word) say(word);
+      // held on to: and let go of, or it's more than you can hold
+      if (was < CUPPED && b.t >= CUPPED && ((pressed && kame.t < FILLS + HOLDS) || kame.t < 0.4)) b.t = CUPPED - 1e-4;
+      if (b.t >= m.hit[0]) {
+        Object.assign(kame, { x: s.x + kame.dx * 0.75, y: s.y + 1.3 + kame.dy * 0.75, z: s.z + kame.dz * 0.75 });
+        release();
+        say('Kamehameha!');
+        b.nodV += 0.9;
+      }
+    } else if (kame.phase === 'fire') {
+      if (firing(g, s.yaw, s.pitch, burnt)) b.t = Math.min(b.t, PUSHED);
+      b.last = 0;
+    }
+  }
   // (still turning to them as you step in)
   if (b.at && b.blow !== 'hado' && !isRung(b.blow) && b.t < m.hit[0] && Math.hypot(b.at.x - s.x, b.at.z - s.z) > 0.3) b.face += wrap(Math.atan2(-(b.at.x - s.x), -(b.at.z - s.z)) + (m.behind ? Math.PI : 0) - b.face) * Math.min(1, dt * 14);
   // (and going after them, if they're still on their way back from the last one: or it'd fall short)
@@ -950,7 +1100,8 @@ export function stepBrawl(s: PlayerState, dt: number, able: boolean) {
     // (they've to be there still, for a heel)
     if (!heel || (b.at?.limp && s.airborne && !ladder.bumped)) begin(s, heel ? 'meteor' : 'finish');
     Object.assign(b, { ends: false, kept: false, rush: 0, pace: 1, step: 0 });
-  } else if (climbing && (isRung(b.blow) || b.blow === 'rise' || b.blow === 'uair') && b.blow !== 'meteor' && b.t >= m.next && up()) {
+  } else if (calls && b.on && b.held > CALLS && !!m.air && b.t >= m.next) call();
+  else if (climbing && (isRung(b.blow) || b.blow === 'rise' || b.blow === 'uair') && b.blow !== 'meteor' && b.t >= m.next && up()) {
     // (away again)
   } else if (b.kept && b.t >= m.next && b.open <= 0 && !(m.third && s.airborne)) next();
   else if (b.t >= m.len) {
@@ -960,10 +1111,10 @@ export function stepBrawl(s: PlayerState, dt: number, able: boolean) {
 }
 
 /** How much of the ground's pull there is on you: hanging there, throwing one, or just after one's landed */
-export const pull = () => (brawl.on && isRung(brawl.blow) ? 0 : brawl.idle > 1 ? 1 : 1 - (brawl.on && (BLOWS[brawl.blow].air || brawl.leapt) ? 1 - HANG : brawl.float > 0 ? 0.5 : 0) * left() * (brawl.real && brawl.blow !== 'whirl' ? 0.35 : 1));
+export const pull = () => (brawl.on && (isRung(brawl.blow) || brawl.blow === 'kame') ? 0 : brawl.idle > 1 ? 1 : 1 - (brawl.on && (BLOWS[brawl.blow].air || brawl.leapt) ? 1 - HANG : brawl.float > 0 ? 0.5 : 0) * left() * (brawl.real && brawl.blow !== 'whirl' ? 0.35 : 1));
 
 /** With your hands up: throwing one, only just done, or somebody's squared up to you */
-export const squaredUp = (wary: boolean) => brawl.on || brawl.hurt.t < 0.6 || brawl.since < (wary ? WARY : LINK);
+export const squaredUp = (wary: boolean) => brawl.on || dodge.t < 0.7 || brawl.hurt.t < 0.6 || brawl.since < (wary ? WARY : LINK);
 
 /** A step's speed, `u` of the way (0 … 1) through it: from nothing, and back to nothing */
 const stride = (u: number) => (u <= 0 || u >= 1 ? 0 : 30 * u * u * (1 - u) * (1 - u));
@@ -992,6 +1143,10 @@ export function armsLength(s: PlayerState) {
     null when there isn't one */
 export function brawlPush(): { vx: number; vz: number; keep: number } | null {
   const b = brawl;
+  if (dodging()) {
+    const v = dodgeSpeed();
+    return { vx: dodge.dx * v, vz: dodge.dz * v, keep: 0 };
+  }
   if (b.hurt.t < 0.4) {
     // (knocked back by it, a pace)
     const k = stride(b.hurt.t / 0.4) * 0.5;

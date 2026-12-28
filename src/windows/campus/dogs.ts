@@ -223,7 +223,7 @@ export class DogPack {
       const coat = this.coats[d.kind][d.coat];
       const go = Math.min(1, d.pace / 0.7);
       const trot = Math.sin(d.phase * 2) * 0.012 * go;
-      root.compose(v.set(d.x - origin.x, d.y + trot, d.z - origin.z), q.setFromEuler(e.set(-d.pitch, d.yaw, 0, 'YXZ')), s.setScalar(d.size));
+      root.compose(v.set(d.x - origin.x, d.y + trot, d.z - origin.z), q.setFromEuler(e.set(-d.pitch, d.yaw, 0, 'YXZ')), s.setScalar(d.size * Math.max(0.001, 1 - (w.dust ?? w.comes ?? 0))));
       part.copy(root);
       put(this.bodies[d.kind], n[d.kind]++, coat);
       // (a trot: each front foot along with the back one across from it)
@@ -240,7 +240,7 @@ export class DogPack {
         part.multiplyMatrices(root, local);
         put(this.tails, tails++, coat);
       }
-      if (w.fall || w.limp || w.hop > 0.3) continue;
+      if (w.fall || w.limp || w.hop > 0.3 || w.dust !== undefined) continue;
       // the lead, from their hand to its collar: slack, and tauter the further off it is
       const [sin, cos] = [Math.sin(w.yaw + w.spin), Math.cos(w.yaw + w.spin)];
       const k = w.look.size;

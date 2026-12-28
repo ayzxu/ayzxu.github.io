@@ -171,6 +171,11 @@ const NEAR: Partial<Record<SfxKind, number>> = {
   ignite: 8,
   burn: 6,
   explode: 45,
+  crater: 20,
+  kame: 40,
+  kameGather: 20,
+  kameBurn: 24,
+  dust: 7,
   horn: 4,
   bounce: 4,
   kick: 3,
@@ -813,6 +818,67 @@ class Soundscape {
         length = 0.4;
         break;
       }
+      case 'dodge':
+        // cloth, and air; and only just, everything drawing its breath for a moment
+        sy.burst(o, t, { type: 'bandpass', f: 700, f2: 2100, q: 0.9, gain: 0.2 * Math.min(1, k), attack: 0.03, decay: 0.13 });
+        length = 0.3;
+        if (k > 1.5) {
+          sy.tone(o, t, { type: 'sine', f: 520, f2: 86, glide: 0.5, gain: 0.3, attack: 0.01, decay: 0.7 });
+          sy.burst(o, t, { type: 'bandpass', f: 3600, f2: 380, q: 1.8, gain: 0.26, attack: 0.02, decay: 0.75 });
+          length = 1;
+        }
+        break;
+      case 'dust':
+        // fingers, snapped, somewhere; and a long dry breath of something coming apart
+        sy.burst(o, t, { type: 'bandpass', f: 2300, q: 1.6, gain: 0.3, attack: 0.001, decay: 0.045 });
+        sy.thud(o, t, 0.08, 420, 0.03);
+        sy.burst(o, t + 0.08, { type: 'bandpass', f: 1500, f2: 5200, q: 0.8, gain: 0.13, attack: 0.5, decay: 1.4 });
+        sy.burst(o, t + 0.1, { type: 'lowpass', f: 700, f2: 180, gain: 0.12, attack: 0.3, decay: 1.2, brown: true });
+        sy.crackle(o, t + 0.15, 26, 1.5, 2600, 8200, 0.045, 3);
+        length = 2.2;
+        break;
+      case 'crater': {
+        // the ground giving: a boom you feel, the slab of it going, and all of it coming down again
+        const g = clamp(k, 0.3, 1.6);
+        sy.burst(o, t, { type: 'highpass', f: 1500, gain: 0.4 * g, attack: 0.001, decay: 0.05 });
+        sy.tone(o, t, { type: 'sine', f: 96, f2: 28, glide: 0.35, gain: 1.1 * g, attack: 0.002, decay: 0.7 });
+        sy.burst(o, t, { type: 'lowpass', f: 1500, f2: 130, gain: 0.95 * g, attack: 0.002, decay: 0.5, brown: true });
+        sy.crackle(o, t + 0.03, 14, 0.3, 500, 2600, 0.3 * g, 3);
+        sy.crackle(o, t + 0.35, 18, 1.1, 900, 4200, 0.09 * g, 3);
+        length = 1.9;
+        break;
+      }
+      case 'kameGather': {
+        // (a word of it at a time, and it winding up under that, a step further each time)
+        const i = Math.round(ev.power);
+        const up = 1 + 0.14 * i;
+        if (i % 2 === 0) sy.burst(o, t, { type: 'highpass', f: 1900, gain: 0.05, attack: 0.001, decay: 0.03 });
+        sy.yell(o, t, 0.12 + 0.015 * i, 118 * (1 + 0.05 * i), (['ka', 'me', 'ha', 'me'] as const)[Math.min(3, i)]);
+        sy.tone(o, t, { type: 'sine', f: 90 * up, f2: 190 * up, glide: 0.55, gain: 0.2, attack: 0.12, decay: 0.55 });
+        sy.tone(o, t, { type: 'triangle', f: 271 * up, f2: 566 * up, glide: 0.55, gain: 0.05, attack: 0.2, decay: 0.45 });
+        sy.burst(o, t, { type: 'bandpass', f: 600 * up, f2: 3400 * up, q: 3, gain: 0.1, attack: 0.35, decay: 0.3 });
+        length = 0.9;
+        break;
+      }
+      case 'kame': {
+        // the crack of it going, the roar for as long as it lasts, and you
+        const long = 1.15 + 1.35 * ev.power;
+        const g = 0.75 + 0.5 * ev.power;
+        sy.thud(o, t, 1.1 * g, 70, 0.4);
+        sy.burst(o, t, { type: 'highpass', f: 1700, gain: 0.45 * g, attack: 0.001, decay: 0.09 });
+        sy.burst(o, t, { type: 'lowpass', f: 2400, f2: 900, gain: 0.75 * g, attack: 0.02, decay: long * 1.25, brown: true });
+        sy.burst(o, t, { type: 'bandpass', f: 1500, f2: 700, q: 0.7, gain: 0.34 * g, attack: 0.03, decay: long });
+        sy.tone(o, t, { type: 'sawtooth', f: 74, f2: 58, glide: long, gain: 0.2 * g, attack: 0.03, decay: long, filter: 620 });
+        sy.tone(o, t, { type: 'sine', f: 210, f2: 150, glide: long, gain: 0.12 * g, attack: 0.03, decay: long });
+        sy.yell(o, t + 0.02, 0.17 + 0.05 * ev.power, 128, 'haaa');
+        length = long + 1;
+        break;
+      }
+      case 'kameBurn':
+        sy.burst(o, t, { type: 'lowpass', f: 900 + r() * 500, f2: 160, gain: 0.24 + 0.16 * ev.power, attack: 0.01, decay: 0.26, brown: true });
+        sy.crackle(o, t, 5, 0.18, 900, 4200, 0.1, 3);
+        length = 0.4;
+        break;
       case 'hadoGather':
         // something winding up out of nothing, two notes not quite the same
         sy.tone(o, t, { type: 'sine', f: 120, f2: 460, glide: 0.42, gain: 0.16, attack: 0.12, decay: 0.42 });

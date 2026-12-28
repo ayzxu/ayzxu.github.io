@@ -9,6 +9,7 @@
    bare. */
 
 import * as THREE from 'three';
+import { HOLES, MOST } from './holes';
 import { viewFrustum } from './instanceCull';
 import { groundMask, terrainTexture, type BuildingStyle } from './world';
 import type { Season } from './graphics';
@@ -830,6 +831,8 @@ export function createGrass(count: number, colours: { base: THREE.Color; tip: TH
     // what's lying on it near by: the middle and which way it goes; half its size
     uFlats: { value: 0 },
     uFlatAt: { value: Array.from({ length: FLATS }, () => new THREE.Vector4()) },
+    uHoles: HOLES.n,
+    uHoleAt: HOLES.at,
     uFlatHalf: { value: Array.from({ length: FLATS }, () => new THREE.Vector2()) },
   };
 
@@ -852,6 +855,8 @@ export function createGrass(count: number, colours: { base: THREE.Color; tip: TH
         uniform float uGridCell;
         uniform vec2 uGridSize;
         uniform int uFlats;
+        uniform int uHoles;
+        uniform vec4 uHoleAt[${MOST}];
         uniform vec4 uFlatAt[${FLATS}];
         uniform vec2 uFlatHalf[${FLATS}];
         varying float vTip;
@@ -866,6 +871,8 @@ export function createGrass(count: number, colours: { base: THREE.Color; tip: TH
             vec2 off = abs(vec2(d.x * way.y - d.y * way.x, dot(d, way))) - uFlatHalf[i];
             c = min(c, smoothstep(0.02, 0.2, max(off.x, off.y)));
           }
+          // (nor in a hole, or under what was thrown out of it: craters.ts)
+          for (int i = 0; i < uHoles; i++) c = min(c, smoothstep(1.05, 1.5, distance(p, uHoleAt[i].xy) / max(0.01, uHoleAt[i].z)));
           return c;
         }
         float groundHeight(vec2 p) {

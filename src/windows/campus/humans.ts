@@ -11,6 +11,7 @@ import * as THREE from 'three';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { CELLS, noPrints, paintOf, prints, type Kit } from './kits';
 import { fetchPeople } from './peopleFiles';
+import { ASH, DUST_ACROSS, DUST_PACE } from './dust';
 
 /** The joints, in the order people.py weights them */
 export const Joint = {
@@ -30,7 +31,7 @@ export const Joint = {
   HandR: 13,
 } as const;
 const JOINTS = 14;
-/** texels per person: three rows of each joint's matrix, then four colours */
+/** texels per person: three rows of each joint's matrix, then four colours, and how much of them's gone to dust */
 const ROW = 48;
 const COLOURS = JOINTS * 3;
 
@@ -707,6 +708,7 @@ varying vec3 vKit;
 varying vec4 vRest;
 varying vec3 vSkinTone;
 varying vec3 vSock;
+varying vec2 vDust;
 mat4 boneAt(float k) {
   ivec2 at = ivec2(int(k + 0.5) * 3, int(row + 0.5));
   vec4 a = texelFetch(boneTex, at, 0);
@@ -733,6 +735,7 @@ vPart = partId;
 // gloves, packed into the colours' spare numbers (all 0: their own clothes)
 vKit = vec3(personTexel(1).a, 0.0, 0.0);
 vRest = vec4(position, normal.z);
+vDust = personTexel(4).xy;
 vSkinTone = skinTone.rgb;
 vSock = vec3(0.0);
 if (vKit.x > 0.5) {
@@ -754,6 +757,25 @@ vec3 shaped = position + heavy * skinTone.a;`;
 
 /** hair and eyebrow cards are cut out by the texture's alpha */
 const CUT = 'if (vPart > 0.5 && vPart < 1.5 && texel.a < 0.5) discard;';
+
+/** Going to dust (health.ts): from one side of them to the other, and the feet before the head, in flakes; and ash, just ahead
+    of where it's got to. `vDust`: how much of them has, and which way it goes */
+const DUST_PARS = /* glsl */ `
+varying vec2 vDust;
+float dHash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+float dNoise(vec3 p) {
+  vec3 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(dHash(i), dHash(i + vec3(1, 0, 0)), f.x), mix(dHash(i + vec3(0, 1, 0)), dHash(i + vec3(1, 1, 0)), f.x), f.y),
+    mix(mix(dHash(i + vec3(0, 0, 1)), dHash(i + vec3(1, 0, 1)), f.x), mix(dHash(i + vec3(0, 1, 1)), dHash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+/* how much is left there: below nothing, it's gone */
+float dustLeft(vec3 at) {
+  float across = clamp(0.5 + at.x * vDust.y * 1.15, 0.0, 1.0) * ${DUST_ACROSS.toFixed(2)} + clamp(at.y / 1.75, 0.0, 1.0) * ${(1 - DUST_ACROSS).toFixed(2)};
+  float flakes = dNoise(at * 19.0) * 0.62 + dNoise(at * 47.0) * 0.38;
+  return across * 0.72 + flakes * 0.36 + 0.02 - vDust.x * ${DUST_PACE.toFixed(2)};
+}`;
+const DUST_CUT = `if (vDust.x > 0.0 && dustLeft(vRest.xyz) < 0.0) discard;`;
 
 /** a football kit's print sheet, shared by everyone (nothing on it until someone's in one) */
 const printed = { value: null as THREE.Texture | null };
@@ -838,7 +860,7 @@ function bodyMaterial(atlas: THREE.Texture, bones: THREE.Texture, side: THREE.Si
       .replace('#include <beginnormal_vertex>', `${SKIN}\nvec3 objectNormal = mat3(skinM) * normal;`)
       .replace('#include <begin_vertex>', 'vec3 transformed = (skinM * vec4(shaped, 1.0)).xyz;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vTint;\nvarying float vPart;\n${KIT_PARS}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vTint;\nvarying float vPart;\n${KIT_PARS}\n${DUST_PARS}`)
       .replace(
         '#include <map_fragment>',
         `vec4 texel = texture2D(map, vMapUv);
@@ -847,7 +869,12 @@ function bodyMaterial(atlas: THREE.Texture, bones: THREE.Texture, side: THREE.Si
         // (plain cloth: whatever was printed on what the vest's painted over)
         if (vKit.y > 0.5 && vPart > 1.5 && vPart < 3.5) texel.rgb = mix(texel.rgb, vec3(0.46), 0.82);
         ${KIT}
-        diffuseColor.rgb *= 2.0 * texel.rgb * tint;`,
+        diffuseColor.rgb *= 2.0 * texel.rgb * tint;
+        if (vDust.x > 0.0) {
+          float left = dustLeft(vRest.xyz);
+          if (left < 0.0) discard;
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${ASH.join(', ')}) * (0.6 + 0.7 * dNoise(vRest.xyz * 60.0)), 0.94 * (1.0 - smoothstep(0.02, 0.2, left)));
+        }`,
       )
       // skin a little glossy, hair less, cloth matte
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vPart < 0.5 ? 0.56 : vPart < 1.5 ? 0.62 : vPart < 3.5 ? 0.9 : 0.68;');
@@ -864,8 +891,8 @@ function depthMaterial(bones: THREE.Texture) {
       .replace('#include <common>', `#include <common>\n${VERTEX_PARS}`)
       .replace('#include <begin_vertex>', `${SKIN}\nvec3 transformed = (skinM * vec4(shaped, 1.0)).xyz;`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vTint;\nvarying float vPart;')
-      .replace('#include <map_fragment>', `#ifdef USE_MAP\nvec4 texel = texture2D(map, vMapUv);\n${CUT}\n#endif`);
+      .replace('#include <common>', `#include <common>\nvarying vec3 vTint;\nvarying float vPart;\nvarying vec4 vRest;\n${DUST_PARS}`)
+      .replace('#include <map_fragment>', `${DUST_CUT}\n#ifdef USE_MAP\nvec4 texel = texture2D(map, vMapUv);\n${CUT}\n#endif`);
   };
   m.customProgramCacheKey = () => 'campus-human-depth';
   return m;
@@ -962,7 +989,7 @@ export class HumanCrowd {
   }
 
   /** Their colours (linear), and how heavy they are, 0 … 1 */
-  colours(row: number, skin: THREE.Color, hair: THREE.Color, top: THREE.Color, bottom: THREE.Color, heavy: number, kit?: Kit | null) {
+  colours(row: number, skin: THREE.Color, hair: THREE.Color, top: THREE.Color, bottom: THREE.Color, heavy: number, kit?: Kit | null, dust = 0, way = 1) {
     const d = this.data;
     const k = kit ? paintOf(kit) : null;
     if (k) printed.value = prints();
@@ -981,6 +1008,8 @@ export class HumanCrowd {
     d[o + 7] = k ? k.print : 0;
     d[o + 11] = k ? k.feet : 0;
     d[o + 15] = k ? k.keeper : 0;
+    d[o + 16] = dust;
+    d[o + 17] = way;
   }
 
   /** After writing them */

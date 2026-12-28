@@ -4785,6 +4785,13 @@ button.chess-move-san.current {
   color: #ff4f7b;
 }
 
+/* (the kamehameha, as it's said) */
+.campus-brawl[data-beam] span {
+  font-size: 34px;
+  color: #dff3ff;
+  text-shadow: 0 0 6px #4db2ff, 0 0 18px #1f7dff, 0 2px 0 rgba(0, 20, 70, 0.6);
+}
+
 /* (one after another after another: it only jumps, or it'd be a flicker) */
 .campus-brawl[data-rush] {
   animation-name: campus-brawl-quick;

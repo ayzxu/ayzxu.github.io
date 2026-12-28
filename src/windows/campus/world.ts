@@ -287,6 +287,9 @@ function outside(zn: Zone, x: number, z: number) {
   return Math.hypot(Math.max(0, Math.abs(u) - zn.hu), Math.max(0, Math.abs(v) - zn.hv));
 }
 
+/** Whether a point's on (or within `margin` of) ground that's been levelled for something: a pitch, the track, the skate park */
+export const onLevelled = (x: number, z: number, margin: number) => ZONES.some((zn) => outside(zn, x, z) < margin);
+
 /** Level the ground under each pitch: the terrain tiles are 8 m apart and
     a metre or two out, enough to tilt a tennis court like a ramp. Pitches
     side by side share one level (the middle of what's under them), and the
@@ -1753,6 +1756,18 @@ export function lipStops(fx: number, fz: number, x: number, z: number, y: number
     under a bridge without being lifted onto it). `deck` says the floor is a
     bridge, with a drop beside it. */
 export function floorAt(x: number, z: number, y = Infinity): { y: number; deck: boolean } {
+  const f = bareFloorAt(x, z, y);
+  if (dents && !f.deck) f.y += dents(x, z);
+  return f;
+}
+/** How far down (or up) the ground's been knocked at a place (craters.ts), while it has been anywhere */
+let dents: ((x: number, z: number) => number) | null = null;
+export const setDents = (at: typeof dents) => {
+  dents = at;
+};
+
+/** The same, as it was before anybody was put into it */
+export function bareFloorAt(x: number, z: number, y = Infinity): { y: number; deck: boolean } {
   const ground = groundAt(x, z);
   let floor = ground;
   let deck = false;

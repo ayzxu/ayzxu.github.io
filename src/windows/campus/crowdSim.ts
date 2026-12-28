@@ -24,7 +24,7 @@ import type { Busk } from './busking';
 import type { Aloft } from './wheelRiders';
 import type { Limp } from './falls';
 import type { Scrap } from './scrap';
-import { fighting } from './scrapList';
+import { fighting, handy, outOfIt } from './scrapList';
 import { anyClaimed, offTaken, onTaken, playersOnAreas } from './keepOff';
 import { cityWalks, underfoot, type CityRoute } from './cityWalks';
 import { newDog, type Dog } from './dogs';
@@ -33,6 +33,7 @@ import { walkSign } from './cityRoads';
 import { carComing } from './cityTraffic';
 import { sim } from './sim';
 import { snowOut } from './snowy';
+import { DOOR, DUSTING, RUN_INTO, byCar, hurt, lapse } from './health';
 
 export const SKINS = ['#f3d6c1', '#eac0a0', '#d9a57f', '#c08a62', '#9b6744', '#77492f', '#55331f'];
 export const HAIRS = ['#17120e', '#2b1d15', '#47301f', '#6a4a2c', '#a47a48', '#d3b27c', '#8c8c8c', '#7c321e'];
@@ -160,6 +161,8 @@ export type Person = {
   neck?: number;
   /** and the middle of their head, wherever that is just now, while they're near you (Crowd.tsx) */
   head?: [x: number, y: number, z: number] | null;
+  /** put where they're going by somebody up in the air with them, till they get there (falls.ts) */
+  driven?: boolean;
   /** a ragdoll, while they're one, and till they're up from it */
   limp?: Limp | null;
   /** out in a city: the path they're on is one of its (cityWalks.ts), not the campus's */
@@ -173,6 +176,14 @@ export type Person = {
   seat?: number;
   /** out with a dog (dogs.ts) */
   dog?: Dog;
+  /** how much more they can take (health.ts; without it, all there is), and with none left, how long since anything hit them (s) */
+  hp?: number;
+  left?: number;
+  /** going to dust: how much of them has (0 … 1); or coming, out of nowhere (1 … 0) */
+  dust?: number;
+  comes?: number;
+  /** gone, and till somebody else turns up where they were (s) */
+  away?: number;
 };
 /** What knocked someone over, going (vx, vz) m/s: what you're riding, you, a car, or being pulled out of a car's door */
 export type Struck = { vx: number; vz: number; by: 'ride' | 'you' | 'car' | 'door' | 'kick'; /** kicked: how fast up, too */ up?: number; /** and how high up them it took them, if that's where it's to start (m) */ at?: number };
@@ -323,6 +334,74 @@ function placeWalker(w: Person, net: Network, route: number, d: number) {
   w.seed = Math.random();
   // (a hand for the lead, and no looking at a phone with the other)
   if (w.dog) w.look.pack = -1;
+  afresh(w);
+}
+
+/** Somebody else, with nothing the matter with them */
+function afresh(w: Person) {
+  w.hp = w.left = w.dust = w.comes = w.away = w.driven = undefined;
+  outOfIt(w);
+  w.limp = w.struck = w.rocked = w.head = null;
+}
+
+/** Further off than anybody goes: it's somebody else who comes back from there (RECYCLE) */
+const NOWHERE = 5e4;
+/** How long before somebody turns up in the place of someone who had one (s); and in a game, where they're waited for */
+const EMPTY = 9;
+const EMPTY_GAME = 4;
+
+/** Gone: and in a while, somebody else */
+export function depart(w: Person) {
+  const { look } = w;
+  afresh(w);
+  Object.assign(w, { vx: 0, vz: 0, vy: 0, hop: 0, fall: 0, spin: 0, spinRate: 0, pace: 0, gait: 0, react: Act.None, reactT: 0, pause: 0, met: false });
+  if (w.kind === 'walk') {
+    // (from a long way off, on their way past)
+    w.dog = undefined;
+    w.ox = NOWHERE;
+    w.x = w.rx + w.ox;
+    w.far = Infinity;
+    return;
+  }
+  const other = randomLook();
+  // (in a game, or playing something: dressed for it, the same as they were)
+  w.look = w.play || w.busk ? { ...look, skin: other.skin, hair: other.hair, shoes: other.shoes, style: look.style === 3 ? 3 : other.style === 3 ? 0 : other.style } : other;
+  w.away = w.play ? EMPTY_GAME : EMPTY;
+  w.react = Act.Down;
+  w.ox = w.oz = 0;
+}
+
+/** Whoever's to take a place that's empty: in from somewhere you can't see, and there on foot; or already sat there, when you look
+    round. False if there's nowhere for them to come from just now */
+function arrive(w: Person, px: number, pz: number, unseen: (x: number, z: number) => boolean): boolean {
+  const [hx, hz] = w.home;
+  let from: [number, number] | null = null;
+  if (w.kind === 'sit' && !w.play) {
+    if ((!unseen(hx, hz) && Math.hypot(hx - px, hz - pz) < 70) || onTaken(hx, hz, OFF_EDGE)) return false;
+    from = [hx, hz];
+  }
+  for (let tries = 0; tries < 6 && !from; tries++) {
+    const a = Math.random() * Math.PI * 2;
+    const r = 12 + Math.random() * 20;
+    const [x, z] = [hx + Math.cos(a) * r, hz + Math.sin(a) * r];
+    if (!unseen(x, z) && Math.hypot(x - px, z - pz) < 45) continue;
+    // (a clear way there)
+    let clear = true;
+    for (let d = 0; d < r && clear; d += 1.2) clear = isFree(hx + Math.cos(a) * d, hz + Math.sin(a) * d, d < 2 ? 0.05 : 0.4);
+    if (clear) from = [x, z];
+  }
+  if (!from) return false;
+  afresh(w);
+  w.react = Act.None;
+  w.reactT = w.fall = 0;
+  w.seed = Math.random();
+  [w.rx, w.rz] = [hx, hz];
+  [w.x, w.z] = from;
+  w.ox = w.x - hx;
+  w.oz = w.z - hz;
+  w.y = floorAt(w.x, w.z).y;
+  if (!unseen(w.x, w.z)) w.comes = 1;
+  return true;
 }
 
 /** Turn a walker round where they are */
@@ -497,6 +576,7 @@ export function knockPerson(w: Person, vx: number, vz: number, hard: boolean, so
     speed = HARDEST;
   }
   if (sound) sfx(hard ? 'knock' : 'bump', w.x, w.y + 1.2, w.z, speed / 10);
+  if (hard && by && by !== 'kick') hurt(w, by === 'door' ? DOOR : by === 'you' ? RUN_INTO : byCar(speed));
   if (hard) {
     // carried off at most of the speed, up into the air, turning
     w.vx += vx * 0.75;
@@ -713,6 +793,24 @@ export function stepCrowd(dt: number, s: PlayerState, unseen: (x: number, z: num
       w.city = false;
       out--;
     }
+    /* going to dust, and gone (health.ts) */
+    // (nobody goes in the middle of a game of yours)
+    if (w.hp !== undefined && taken && playing.has(w)) w.hp = undefined;
+    if (w.hp === 0 && w.dust === undefined && lapse(w, dt)) {
+      w.pace = w.gait = w.vx = w.vz = w.spinRate = 0;
+      outOfIt(w);
+      w.rocked = null;
+      if (!floored(w)) w.react = Act.None;
+    }
+    if (w.dust !== undefined || w.away !== undefined) {
+      // (nothing there to hit, or to walk round)
+      w.far = Infinity;
+      if (w.dust !== undefined) {
+        if ((w.dust += dt / DUSTING) >= 1) depart(w);
+      } else if ((w.away! -= dt) <= 0 && !arrive(w, px, pz, unseen)) w.away = 0.5;
+      continue;
+    }
+    if (w.comes !== undefined && (w.comes -= dt / 0.9) <= 0) w.comes = undefined;
     const net = netOf(w);
     w.far = Math.hypot(w.x - px, w.z - pz);
     const close = w.far < 90;
@@ -802,6 +900,8 @@ export function stepCrowd(dt: number, s: PlayerState, unseen: (x: number, z: num
           if (w.reactT > 0.9) w.react = Act.None;
           break;
         case Act.Stagger:
+          // (out on their feet: they'll be going nowhere)
+          if (w.hp === 0) break;
           // (they're not having that)
           if (w.scrap?.angry) {
             if (w.reactT > (w.rocked?.reels || 0.42)) {
@@ -837,7 +937,8 @@ export function stepCrowd(dt: number, s: PlayerState, unseen: (x: number, z: num
           break;
         case Act.Down:
           w.fall = Math.min(1, w.fall + dt * 6);
-          if (w.reactT > (w.scrap?.angry ? 1.2 : LIE) + w.seed) {
+          // (one who can fight's straight up again)
+          if (w.reactT > (w.scrap?.angry ? (handy(w) ? 0.1 : 1.2) : LIE) + w.seed * (w.scrap?.angry && handy(w) ? 0.3 : 1)) {
             w.react = Act.GetUp;
             w.reactT = 0;
           }
