@@ -2040,8 +2040,18 @@ export function lipStops(fx: number, fz: number, x: number, z: number, y: number
 export function floorAt(x: number, z: number, y = Infinity): { y: number; deck: boolean } {
   const f = bareFloorAt(x, z, y);
   if (dents && !f.deck) f.y += dents(x, z);
+  // (a floor that moves, where there's one here: it's a deck, with a drop beside it)
+  const up = lift ? lift(x, z, y) : null;
+  // (not once it's set down on a roof, which no floor knows of: then there's no drop)
+  if (up !== null && up > f.y) return { y: up, deck: up > Math.max(f.y, roofAt(x, z, up + 0.5)) + 1 };
   return f;
 }
+/** A floor that moves (a gondola's car: bayGondola.ts): its height under a
+    point, if it's there and no more than a step above y */
+let lift: ((x: number, z: number, y: number) => number | null) | null = null;
+export const setLift = (at: typeof lift) => {
+  lift = at;
+};
 /** How far down (or up) the ground's been knocked at a place (craters.ts), while it has been anywhere */
 let dents: ((x: number, z: number) => number) | null = null;
 export const setDents = (at: typeof dents) => {

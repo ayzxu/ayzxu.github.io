@@ -101,6 +101,7 @@ import { SkidMarks } from './skids';
 import { paintCanvas, type FencePaint } from './fencePaint';
 import { ChessTable } from './ChessTable';
 import { Carnival } from './CarnivalScene';
+import { carried } from './bayGondola';
 import { aboard, CAR_FLOOR, CAR_HIPS, endFerris, facingFor, nearWheel, riderPose, standSpot, stepWheel, wheel, wheelSolid } from './ferris';
 import { WHEEL } from './carnival';
 import { onSnow, SNOW_MARK } from './snowy';
@@ -2884,6 +2885,16 @@ function Walker({ player, graphics, spec: garageSpec, reducedMotion, onPlace, on
     s.camClose = s.camOut = false;
     // the Ferris wheel turns (and takes you round, if you're on it)
     stepWheel(sim.paused ? 0 : Math.min(delta, 0.05) * sim.rate);
+    // the gondola up to the park in San Francisco takes whoever's stood in it along with it (bayGondola.ts)
+    if (s.mode === 'walk' && !sim.paused) {
+      const on = carried(s.x, s.y, s.z, dt);
+      if (on) {
+        s.x += on.dx;
+        s.z += on.dz;
+        // (up and down with the floor, and not left to fall after it as it sinks)
+        if (s.vy <= 0) [s.y, s.vy] = [on.y, 0];
+      }
+    }
     if (photo.on) {
       flyPhoto(s, cam, Math.min(delta, 0.1), graphics.distance);
       flowCamera(over.current, cam, 'photo', 0, { cut: true, fits: () => true });
