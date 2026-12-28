@@ -70,12 +70,14 @@ export type CourtEyes = {
   /** how far your head's back, out of somebody's face (m), and how fast that's changing */
   back: number;
   backV: number;
+  /** where they are, as the view was last put there (m) */
+  at: [number, number, number];
   /** how much they see: from the middle of the picture to the side of it, and to the top (rad) */
   wide: number;
   tall: number;
 };
 
-export const makeCourtEyes = (): CourtEyes => ({ on: false, yaw: 0, pitch: 0, yawV: 0, pitchV: 0, want: [0, 0], going: [0, 0], p: [0, 0, 0], v: [0, 0, 0], neck: [0, 0, 0], lean: [0, 0, 0], leanV: [0, 0, 0], back: 0, backV: 0, wide: 0.84, tall: 0.61 });
+export const makeCourtEyes = (): CourtEyes => ({ on: false, yaw: 0, pitch: 0, yawV: 0, pitchV: 0, want: [0, 0], going: [0, 0], p: [0, 0, 0], v: [0, 0, 0], neck: [0, 0, 0], lean: [0, 0, 0], leanV: [0, 0, 0], back: 0, backV: 0, at: [0, 0, 0], wide: 0.84, tall: 0.61 });
 
 /** Yours */
 export const courtEyes = makeCourtEyes();
@@ -243,6 +245,12 @@ export function headBack(e: CourtEyes, them: Iterable<readonly [x: number, z: nu
   e.back += (off + j) * s - off;
   return e.back;
 }
+
+/** Nearer than this to the middle of somebody, your eyes are in them (m) */
+const IN_THEM = 0.5;
+/** Whether your eyes are inside somebody stood (or up off the ground) with their feet at (x, y, z), `tall` high: up at a rim with you, there's nothing to keep the two of you apart, and they're better not drawn than seen from in there */
+export const inside = (e: CourtEyes, x: number, y: number, z: number, tall: number) =>
+  e.on && Math.hypot(x - e.at[0], z - e.at[2]) < IN_THEM && e.at[1] > y + 0.2 && e.at[1] < y + tall + 0.15;
 
 /** How near a ball in your hands comes to your eyes (m, to the middle of it) */
 const BALL = 0.36;

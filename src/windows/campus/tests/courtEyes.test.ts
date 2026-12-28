@@ -1,7 +1,7 @@
 /* A game from your own eyes (courtEyes.ts): that you can see what you need to, and that it doesn't throw you about. */
 import { afterEach, describe, expect, it } from 'vitest';
 import { arena, leaveArena, type Look } from '../arena';
-import { TURN_MOST, TURN_PUSH, across, ballOut, byCourt, headBack, makeCourtEyes, openEyes, SQUARE, squareTo, standEyes, turnEyes } from '../courtEyes';
+import { TURN_MOST, TURN_PUSH, across, ballOut, byCourt, headBack, inside, makeCourtEyes, openEyes, SQUARE, squareTo, standEyes, turnEyes } from '../courtEyes';
 import { endMatch, match, startMatch } from '../hoopsGame';
 import { replays } from '../replay';
 import { HOOPS } from '../venues';
@@ -176,6 +176,18 @@ describe('where your eyes are', () => {
     expect(e.back).toBeLessThan(0.01);
     them(0, -3);
     expect(e.back).toBeLessThan(0.01);
+  });
+
+  it('knows when it’s in somebody, up at the rim with them', () => {
+    const e = open();
+    e.at = [0, 3, 0];
+    expect(inside(e, 0.2, 1.4, 0.2, 1.76)).toBe(false);
+    e.on = true;
+    expect(inside(e, 0.2, 1.4, 0.2, 1.76)).toBe(true);
+    // (not over their head, nor stood beside them, nor with them up above you)
+    expect(inside(e, 0.2, 0, 0.2, 1.76)).toBe(false);
+    expect(inside(e, 0.7, 1.4, 0, 1.76)).toBe(false);
+    expect(inside(e, 0, 3.2, 0, 1.76)).toBe(false);
   });
 
   it('keeps a ball in your hands far enough out to see round', () => {

@@ -2538,6 +2538,7 @@ function courtView(camera: THREE.Camera, s: PlayerState, dt: number) {
   const out = ahead - headBack(e, inYourFace(s), dt);
   camera.position.set(e.p[0] + e.lean[0] - Math.sin(e.yaw) * out, e.p[1] + e.lean[1] + up, e.p[2] + e.lean[2] - Math.cos(e.yaw) * out);
   camera.rotation.set(e.pitch, e.yaw, 0, 'YXZ');
+  camera.position.toArray(e.at);
 }
 /** How near to your eyes there may be some of you, in a game (m): your own arms go up past them. And as wide as you see: there's a good deal going on either side of you (° up and down; and on a screen that's taller than it's wide) */
 const IN_HAND = 0.05;

@@ -1698,8 +1698,8 @@ function yourLook(you: YouInput) {
   // (how it ended is something to see yourself in)
   arena.shown = match.phase === 'over';
   const w = match.holder;
-  // (up to the rim, and hung off it)
-  if (arena.flight || match.youHang) at(h.x, h.y, h.z, 0, 0.1, 0);
+  // (up to the rim, and hung off it: not so far down at it, up over it, that it's down your own collar)
+  if (arena.flight || match.youHang) at(h.x, Math.max(h.y, you.y + 1.4), h.z, 0, 0.1, 0);
   // up with a shot, at the rim; bringing it up, under it: at who's in the way, and your own hand on the ball
   else if (w === 'you') at(h.x, h.y, h.z, match.jumper ? 0 : -0.16, match.jumper ? 0.2 : 0.6, 0.06);
   else if (w) {
