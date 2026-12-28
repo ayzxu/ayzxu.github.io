@@ -1446,13 +1446,50 @@ function stripsOf(p: RawPath): Strip[] {
     bridge, and no pavement inside a roadway */
 const tidy = (paths: RawPath[]): RawPath[] => dressRoads(settleBridges(clearRoadways(paths), groundAt));
 
-const STRIPS: Strip[] = tidy(data.paths).flatMap(stripsOf);
+export const STRIPS: Strip[] = tidy(data.paths).flatMap(stripsOf);
 
 const stripGrid = grid<Strip>(16);
 const wideOf = (s: Strip) => s.half + (s.kerb ?? 0);
 const fileStrip = (s: Strip) =>
   stripGrid.add(s, Math.min(s.ax, s.bx) - wideOf(s), Math.min(s.az, s.bz) - wideOf(s), Math.max(s.ax, s.bx) + wideOf(s), Math.max(s.az, s.bz) + wideOf(s));
 for (const s of STRIPS) fileStrip(s);
+
+/* A building with a footbridge's deck running through it is the bridge's
+   cover, not a block the bridge is buried in: the map draws the glazed
+   walkway over Forbes at the Litchfield Towers as a one-storey building on
+   a layer of its own, and it stood on the ground from wall to wall, across
+   the street under it and all four of the walkway's decks. It's the roof
+   over them instead: it starts a storey above the highest deck in it, with
+   the decks, and whatever passes under them, left open. (Only a building
+   with no name, and 12 m or more of deck inside it: Gates and the Purnell
+   Center each have the end of a bridge in them, and are buildings.) */
+{
+  /** how far over a deck its cover starts (m): room to walk under */
+  const HEADROOM = 2.7;
+  const over = new Map<Building, { run: number; top: number }>();
+  for (const s of STRIPS) {
+    if (!s.bridge || s.road) continue;
+    const len = Math.hypot(s.bx - s.ax, s.bz - s.az);
+    const steps = Math.max(1, Math.round(len));
+    for (let k = 0; k < steps; k++) {
+      const t = (k + 0.5) / steps;
+      const [x, z] = [s.ax + (s.bx - s.ax) * t, s.az + (s.bz - s.az) * t];
+      for (const b of BUILDINGS) {
+        if (b.name || b.bottom > b.base || x < b.box[0] || x > b.box[2] || z < b.box[1] || z > b.box[3] || !inRing(x, z, b.ring)) continue;
+        const o = over.get(b) ?? { run: 0, top: -Infinity };
+        o.run += len / steps;
+        o.top = Math.max(o.top, s.ya + (s.yb - s.ya) * t);
+        over.set(b, o);
+      }
+    }
+  }
+  for (const [b, o] of over) {
+    if (o.run < 12) continue;
+    b.bottom = o.top + HEADROOM;
+    b.top = Math.max(b.top, b.bottom + 1.2);
+    b.eave = Math.max(b.eave, b.top);
+  }
+}
 
 /** Roads and paths from beyond the campus (outskirts.ts), walkable from now
     on: each one's strips, in the order given */
@@ -1966,6 +2003,9 @@ export function lotGeometry(palette: { parking: THREE.Color; plaza: THREE.Color 
 
 /* --- Where your feet go ------------------------------------------------------------- */
 
+/** How far a strip's round end may stand over the strip beside it, on the campus, and still be the floor there (bareFloorAt) */
+const LAP = 0.45;
+
 /** How high a step can be: onto a kerb, or the end of a bridge */
 export const STEP = 0.7;
 
@@ -2019,8 +2059,11 @@ export function bareFloorAt(x: number, z: number, y = Infinity): { y: number; de
   // A strip's round ends lap over the next one: up a steep street that's the
   // road from half its width further up the hill, so they only count where
   // nothing's beside you (the outside of a bend). (The campus's own streets
-  // keep them: everything on it is set down on the floor as it is.) On the
-  // ground, on a bridge, and on the pavement:
+  // keep them, as everything on it is set down on the floor as it is: but not
+  // where one would stand you more than `LAP` above the road you're on. Off
+  // the east end of Schenley Bridge the road climbs 1.6 m in 4, twelve metres
+  // wide, and the floor was the strip ahead's start: up to 1.9 m over the
+  // tarmac, in steps.) On the ground, on a bridge, and on the pavement:
   const hills = x < CORE.minX || x > CORE.maxX || z < CORE.minZ || z > CORE.maxZ;
   // (three of each, one after another and not in a list: this is asked for everybody and every car, every frame)
   let end0 = -Infinity;
@@ -2029,13 +2072,19 @@ export function bareFloorAt(x: number, z: number, y = Infinity): { y: number; de
   let beside0 = false;
   let beside1 = false;
   let beside2 = false;
+  // (and the nearest end of each, with how far off it is)
+  let near0 = -Infinity;
+  let near1 = -Infinity;
+  let nearD0 = Infinity;
+  let nearD1 = Infinity;
   const strips = stripGrid.at(x, z);
   for (let i = 0; i < strips.length; i++) {
     const s = strips[i];
     const seg = toSegment(x, z, s.ax, s.az, s.bx, s.bz);
     const { d, t } = seg;
     const top = s.ya + (s.yb - s.ya) * t;
-    const end = hills && (t <= 0 || t >= 1);
+    const past = t <= 0 || t >= 1;
+    const end = hills && past;
     if (d > s.half) {
       if (!s.kerb || d >= s.half + s.kerb) continue;
       const up = pavementTop(top, ground, (d - s.half) / s.kerb);
@@ -2048,9 +2097,14 @@ export function bareFloorAt(x: number, z: number, y = Infinity): { y: number; de
     }
     if (s.road && !s.bridge) inRoad = true;
     if (s.bridge && top > y + STEP) continue;
-    if (end) {
-      if (s.bridge) end1 = Math.max(end1, top);
-      else end0 = Math.max(end0, top);
+    if (past) {
+      if (s.bridge) {
+        end1 = Math.max(end1, top);
+        if (d < nearD1) [nearD1, near1] = [d, top];
+      } else {
+        end0 = Math.max(end0, top);
+        if (d < nearD0) [nearD0, near0] = [d, top];
+      }
       continue;
     }
     if (s.bridge) beside1 = true;
@@ -2059,12 +2113,19 @@ export function bareFloorAt(x: number, z: number, y = Infinity): { y: number; de
     floor = top;
     deck = s.bridge && top > ground + 1;
   }
-  if (!beside0 && end0 > floor) {
-    floor = end0;
+  // On the campus an end counts beside another strip too, so long as it's
+  // no more than `LAP` above it. With nothing beside you (the outside of a
+  // bend, or right on the joint of two strips) it's the highest end, as ever,
+  // unless that's more than `LAP` over the nearest one: then the nearest.
+  const beside = floor;
+  const cap0 = hills ? (beside0 ? -Infinity : end0) : beside0 ? (end0 - beside <= LAP ? end0 : -Infinity) : end0 - near0 <= LAP ? end0 : near0;
+  const cap1 = hills ? (beside1 ? -Infinity : end1) : beside1 ? (end1 - beside <= LAP ? end1 : -Infinity) : end1 - near1 <= LAP ? end1 : near1;
+  if (cap0 > floor) {
+    floor = cap0;
     deck = false;
   }
-  if (!beside1 && end1 > floor) {
-    floor = end1;
+  if (cap1 > floor) {
+    floor = cap1;
     deck = floor > ground + 1;
   }
   if (!beside2) paved = end2;
