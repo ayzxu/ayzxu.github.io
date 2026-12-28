@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import raw from '../../../data/campus.json';
 import yards from '../../../data/campusYards.json';
-import { CORE, buildingAt } from '../world';
+import { CORE, LAMPS, PITCHES, buildingAt, clearOfBuildings, groundAt } from '../world';
+import { pitchLocal } from '../pitches';
+import { inPark } from '../skatepark';
 
 /* The gardens and trees the photograph gave the streets round the campus
    (tools/campus/yards.mjs): that they're where the tool means them to be. */
@@ -59,6 +61,18 @@ describe('the gardens and trees from the air', () => {
         return false;
       });
     expect(trees.filter(inWay)).toEqual([]);
+  });
+
+  it('keeps its trees off what the map file doesn’t have: the skate park, the pitches, the lamps, and close up to a wall', () => {
+    expect(trees.filter(([x, z]) => inPark(x, z, 2))).toEqual([]);
+    expect(trees.filter(([x, z]) => !clearOfBuildings(x, z, 0.7, groundAt(x, z)))).toEqual([]);
+    expect(trees.filter(([x, z]) => LAMPS.some(([lx, lz]) => Math.hypot(lx - x, lz - z) < 1.5))).toEqual([]);
+    const onPitch = ([x, z]: [number, number]) =>
+      PITCHES.some((p) => {
+        const [u, v] = pitchLocal(p, x, z);
+        return Math.abs(u) < p.len / 2 + 2 && Math.abs(v) < p.wid / 2 + 2;
+      });
+    expect(trees.filter(onPitch)).toEqual([]);
   });
 
   it('keeps every tree clear of the next, and of the ones the map has', () => {

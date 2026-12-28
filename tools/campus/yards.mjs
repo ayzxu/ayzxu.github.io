@@ -11,8 +11,8 @@
    This reads the campus's own aerial photograph (public/campus-aerial.jpg,
    from fetch-aerial.mjs) at 4 m a pixel and writes src/data/campusYards.json:
 
-     lawn    the cells that are green in the photograph (or, off the campus,
-             in shadow, which in those streets is a garden's), where the map has
+     lawn    the cells that are green in the photograph (or, in a street of
+             gardens off the campus, in shadow), where the map has
              nothing at all: no building, road, path, car park, plaza,
              water, nor any lawn or wood of its own (a bit a cell, row by
              row from the north-west, base64)
@@ -154,16 +154,33 @@ const crown = ([r, g, b]) => {
 
 /** In shadow: under the trees and behind the houses the photograph is dark
     and no colour at all. Off the roads and the car parks, which the map has,
-    what's in shadow in these streets is a garden far more often than a drive */
+    what's in shadow in a street of gardens is a garden far more often than a
+    drive (`leafy`, below, says which streets those are) */
 const shaded = ([r, g, b]) => 0.3 * r + 0.59 * g + 0.11 * b < 62;
 
 const open = (i, j) => map[j * cols + i] === FREE && !heart(cx(i), cz(j));
-let lawn = new Uint8Array(cols * rows);
+const green = new Uint8Array(cols * rows);
+for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) if (open(i, j) && (growing(rgb(i, j)) || crown(rgb(i, j)))) green[j * cols + i] = 1;
+/** How much of the open ground within three cells of one is green (0…1): a
+    street of gardens, or one of courts and alleys between blocks of flats */
+const leafy = (i, j) => {
+  let [of, on] = [0, 0];
+  for (let b = Math.max(0, j - 3); b <= Math.min(rows - 1, j + 3); b++) {
+    for (let a = Math.max(0, i - 3); a <= Math.min(cols - 1, i + 3); a++) {
+      if (map[b * cols + a] !== FREE) continue;
+      of++;
+      on += green[b * cols + a];
+    }
+  }
+  return of ? on / of : 0;
+};
+let lawn = new Uint8Array(green);
 for (let j = 0; j < rows; j++) {
   for (let i = 0; i < cols; i++) {
-    const c = rgb(i, j);
-    // (among the campus's own buildings a shadow is as likely a paved court: only what's green there)
-    if (open(i, j) && (growing(c) || crown(c) || (shaded(c) && !quads(cx(i), cz(j))))) lawn[j * cols + i] = 1;
+    // a shadow is a garden's only where the gardens are: not among the
+    // campus's own big buildings, whose courts are paved, nor between the
+    // blocks of flats in Oakland, where it lies on alleys and yards of tarmac
+    if (!green[j * cols + i] && open(i, j) && shaded(rgb(i, j)) && !quads(cx(i), cz(j)) && leafy(i, j) >= 0.35) lawn[j * cols + i] = 1;
   }
 }
 // tidied: a bare cell with green nearly all round it is a shadow on a lawn,
@@ -218,6 +235,22 @@ const crowded = (x, z) => {
   return false;
 };
 for (const [x, z] of [...pts(data.trees), ...pts(data.woodTrees)]) put(x, z);
+/** Whether a spot is on a pitch, or within 12 m of one: the engine lays its
+    pitches out a little bigger than the map draws them, with room to run off */
+const fields = data.areas.filter((a) => a.k === 'field').map((a) => pts(a.p));
+const byPitch = (x, z) =>
+  fields.some((ring) => {
+    let inside = false;
+    for (let k = 0; k < ring.length; k++) {
+      const [ax, az] = ring[k];
+      const [bx, bz] = ring[(k + 1) % ring.length];
+      if (az > z !== bz > z && x < ax + ((z - az) / (bz - az)) * (bx - ax)) inside = !inside;
+      const [dx, dz] = [bx - ax, bz - az];
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+      if (Math.hypot(ax + dx * t - x, az + dz * t - z) < 12) return true;
+    }
+    return inside;
+  });
 const spots = [];
 for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) if (open(i, j) && crown(rgb(i, j)) && clear(i, j)) spots.push([hash(i, j, 0), i, j]);
 spots.sort((a, b) => a[0] - b[0] || a[2] - b[2] || a[1] - b[1]);
@@ -225,7 +258,8 @@ const trees = [];
 for (const [, i, j] of spots) {
   const x = Math.round((cx(i) + (hash(i, j, 1) - 0.5) * 2.4) * 10) / 10;
   const z = Math.round((cz(j) + (hash(i, j, 2) - 0.5) * 2.4) * 10) / 10;
-  if (crowded(x, z) || heart(x, z)) continue;
+  // (none on the very edge of the map: the city beyond has trees of its own)
+  if (crowded(x, z) || heart(x, z) || byPitch(x, z) || x < x0 + 6 || z < z0 + 6 || x > x0 + cols * CELL - 6 || z > z0 + rows * CELL - 6) continue;
   put(x, z);
   trees.push(Math.round(x * 10), Math.round(z * 10));
 }
