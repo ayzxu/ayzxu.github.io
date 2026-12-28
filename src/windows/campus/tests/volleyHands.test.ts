@@ -158,6 +158,9 @@ describe('the ball and the hands', () => {
         // (a spike most of all: it's the palm that hits it, with the forearm rolled over into it)
         const spikes = mine.filter((h) => h.spike);
         if (spikes.length > 2) expect(Math.max(...spikes.map((h) => h.gap)), say(spikes)).toBeLessThan(0.06);
+        // (and a serve, however early or late it's hit: the toss once went up out of reach)
+        const serves = mine.filter((h) => h.how === 'palm' && !h.spike);
+        expect(Math.max(0, ...serves.map((h) => h.gap)), say(serves)).toBeLessThan(0.045);
       }
       // (and only the hand that's hitting it: the other one points, and keeps out of its way)
       expect(Math.min(...all.map((s) => s.other))).toBeGreaterThan(0.05);

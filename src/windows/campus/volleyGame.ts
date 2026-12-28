@@ -2200,7 +2200,7 @@ function leapServe(dt: number, i: number) {
       sfx('jump', w.x, w.y, w.z, 0.7);
     }
     // (in under it, but not past it: it's met out in front)
-    walkTo(i, s * (LEAP_AT + 0.24), v, 2.2, dt, DEC, [px, pz]);
+    walkTo(i, s * (LEAP_AT + 0.35), v, 2.2, dt, DEC, [px, pz]);
   }
   if (left < 0.3 && p.move === 'spike') reachFor(w, 'palm', px, py, pz, R, -1, strikeWeight(-left, 0.26), whipWeight(-left));
   if (left > 0) return;
@@ -2303,9 +2303,10 @@ function spikeGrade(q: number, rel: number) {
   else grade('Good', 'info');
 }
 
-/** From the press to your hand on it, serving from the ground (s); and how high the toss for it goes over your feet (m) */
+/** From the press to your hand on it, serving from the ground (s); and how high the toss for it goes over your feet (m): as high as
+    your palm gets to on your toes, and no higher (hit at the very top of it, as you should, it was going by over your hand) */
 const SERVE_SWING = 0.1;
-const TOSS_UP = 2.18;
+const TOSS_UP = 2.04;
 const TOSS_OUT = 0.27;
 
 function yourServe(dt: number, you: LawnYou) {
@@ -2337,7 +2338,7 @@ function yourServe(dt: number, you: LawnYou) {
     if (S.t > 0.3 && (S.press || S.t > 14)) {
       S.press = null;
       // up from your hand to as high as you reach (the top's the sweet spot)
-      S.toss = { y: b.y, vh: Math.sqrt(2 * G * (you.y + TOSS_UP - b.y)), t: 0, high: null };
+      S.toss = { y: b.y, vh: Math.sqrt(2 * G * Math.max(0.3, you.y + TOSS_UP + arena.tall - AS_TALL - b.y)), t: 0, high: null };
       spinAlong(b, fx, fz, SPIN_TOSS);
       S.tossAt = [S.yu, S.yv];
       setPose('toss');
