@@ -94,6 +94,8 @@ const slack = (e: number, most: number) => {
 
 /** How much of the picture something's to be inside of, from the middle of it (a share of the way to the nearest edge) */
 const INSIDE = 0.82;
+/** and never let nearer to the side of it than this (rad): a phone held up has hardly any sides */
+const EDGE = 0.2;
 /** How far round from the way you're looking something as `high` as that can be (rad, up), looking `pitch` up, and still be within `r` of the middle of the picture: right overhead, all the way */
 export function across(high: number, pitch: number, r: number): number {
   const flat = Math.cos(high) * Math.cos(pitch);
@@ -113,7 +115,7 @@ function wayTo(e: CourtEyes, l: Look): [turn: number, pitch: number] {
   const pitch = clamp(l.rest + slack(high - l.rest, l.up * e.tall), DOWN_MOST, l.most);
   // (and further round than that, the more it's over you)
   const r = INSIDE * Math.min(e.wide, e.tall);
-  const side = l.side * e.wide + Math.max(0, across(high, pitch, r) - r);
+  const side = Math.min(l.side * e.wide, e.wide - EDGE) + Math.max(0, across(high, pitch, r) - r);
   // (from the way you'd look anyway, or from the way you are)
   const by = l.home === null ? slack(wrap(way - e.yaw), side) : wrap(l.home + slack(wrap(way - l.home), side) - e.yaw);
   return [by, pitch];
