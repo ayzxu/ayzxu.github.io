@@ -10,6 +10,7 @@ import type { BayCtx, Own } from './bayCity';
 import type { Chunk } from './outskirts';
 import { inBridge, type Works } from './bayBridges';
 import { crooked, inSight } from './baySights';
+import { TERMINAL, terminal } from './bayTerminal';
 import { beam, block, domed, oblong, round, scaled, steps, top, rope, tube, turned, walls, type Wear } from './bayForms';
 import { IRON, LAYER, blend, dim, paint, type Paint, type Sheet, type V2, type V3 } from './bayMesh';
 
@@ -953,6 +954,12 @@ export function bayIcons(): Icons {
       // (the bridges' own towers; and the arch over Fort Point, which the laser took for its roof)
       if (b.under?.name === 'Fort Point' || (b.name !== 'Fort Point' && inBridge(x, z))) return true;
       if (inSight(x, z)) return true;
+      // the Transit Center, held up over its streets, and the park on its roof
+      if (b.name === TERMINAL) {
+        terminal(c.S, b, -DX, c.near);
+        return true;
+      }
+      if (b.under?.name === TERMINAL) return true;
       // the colonnades, either side of the Palace of Fine Arts
       if (Math.abs(x + 2559) < 60 && Math.abs(z + 2610) < 130 && b.ring.length > 60) {
         colonnade(c, b.ring as V2[], b.base);

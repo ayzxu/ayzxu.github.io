@@ -14,6 +14,7 @@
    campus is moved well clear of it: a place of its own, reached by Go to…
    or a link, never by walking. */
 
+import { CLEAR, ROOF, TERMINAL, onRoof, under } from './bayTerminal';
 import { CORE, addBuildings, addPaths, groundAt, removeBuildings, removePaths, setOuterGround, type Building, type Rect, type Strip } from './world';
 import type { Climate } from './graphics';
 import type { V2 } from './bayMesh';
@@ -432,12 +433,19 @@ export function chunkFromRaw(key: string, raw: RawChunk, w: World): Chunk {
   const place = (flat: number[]) => flat.map((v, k) => v + (k % 2 ? z0 : x0) * 10);
   onChunk(chunk, () => {
     // (a roof's wing is [kind, four corners, eaves, ridge]: only the corners are places)
-    chunk.buildings = addBuildings((raw.b ?? []).map((b) => ({ ...b, ...(w.def.bay && b.k === 'pier' && !b.n ? afloat(place(b.p), w.sea ?? 0) : {}), p: place(b.p), q: b.q?.map(place), ...(b.z ? { z: b.z.map(([x, z, k, n]): [number, number, number, string] => [...(place([x, z]) as [number, number]), k, n]) } : {}), r: b.r?.map((wing) => [wing[0], ...place(wing.slice(1, 9)), ...wing.slice(9)]) })));
+    // (the Transit Center stands over its streets, not across them, and what
+    // the laser took for more of it on its roof is the park's trees: bayTerminal.ts)
+    const list = raw.b ?? [];
+    chunk.buildings = addBuildings(list.map((b, at) => ({ ...b, ...(w.def.bay && b.k === 'pier' && !b.n ? afloat(place(b.p), w.sea ?? 0) : {}), ...(w.def.bay && b.n === TERMINAL ? { m: CLEAR } : w.def.bay && b.o && list[at - b.o]?.n === TERMINAL ? { h: 0.02 } : {}), p: place(b.p), q: b.q?.map(place), ...(b.z ? { z: b.z.map(([x, z, k, n]): [number, number, number, string] => [...(place([x, z]) as [number, number]), k, n]) } : {}), r: b.r?.map((wing) => [wing[0], ...place(wing.slice(1, 9)), ...wing.slice(9)]) })));
     // a bridge's ends that sit on the ground meet the ground as it is here,
     // where that's this chunk's to say (near the campus it's eased into the campus's)
     const mine = (x: number, z: number) => x >= x0 - CELL && x <= x0 + w.chunk + CELL && z >= z0 - CELL && z <= z0 + w.chunk + CELL;
-    const paths = (raw.p ?? []).map((p) => {
+    // (and the streets that run under it, which the builder leaves out)
+    const all: NonNullable<RawChunk['p']> = w.def.bay ? [...(raw.p ?? []), ...under(i, j, w.chunk).map((p) => ({ ...p, p: p.p.map((v, k) => v - (k % 2 ? j : i) * w.chunk * 10) }))] : (raw.p ?? []);
+    const paths = all.map((p) => {
       const pts = place(p.p);
+      // (a path of the park on its roof: a deck up there, a finger over the lawn, with nothing under it but the building)
+      if (w.def.bay && p.k === 'walk' && !p.b && onRoof(pts.map((v, k) => v - (k % 2 ? w.def.dz : w.def.dx) * 10))) return { ...p, p: pts, b: 1 as const, y: [ROOF - 0.14, ROOF - 0.14] as [number, number], flush: true, exact: true, hung: true, rail: 0 };
       // (a measured deck lies as it was measured, on the streets at its ends)
       if (p.v) return { ...p, p: pts, flush: true, exact: true, one: p.o === 1, hung: p.np === 1 };
       if (!p.g || !p.y) return { ...p, p: pts, ...(p.o ? { one: true } : {}), ...(w.def.bay && p.k === 'road' && p.w >= 6.4 ? { kerb: p.w >= 15.5 ? 4.4 : 3.4 } : {}) };
