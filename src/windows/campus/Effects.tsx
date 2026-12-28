@@ -52,19 +52,35 @@ export type Finish = { vignette: number; sharpness: number };
 
 const HIDDEN: THREE.Object3D[] = [];
 /** Everything that's left out, put out of sight and noted (whatever's in something that's left out goes with it) */
-function look(o: THREE.Object3D, hidden: THREE.Object3D[]) {
+function look(o: THREE.Object3D, hidden: THREE.Object3D[], eye: THREE.Vector3) {
   if (!o.visible) return;
-  if (leftOutOfAO(o) || (o as THREE.Line).isLine) {
+  if (leftOutOfAO(o) || (o as THREE.Line).isLine || outOfReach(o as THREE.Mesh, eye)) {
     o.visible = false;
     hidden.push(o);
     return;
   }
   const { children } = o;
-  for (let i = 0; i < children.length; i++) look(children[i], hidden);
+  for (let i = 0; i < children.length; i++) look(children[i], hidden, eye);
+}
+/** Creases are so fine from this far off (m) that they're let go of, till by here there are none; and what's all of it further off
+    than that isn't drawn for them. (It was all drawn over again, a city's worth of it to the horizon) */
+const CREASED = 130;
+const PLAIN = 210;
+const middle = new THREE.Vector3();
+/** Whether all there is of it's too far away for that. (Only what's the one thing in the one place: there's no telling with instances) */
+function outOfReach(o: THREE.Mesh, eye: THREE.Vector3): boolean {
+  if (!o.isMesh || (o as unknown as THREE.InstancedMesh).isInstancedMesh || o.children.length) return false;
+  const round = o.geometry.boundingSphere;
+  if (!round || !(round.radius >= 0)) return false;
+  const e = o.matrixWorld.elements;
+  middle.copy(round.center).applyMatrix4(o.matrixWorld);
+  const size = Math.sqrt(Math.max(e[0] * e[0] + e[1] * e[1] + e[2] * e[2], e[4] * e[4] + e[5] * e[5] + e[6] * e[6], e[8] * e[8] + e[9] * e[9] + e[10] * e[10]));
+  return middle.distanceTo(eye) - round.radius * size > PLAIN;
 }
 
 /** GTAO, minus whatever leftOutOfAO says has no solid surface to shade with */
 class CampusAO extends GTAOPass {
+  private readonly eye = new THREE.Vector3();
   /** (its own going over of the whole scene, for the points and the lines in it: they've been left out by then) */
   _overrideVisibility() {}
   render(
@@ -75,7 +91,7 @@ class CampusAO extends GTAOPass {
     maskActive: boolean,
   ) {
     const hidden = HIDDEN;
-    look(this.scene, hidden);
+    look(this.scene, hidden, this.eye.setFromMatrixPosition(this.camera.matrixWorld));
     // (where everything is, and what there is of it to see, was worked out a moment ago for the picture itself)
     const was = this.scene.matrixWorldAutoUpdate;
     this.scene.matrixWorldAutoUpdate = false;
@@ -272,7 +288,7 @@ export function ModernEffects({ quality, light, finish, hdr = false, fog = null,
       // them in: from San Francisco's hills it came out as stripes across the bay)
       ao.gtaoMaterial.fragmentShader = ao.gtaoMaterial.fragmentShader.replace(
         'ao = pow(ao, scale);',
-        'ao = mix(pow(ao, scale), 1.0, smoothstep(250.0, 1100.0, -viewPos.z));',
+        `ao = mix(pow(ao, scale), 1.0, smoothstep(${CREASED.toFixed(1)}, ${PLAIN.toFixed(1)}, -viewPos.z));`,
       );
       composer.addPass(ao);
     }

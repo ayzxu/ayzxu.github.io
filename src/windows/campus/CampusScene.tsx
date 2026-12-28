@@ -1153,7 +1153,8 @@ export function Trees({
   return (
     <>
       <instancedMesh ref={trunks} args={[trunkGeo, trunkMat, TREES.length]} frustumCulled={false} receiveShadow />
-      <instancedMesh ref={trunksFar} args={[trunkFarGeo, trunkMat, TREES.length]} count={0} frustumCulled={false} receiveShadow />
+      {/* (nor are those far off shaded in their creases: it's finer than anybody could see, and the most there is to draw of anything) */}
+      <instancedMesh ref={trunksFar} args={[trunkFarGeo, trunkMat, TREES.length]} count={0} frustumCulled={false} receiveShadow userData={{ noAO: true }} />
       <instancedMesh
         ref={trunkShadows}
         args={[trunkFarGeo, trunkMat, TREES.length]}
@@ -1188,7 +1189,7 @@ export function Trees({
           count={0}
           frustumCulled={false}
           receiveShadow
-          userData={{ noAO: winter && k !== CONIFER }}
+          userData={{ noAO: true }}
         />
       ))}
       {crownsFar.map((g, k) => (
