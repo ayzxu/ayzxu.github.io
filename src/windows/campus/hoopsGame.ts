@@ -1724,8 +1724,14 @@ function yourLook(you: YouInput) {
     const [x, z] = match.poss === 'us' ? [h.x, h.z] : toWorld(frame.arc + 8, 0);
     at(x, h.y - 1.4, z, -0.06, 0.7, 0.3);
   }
-  // and between that and the last of it, wherever you were looking, more or less
-  else at(b.x, b.y, b.z, -0.06, 1.3, 0.9);
+  // gone out: after it, if it goes right off
+  else if (match.phase === 'out') at(b.x, b.y, b.z, -0.06, 0.8, 0.6);
+  // and a basket: round to whoever's pleased with it, or back out at the court, if that's you
+  else {
+    const o = match.celebrate?.who;
+    const [x, z] = o && o !== 'you' ? posOf(o, you) : toWorld(frame.arc + 1, 0);
+    at(x, frame.floor + 1.3, z, -0.06, 0.6, 0.4);
+  }
 }
 
 /** Leave a cutscene: ease from its framing back to the court's */
