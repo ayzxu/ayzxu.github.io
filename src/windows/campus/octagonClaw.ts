@@ -227,9 +227,11 @@ export function clawMaterial(own: ClawUniforms) {
       .replace(
         '#include <opaque_fragment>',
         `if (vTag.z > 1.5) {
+          // (no brighter than it takes to see the shape of it by: there are a couple of hundred metres of them, and any more
+          // and the glow off them was the whole sky)
           // the strips of lamps: on a little by day, and a run of light up them when there's something on; and the lamps themselves
           float run = 0.55 + 0.45 * uRun * sin((vTag.w * 5.0 - uT * 0.55) * 6.2832);
-          outgoingLight = vTag.z < 2.5 ? vec3(1.0, 0.95, 0.88) * (0.62 + uGlow * 2.1 * mix(0.8, run * 1.5, uRun)) : vec3(1.0, 0.97, 0.9) * (0.5 + uGlow * 5.0);
+          outgoingLight = vTag.z < 2.5 ? vec3(1.0, 0.95, 0.88) * (0.55 + uGlow * 0.35 * mix(0.8, run * 1.5, uRun)) : vec3(1.0, 0.97, 0.9) * (0.5 + uGlow * 1.3);
         } else if (uUp > 0.0) {
           // lit from down at their feet
           float lift = vTag.z > 0.5 ? 1.0 : 0.45;

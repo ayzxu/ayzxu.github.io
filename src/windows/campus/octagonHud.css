@@ -233,12 +233,8 @@
   white-space: nowrap;
 }
 
-.cage-keys li {
-  transition: opacity 0.4s;
-}
-
 .cage-keys li[data-done="yes"] {
-  opacity: 0.35;
+  display: none;
 }
 
 .cage-hud kbd {
@@ -355,6 +351,15 @@
   letter-spacing: 0.06em;
   text-align: center;
   text-transform: uppercase;
+}
+
+.cage-tape > .cage-about {
+  margin: 4px 0 0;
+  color: inherit;
+  font-size: calc(12px * var(--big));
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
 }
 
 .cage-tape table,
@@ -724,8 +729,13 @@
     padding: 4px 12px 5px;
   }
 
-  .cage-tape p {
+  .cage-tape > p:first-child {
     display: none;
+  }
+
+  .cage-tape > .cage-about {
+    margin-top: 1px;
+    font-size: calc(11px * var(--big));
   }
 
   .cage-between {
@@ -743,6 +753,33 @@
   }
 
   .cage-final[data-judged="yes"] .cage-numbers {
+    display: none;
+  }
+}
+
+/* (narrower still: the place's name goes, so that all the buttons are on the one line, over their heads and not across them) */
+@container campus-hud (max-width: 700px) {
+  .campus-place:has(~ .cage-hud) {
+    display: none;
+  }
+
+  .campus-side:has(~ .cage-hud) {
+    max-width: none;
+  }
+
+  .cage-keys {
+    gap: 4px 7px;
+  }
+
+  .cage-hud .cage-keys kbd {
+    margin-right: 3px;
+    padding: 0 3px;
+  }
+}
+
+@container campus-hud (max-height: 345px) {
+  .cage-final .cage-numbers,
+  .cage-between .cage-numbers tbody tr:nth-child(n + 3):not(:last-child) {
     display: none;
   }
 }

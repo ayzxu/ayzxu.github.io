@@ -5,9 +5,9 @@
    camera's looking in through it. The gates swing (`uOpen`), and it's all lit from over it, on a night there's a fight. */
 
 import * as THREE from 'three';
-import { CAGE, CORNER, HALF_SIDE } from './octagon';
+import { CAGE, HALF_SIDE } from './octagon';
 import { Heap, type P3 } from './octagonHeap';
-import { EDGE, EDGE_HALF, facing, GATE, lawnAt, STEPS, stepsAt } from './octagonVenue';
+import { EDGE, facing, GATE, lawnAt, STEPS, stepsAt } from './octagonVenue';
 
 /** What it's all drawn by: how unseen each side is (from 1; 0's anything that's always there), how far each gate's open (rad), how much light there is of
     its own on it, how much the strips of lamps shine, and the time */
@@ -503,7 +503,7 @@ export function bodyMaterial(own: StageUniforms, print: THREE.Texture) {
       )
       .replace(
         '#include <opaque_fragment>',
-        `if (vTag.z > 1.5) outgoingLight = vec3(1.0, 0.96, 0.9) * (0.75 + uGlow * (1.6 + 0.5 * sin(uT * 1.7 + vTag.w * 6.2832)));
+        `if (vTag.z > 1.5) outgoingLight = vec3(1.0, 0.96, 0.9) * (0.6 + uGlow * (0.4 + 0.15 * sin(uT * 1.7 + vTag.w * 6.2832)));
         else outgoingLight += diffuseColor.rgb * uLit;
         #include <opaque_fragment>`,
       );
@@ -564,5 +564,3 @@ export function wireMaterial(own: StageUniforms) {
   m.customProgramCacheKey = () => 'octagon-wire';
   return m;
 }
-/** (in the shape the stage's corners are: for whoever stands things round it) */
-export const LIP = { EDGE, EDGE_HALF, CORNER };

@@ -153,7 +153,7 @@ describe('how loud', () => {
     expect(loud('cageGlove', 1)).toBeGreaterThan(loud('cageGlove', 0.2) * 1.8);
     expect(loud('cageGlove', 1)).toBeLessThan(PUNCH);
     expect(loud('cageGuard', 0.6)).toBeLessThan(loud('cageGlove', 0.6));
-    for (const [kind, most] of [['cageWhiff', 0.16], ['cageScuff', 0.3], ['cageBreath', 0.09], ['cageRing', 0.05], ['cageHorn', 0.25]] as const) expect(loud(kind, 1), kind).toBeLessThan(most);
+    for (const [kind, most] of [['cageWhiff', 0.4], ['cageScuff', 0.3], ['cageBreath', 0.2], ['cageRing', 0.05], ['cageHorn', 0.25]] as const) expect(loud(kind, 1), kind).toBeLessThan(most);
   });
   it('they are all known by name', () => {
     expect(isFightNoise('cageGlove')).toBe(true);

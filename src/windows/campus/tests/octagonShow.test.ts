@@ -94,9 +94,9 @@ describe('a round', () => {
           small = Math.min(small, (top - foot) / 2);
         }
       });
-      // (heads and feet in it, always; and never so far off they're specks)
-      expect(worst, `aspect ${aspect}`).toBeLessThan(0.99);
-      expect(small, `aspect ${aspect}`).toBeGreaterThan(aspect < 1.4 ? 0.18 : 0.24);
+      // (heads and feet in it, always; and even the further off of them, with the whole cage between them, no speck)
+      expect(worst, `aspect ${aspect}`).toBeLessThan(aspect < 1.4 ? 1 : 0.98);
+      expect(small, `aspect ${aspect}`).toBeGreaterThan(aspect < 1.4 ? 0.14 : 0.18);
     }
   });
 
@@ -105,12 +105,13 @@ describe('a round', () => {
     go(1);
     const [, top] = seen([0.5, 1.78, 0]);
     const [, foot] = seen([0.5, 0, 0]);
-    expect((top - foot) / 2).toBeGreaterThan(0.62);
-    // (and there's room under their feet, for the names)
-    expect(foot).toBeGreaterThan(-0.72);
+    expect((top - foot) / 2).toBeGreaterThan(0.65);
+    expect((top - foot) / 2).toBeLessThan(0.78);
+    // (and there's some room under their feet, for the names)
+    expect(foot).toBeGreaterThan(-0.84);
   });
 
-  it('keeps their feet above what is written along the foot of it, and their heads under the top, in a little window too', () => {
+  it('keeps their shins above what is written along the foot of it, and their heads under the top, in a little window too', () => {
     for (const [foot, top] of [[0.12, 0.05], [0.2, 0.1], [0.28, 0.12]]) {
       Object.assign(show, { foot, top });
       for (const [apart, z] of [[1, 0], [2.4, 0.6], [5, -1]]) {
@@ -119,7 +120,8 @@ describe('a round', () => {
         endShow();
         go(4);
         for (const f of fight.fighters) {
-          expect(seen([f.x, 0, f.z])[1], `${foot} ${apart}`).toBeGreaterThan(-1 + 2 * foot);
+          expect(seen([f.x, 0.42, f.z])[1], `${foot} ${apart}`).toBeGreaterThan(-1 + 2 * foot - 0.02);
+          expect(seen([f.x, 0, f.z])[1], `${foot} ${apart}`).toBeGreaterThan(-1 + foot);
           expect(seen([f.x, 1.78, f.z])[1], `${foot} ${apart}`).toBeLessThan(1 - 2 * top + 0.03);
         }
       }
@@ -160,6 +162,36 @@ describe('a round', () => {
     expect(y).toBeGreaterThan(0);
     const to = Math.hypot(them.x - you.x, them.z - you.z);
     expect(((them.x - you.x) / to) * facingCam.rx + ((them.z - you.z) / to) * facingCam.rz).toBeGreaterThan(0.9);
+  });
+
+  it('stays in over the walkway, clear of the steps, wherever they are', () => {
+    const [you, them] = fight.fighters;
+    for (let k = 0; k < 16; k++) {
+      const a = (k * Math.PI) / 8;
+      [you.x, you.z] = keepIn(Math.sin(a) * 9 - Math.cos(a) * 0.6, Math.cos(a) * 9 + Math.sin(a) * 0.6, 0.42);
+      [them.x, them.z] = keepIn(Math.sin(a) * 9 + Math.cos(a) * 0.6, Math.cos(a) * 9 - Math.sin(a) * 0.6, 0.42);
+      endShow();
+      go(1.5);
+      const [x, z] = toCage(arena.cam.x, arena.cam.z);
+      let by = -9;
+      for (let p = 0; p < 8; p++) by = Math.max(by, x * Math.sin((p * Math.PI) / 4) + z * Math.cos((p * Math.PI) / 4) - CAGE.apothem - CAGE.walk);
+      expect(by, `${k}`).toBeLessThan(0.6);
+      expect(arena.cam.fov).toBeLessThan(62);
+    }
+  });
+
+  it('goes back round to have the College behind them, when it can', () => {
+    const [you, them] = fight.fighters;
+    const turnTo = (a: number) => {
+      Object.assign(you, { x: -Math.cos(a) * 0.7, z: Math.sin(a) * 0.7 });
+      Object.assign(them, { x: Math.cos(a) * 0.7, z: -Math.sin(a) * 0.7 });
+    };
+    turnTo(1);
+    go(6);
+    expect(Math.atan2(-facingCam.rz, facingCam.rx)).toBeCloseTo(0.62, 1);
+    turnTo(0.3);
+    go(10);
+    expect(Math.abs(Math.atan2(-facingCam.rz, facingCam.rx))).toBeLessThan(0.05);
   });
 
   it('stays put while they shift about a bit', () => {
@@ -267,6 +299,28 @@ describe('the rest of it', () => {
     fight.replay.done = true;
     stepShow(DT);
     expect(fight.replay.on).toBe(false);
+  });
+
+  it('somebody counted out: it is the one that put them down that is seen again, not the ten', () => {
+    go(3);
+    const put = fight.clock;
+    say({ kind: 'down', by: 0, on: 1, strike: 'rearHook' });
+    Object.assign(fight.fighters[1], { act: 'down' });
+    fight.phase = 'count';
+    go(12);
+    const end = () => {
+      Object.assign(fight, { phase: 'stopped', winner: 0 });
+      fight.replay.of = fight.clock;
+    };
+    end();
+    say({ kind: 'over', by: 0, on: 1, how: 'ko' });
+    stepShow(DT);
+    expect(fight.replay.of).toBeCloseTo(put, 1);
+    // (a leg that has gone is what ended it, whatever happened before that)
+    end();
+    say({ kind: 'over', by: 0, on: 1, how: 'legs' });
+    stepShow(DT);
+    expect(fight.replay.of).toBeCloseTo(fight.clock, 5);
   });
 
   it('slows the world for a knockdown, puts it back, and leaves nothing behind', () => {

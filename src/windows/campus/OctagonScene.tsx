@@ -90,8 +90,9 @@ function Always({ light, modern, still }: Props) {
     const low = modern ? THREE.MathUtils.smoothstep(0.5 - (light.current?.light.y ?? 1), 0, 0.32) * (1 - night) : 0;
     if (!still) own.uT.value = over.uT.value = s.t;
     own.uGlow.value = over.uGlow.value = Math.max(night, 0.5 * low);
-    // (on a fight night, all of it that's over the cage is on it)
-    own.uLit.value += ((fight.on ? 0.05 + 0.62 * night + 0.3 * low : 0.24 * night) - own.uLit.value) * Math.min(1, dt * 4);
+    // (a little of its own on a fight night: it's the floodlight over it that lights it, and them, CampusScene.tsx. Before it's dark
+    // that isn't on, so there's more)
+    own.uLit.value += ((fight.on ? 0.04 * (1 - night) + 0.3 * low : 0.24 * night) - own.uLit.value) * Math.min(1, dt * 4);
     over.uUp.value = 0.3 * night;
     over.uRun.value += ((fight.on && !still ? 1 : 0) - over.uRun.value) * Math.min(1, dt * 2);
     for (let k = 0; k < 8; k++) own.uUnseen.value[k + 1] = unseen[k];
@@ -110,7 +111,7 @@ function Always({ light, modern, still }: Props) {
         kit.shown.needsUpdate = true;
       }
     }
-    kit.faces.color.setScalar(modern ? 0.92 + 0.5 * night : 1);
+    kit.faces.color.setScalar(modern ? 0.92 - 0.1 * night : 1);
   });
 
   return (
@@ -214,11 +215,11 @@ function Night({ light, modern, full, still }: Props) {
     own.uHigh.value = size.height * viewport.dpr * drawnAt.scale;
     bits.visible = stands.tape >= 0;
     const night = modern ? (light.current?.night ?? 0) : 0;
-    own.uLit.value = 0.02 + 0.2 * night;
+    own.uLit.value = 0.02 + 0.06 * night;
     own.uDay.value = 1 - 0.35 * night;
     says.offset.x = still ? 0 : clock.current * 0.012;
     lit.color.setScalar(0.85 + 0.35 * night);
-    uBeam.value = night * 0.55;
+    uBeam.value = night * 0.3;
     beam.visible = night > 0.05;
   });
 

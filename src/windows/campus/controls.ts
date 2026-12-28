@@ -267,6 +267,7 @@ const KEYBOARD: ControlSection[] = [
       { keys: ['N'], what: 'Change your stance, to keep a leg that’s been kicked away from them' },
       { keys: ['H', 'U', 'J', 'I'], what: 'Knocked down: any of them, over and over, to beat the count' },
       { keys: ['T'], what: 'Taunt them' },
+      { keys: ['V'], what: 'Fight from over your own shoulder, or from the side again' },
       { keys: ['B'], what: 'By the octagon: fight. In it: leave' },
     ],
   },

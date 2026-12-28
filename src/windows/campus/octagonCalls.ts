@@ -48,7 +48,7 @@ export function learnt(f: Fighter): string[] {
   const m = f.strike ? STRIKES[f.strike.id] : null;
   if (m) {
     out.push(m.limb === 'hand' ? 'punch' : 'kick');
-    if (m.path === 'round' && m.limb === 'hand') out.push('tech');
+    if (m.limb === 'hand' && (m.path === 'round' || m.path === 'spin')) out.push('tech');
     if (m.limb === 'leg' && m.zone === 'head') out.push('tech');
     if (m.zone === 'body') out.push('body');
   }

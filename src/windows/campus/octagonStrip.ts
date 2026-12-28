@@ -4,7 +4,7 @@
    (kits.ts's fight kit), by the same heights as here. */
 
 import * as THREE from 'three';
-import { Joint, type HumanModel } from './humans';
+import { around, carried, Joint, type HumanModel } from './humans';
 import { inVest } from './vest';
 
 /** Where the trunks stop, over the sole (m): halfway down the thigh, for each build (humans.ts has them in its shader) */
@@ -35,9 +35,59 @@ const WAIST: [number, number][] = [[-0.1, 0.98], [0.1, 0.94], [0.3, 0.9], [0.5, 
 const FRONT: [number, number][] = [[-0.05, 0.82], [0.12, 0.7], [0.32, 0.66], [0.5, 0.74], [0.66, 0.88], [0.8, 0.97], [0.95, 1], [1.1, 1]];
 const REAR: [number, number][] = [[-0.05, 0.95], [0.2, 0.9], [0.5, 0.98], [0.75, 1.06], [1, 1]];
 
+/** Where cloth ended on bare skin there's an edge: round the neck of the shirt, and at the end of each sleeve. The last of it's taken in under
+    the skin there, for the one to run into the other */
+const ROUND = 24;
+function sink(pos: ArrayLike<number> & { [i: number]: number }, nor: Float32Array, part: ArrayLike<number>, cut: ArrayLike<number> | undefined, g: THREE.BufferGeometry, m: HumanModel) {
+  if (!cut) return;
+  const n = part.length;
+  const { shoulder, neck } = m.skeleton;
+  const way = (x: number, z: number) => Math.floor((Math.atan2(z, x) / (Math.PI * 2) + 1) * ROUND) % ROUND;
+  const smooth = (x: number) => {
+    const k = Math.max(0, Math.min(1, x));
+    return k * k * (3 - 2 * k);
+  };
+  for (const s of [1, -1]) {
+    const mine = (i: number) => part[i] === 2 && pos[3 * i] * s > 0 && carried(g, i, (b) => b >= Joint.UpperL) > 0.5;
+    const low = shoulder[1] - 0.13;
+    const { mx, mz } = around(g, (i) => part[i] === 0 && pos[3 * i] * s > 0 && carried(g, i, (b) => b >= Joint.UpperL) > 0.5, false, low - 0.05, low - 0.05, low + 0.06);
+    const ends = new Float32Array(ROUND).fill(Infinity);
+    for (let i = 0; i < n; i++) if (mine(i)) ends[way(pos[3 * i] - mx, pos[3 * i + 2] - mz)] = Math.min(ends[way(pos[3 * i] - mx, pos[3 * i + 2] - mz)], pos[3 * i + 1]);
+    const fair = Array.from(ends, (_, k) => Math.min(ends[k], ends[(k + 1) % ROUND], ends[(k + ROUND - 1) % ROUND]));
+    for (let i = 0; i < n; i++) {
+      if (!mine(i)) continue;
+      const [x, y, z] = [pos[3 * i] - mx, pos[3 * i + 1], pos[3 * i + 2] - mz];
+      const r = Math.hypot(x, z) || 1e-6;
+      const end = fair[way(x, z)];
+      const take = Math.min(0.012 * smooth((end + 0.045 - y) / 0.045), r * 0.6);
+      pos[3 * i] -= (x / r) * take;
+      pos[3 * i + 2] -= (z / r) * take;
+      // (and lit as an arm is, the further down it is, whatever way the cloth was folded)
+      const k = smooth((shoulder[1] - 0.02 - y) / 0.05);
+      nor[3 * i] += (x / r - nor[3 * i]) * k;
+      nor[3 * i + 1] *= 1 - k;
+      nor[3 * i + 2] += (z / r - nor[3 * i + 2]) * k;
+    }
+  }
+  const rim = new Float32Array(ROUND).fill(-Infinity);
+  const at = (i: number): [number, number] => [pos[3 * i], pos[3 * i + 2] - neck[2]];
+  const near = (i: number) => part[i] === 2 && pos[3 * i + 1] > neck[1] - 0.12 && Math.hypot(...at(i)) < 0.15;
+  for (let i = 0; i < n; i++) if (near(i)) rim[way(...at(i))] = Math.max(rim[way(...at(i))], pos[3 * i + 1]);
+  const top = Array.from(rim, (_, k) => (rim[k] + rim[(k + 1) % ROUND] + rim[(k + ROUND - 1) % ROUND]) / 3);
+  for (let i = 0; i < n; i++) {
+    if (!near(i)) continue;
+    const [x, z] = at(i);
+    const r = Math.hypot(x, z) || 1e-6;
+    const k = smooth((pos[3 * i + 1] - top[way(x, z)] + 0.05) / 0.05);
+    pos[3 * i] -= (x / r) * 0.016 * k;
+    pos[3 * i + 1] -= 0.008 * k;
+    pos[3 * i + 2] -= (z / r) * 0.016 * k;
+  }
+}
+
 function strip(src: THREE.BufferGeometry, m: HumanModel, build: 'm' | 'f'): THREE.BufferGeometry {
   const g = src.clone();
-  const pos = g.getAttribute('position').array;
+  const pos = g.getAttribute('position').array as Float32Array;
   const nor = Float32Array.from(g.getAttribute('normal').array as ArrayLike<number>);
   const was = g.getAttribute('normal') as THREE.BufferAttribute;
   // (as they're kept, they may be packed: read as what they stand for)
@@ -56,11 +106,14 @@ function strip(src: THREE.BufferGeometry, m: HumanModel, build: 'm' | 'f'): THRE
     for (let j = 0; j < 4; j++) if (bone[4 * i + j] >= Joint.UpperL) w += weight[4 * i + j];
     return w;
   };
+  sink(pos, nor, part, cut, g, m);
   /** onto a leg as it is under there */
   const bare = (i: number, y: number, tight = 1) => {
     const s = pos[3 * i] > 0 ? 1 : -1;
     const at = Math.max(0, Math.min(1, (y - ankle) / long));
-    const [rx, rz, cz] = [along(LEG_X, at) * k * tight, along(LEG_Z, at) * k * tight, along(LEG_C, at) * k];
+    // (the very end of it's inside the foot)
+    const in_ = tight * (1 - 0.55 * Math.max(0, Math.min(1, (ankle + 0.012 - y) / 0.035)));
+    const [rx, rz, cz] = [along(LEG_X, at) * k * in_, along(LEG_Z, at) * k * in_, along(LEG_C, at) * k];
     // (round from the middle of what it was in)
     const a = Math.atan2(pos[3 * i + 2] - 0.004, pos[3 * i] - s * sk.hip[0]);
     const [c, z] = [Math.cos(a), Math.sin(a)];

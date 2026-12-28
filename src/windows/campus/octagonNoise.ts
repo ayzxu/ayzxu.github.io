@@ -46,7 +46,7 @@ export function fightNoise(sy: Synth, o: AudioNode, t: number, kind: FightNoise,
     }
     case 'cageBody': {
       // deep and dull, nothing sharp to it; and then what it does to them
-      sy.thud(o, t, 0.2 + 0.4 * g, 96 - 18 * g, 0.12 + 0.07 * g);
+      sy.thud(o, t, 0.15 + 0.27 * g, 96 - 18 * g, 0.12 + 0.05 * g);
       sy.burst(o, t, { type: 'lowpass', f: 480, gain: 0.2 + 0.28 * g, decay: 0.09, brown: true });
       sy.burst(o, t, { type: 'bandpass', f: 1050, f2: 420, q: 0.9, gain: 0.07 + 0.09 * g, decay: 0.05 });
       if (g > 0.3) sy.burst(o, t + 0.05, { type: 'bandpass', f: 1250 + r() * 250, f2: 620, q: 1.1, gain: 0.035 + 0.055 * g, attack: 0.025, decay: 0.12 + 0.14 * g });
@@ -68,7 +68,7 @@ export function fightNoise(sy: Synth, o: AudioNode, t: number, kind: FightNoise,
       // round the ribs, or up by the ear: some of the slap, and all of the weight
       sy.burst(o, t, { type: 'bandpass', f: 1150 + r() * 200, f2: 480, q: 0.8, gain: 0.18 + 0.24 * g, attack: 0.002, decay: 0.06 });
       sy.burst(o, t, { type: 'lowpass', f: 520, gain: 0.16 + 0.3 * g, decay: 0.1, brown: true });
-      sy.thud(o, t, 0.16 + 0.42 * g, 88, 0.17);
+      sy.thud(o, t, 0.13 + 0.3 * g, 88, 0.15);
       if (g > 0.35) sy.burst(o, t + 0.06, { type: 'bandpass', f: 1200, f2: 600, q: 1.1, gain: 0.03 + 0.04 * g, attack: 0.025, decay: 0.2 });
       return 0.6;
     case 'cageCheck':
@@ -81,7 +81,7 @@ export function fightNoise(sy: Synth, o: AudioNode, t: number, kind: FightNoise,
       // nothing but air: a fist's quick and high, a leg's low and goes on for longer
       const leg = power > 1;
       const k = leg ? power - 1 : power;
-      sy.burst(o, t, { type: 'bandpass', f: leg ? 330 : 620, f2: leg ? 980 : 1700, q: 1.4, gain: (leg ? 0.09 : 0.055) * (0.5 + k), attack: leg ? 0.05 : 0.025, decay: leg ? 0.15 : 0.08 });
+      sy.burst(o, t, { type: 'bandpass', f: leg ? 330 : 620, f2: leg ? 980 : 1700, q: 1.4, gain: (leg ? 0.34 : 0.24) * (0.5 + k), attack: leg ? 0.05 : 0.025, decay: leg ? 0.15 : 0.08 });
       return 0.35;
     }
     case 'cageScuff':
@@ -90,7 +90,7 @@ export function fightNoise(sy: Synth, o: AudioNode, t: number, kind: FightNoise,
       return 0.2;
     case 'cageFall':
       // boards, on a frame, with a sheet of foam on top: a boom, and an arm after the rest of them
-      sy.thud(o, t, 0.28 + 0.28 * g, 58, 0.34);
+      sy.thud(o, t, 0.2 + 0.2 * g, 58, 0.3);
       sy.thud(o, t + 0.01, 0.15 + 0.12 * g, 118, 0.12);
       sy.burst(o, t, { type: 'lowpass', f: 700, gain: 0.2 + 0.14 * g, decay: 0.12, brown: true });
       sy.burst(o, t + 0.13 + r() * 0.05, { type: 'lowpass', f: 900, gain: 0.08 + 0.05 * g, decay: 0.05, brown: true });
@@ -121,8 +121,8 @@ export function fightNoise(sy: Synth, o: AudioNode, t: number, kind: FightNoise,
       return 0.6;
     case 'cageBreath':
       // out, and in again quicker
-      sy.burst(o, t, { type: 'bandpass', f: 900 + r() * 140, f2: 620, q: 0.8, gain: 0.03 + 0.035 * g, attack: 0.09, decay: 0.26 });
-      sy.burst(o, t + 0.46, { type: 'bandpass', f: 1350, f2: 1800, q: 1, gain: 0.018 + 0.02 * g, attack: 0.12, decay: 0.14 });
+      sy.burst(o, t, { type: 'bandpass', f: 900 + r() * 140, f2: 620, q: 0.8, gain: 0.08 + 0.08 * g, attack: 0.09, decay: 0.26 });
+      sy.burst(o, t + 0.46, { type: 'bandpass', f: 1350, f2: 1800, q: 1, gain: 0.045 + 0.045 * g, attack: 0.12, decay: 0.14 });
       return 0.95;
     case 'cageRing':
       // high, thin, a long way in, and going

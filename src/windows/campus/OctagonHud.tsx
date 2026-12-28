@@ -11,12 +11,13 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'reac
 import { CursorFree } from './CursorFree';
 import { HardTag, HardToggle } from './HardToggle';
 import { callOf, learnt, toneOf } from './octagonCalls';
-import { CARD } from './octagonCard';
+import { CARD, yourRecord } from './octagonCard';
 import { REVEAL, ROUND } from './octagonGame';
 import { STRIKES } from './octagonMoves';
 import { setFightStill, show } from './octagonShow';
 import { fight, hands, since, subscribeFight, type Fighter, type Finish } from './octagonState';
 import { ReplayTag } from './ReplayTag';
+import { sim } from './sim';
 import './octagonHud.css';
 
 export type FightHudProps = {
@@ -91,16 +92,16 @@ function Going({ hard }: { hard: boolean }) {
   const clock = useRef<HTMLSpanElement>(null);
   const edges = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
-  // how much of the picture that covers, for the camera to keep their feet above it
+  // how much of the picture that covers, for the camera to keep them clear of it
   useEffect(() => {
     const n = bar.current;
-    const all = n?.parentElement;
+    const all = n?.closest<HTMLElement>('.cage-hud');
     if (!n || !all || typeof ResizeObserver === 'undefined') return;
     const measure = () => {
       const high = all.clientHeight;
-      if (high > 0) show.foot = (high - n.offsetTop) / high;
-      const buttons = all.closest('.campus-hud')?.querySelector<HTMLElement>('.campus-side');
-      if (high > 0) show.top = (buttons ? buttons.offsetTop + buttons.offsetHeight + 4 : 44) / high;
+      if (high > 0) show.foot = (all.getBoundingClientRect().bottom - n.getBoundingClientRect().top) / high;
+      const buttons = all.closest('.campus-hud')?.querySelector('.campus-side .campus-actions');
+      if (high > 0) show.top = (buttons ? buttons.getBoundingClientRect().bottom - all.getBoundingClientRect().top + 4 : 44) / high;
     };
     const seen = new ResizeObserver(measure);
     seen.observe(n);
@@ -190,9 +191,9 @@ function Going({ hard }: { hard: boolean }) {
   return (
     <>
       <div className="cage-edges" ref={edges} aria-hidden />
-      <div className="cage-foot" ref={bar} aria-hidden>
+      <div className="cage-foot" aria-hidden>
         <Keys />
-        <div className="cage-bar">
+        <div className="cage-bar" ref={bar}>
           <Plate f={you} el={plates[0]} hard={false} />
           <div className="cage-clock">
             <small>
@@ -230,14 +231,17 @@ const known = () => {
 function Keys() {
   const [on, setOn] = useState(() => !known());
   const list = useRef<HTMLUListElement>(null);
+  const up = useRef(0);
   useEffect(() => {
     if (!on) return;
     const got = new Set<string>();
     const timer = setInterval(() => {
-      if (fight.phase === 'fight') for (const id of learnt(fight.fighters[0])) got.add(id);
+      if (fight.phase !== 'fight') return;
+      up.current += sim.paused ? 0 : 0.09;
+      for (const id of learnt(fight.fighters[0])) got.add(id);
       list.current?.querySelectorAll('li').forEach((n) => (n.dataset.done = got.has(n.dataset.id ?? '') ? 'yes' : ''));
-      // (most of it's been done, or there's been long enough to read it)
-      if (got.size >= LESSONS.length - 1 || (fight.phase === 'fight' && fight.round > 1)) {
+      // (most of it's been done, or there's been long enough to read it: it's in the way of the fight)
+      if (got.size >= LESSONS.length - 1 || up.current > 25 || fight.round > 1) {
         try {
           localStorage.setItem(SEEN, 'yes');
         } catch {
@@ -400,6 +404,7 @@ function Intro() {
   const [you, them] = fight.fighters;
   const foe = CARD[fight.foe];
   const { view } = show;
+  const [won, lost, drawn] = yourRecord();
   if (fight.phase === 'faceoff')
     return (
       <div className="cage-tape">
@@ -419,12 +424,18 @@ function Intro() {
               <td>{foe?.style}</td>
             </tr>
             <tr>
+              <td>{won + lost + drawn ? `${won}–${lost}${drawn ? `–${drawn}` : ''}` : 'First fight'}</td>
+              <th scope="row">Record</th>
+              <td>{foe && `${foe.record[0]}–${foe.record[1]}`}</td>
+            </tr>
+            <tr>
               <td>{stanceOf(you)}</td>
               <th scope="row">Stance</th>
               <td>{stanceOf(them)}</td>
             </tr>
           </tbody>
         </table>
+        {foe && <p className="cage-about">{foe.about}</p>}
       </div>
     );
   if (view === 'them' || view === 'you') {
@@ -445,7 +456,7 @@ function Intro() {
         {you.name} <i>vs</i> {them.name}
       </span>
       <small>
-        Fight {fight.foe + 1} of {CARD.length}
+        {foe?.title ? 'For the belt' : `Fight ${fight.foe + 1} of ${CARD.length}`}
         {fight.hard ? ' · Hard' : ''}
       </small>
     </div>

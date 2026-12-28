@@ -12,6 +12,7 @@
 import { arena } from './arena';
 import { damp, ease } from './courtCam';
 import { CAGE, HALF_SIDE, toWorld, unseen } from './octagon';
+import { drawn, seen } from './octagonDrawn';
 import { REVEAL } from './octagonGame';
 import { changed, facingCam, fight, other, since, type Fighter, type Who } from './octagonState';
 import { sim } from './sim';
@@ -43,18 +44,26 @@ export const show = { view: 'sweep' as View, /** seconds it's been up */ t: 0, /
 /** The fight's own camera: its angle of view (°), and half of what it shows from top to bottom at the nearest it comes (m) */
 export const FOV = 36;
 const TAN = Math.tan((FOV * Math.PI) / 360);
-export const TIGHT = 1.3;
+export const TIGHT = 1.2;
 /** Head to foot, with a bit over (m) */
 const TALL = 1.86;
 /** …or as near as leaves the whole of them clear of what's written along the top and the foot of it */
-export const tightest = () => Math.max(TIGHT, TALL / 2 / (1 - clamp(show.foot, 0, 0.45) - clamp(show.top, 0, 0.24)));
+/** (their shins can go down behind it: there's nothing in the middle but the clock) */
+const underfoot = () => 0.6 * clamp(show.foot, 0, 0.4);
+export const tightest = () => Math.max(TIGHT, TALL / 2 / (1 - underfoot() - clamp(show.top, 0, 0.24)));
 /** …the most of its width anybody's to be out to, so there's always some room either side of them */
 const EDGE = 0.84;
 /** half as wide as somebody with their arms about them (m) */
 const BODY = 0.42;
-/** How far round the two of them can get before it goes after them (rad), and the quickest it goes (rad/s) */
-const LAZY = 0.3;
+/** How far round the two of them can get before it really goes after them (rad), and the quickest it goes (rad/s) */
+const LAZY = 0.2;
 const SWING = 1.25;
+/** How far off square on to them it'll stay, if it's to have the College behind them (rad) */
+const LEANS = 0.38;
+/** No further out than the edge of the walkway, if it can be helped (m): past that there's the steps, and people. Closer in it's a
+    wider picture, up to so wide */
+const OUT = CAGE.apothem + CAGE.walk - 0.25;
+const WIDE = Math.tan((60 * Math.PI) / 360);
 
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
@@ -93,7 +102,14 @@ const sideOn = (dx: number, dz: number) => Math.atan2(-dz, dx);
 /** …and to be looking over your shoulder at them */
 const behindYou = (dx: number, dz: number) => Math.atan2(-dx, -dz);
 
-const spot = (f: Fighter): [number, number] => (f.lay && (f.act === 'down' || f.act === 'out' || f.act === 'folded') ? [f.lay.x, f.lay.z] : [f.x, f.z]);
+/** Where somebody is: off their feet, the middle of them as they've been drawn, wherever that's ended up */
+function spot(f: Fighter): [number, number] {
+  const d = drawn[f.who];
+  if (seen.on && d.down) return [(d.head[0] + d.hips[0]) / 2, (d.head[2] + d.hips[2]) / 2];
+  return f.lay && (f.act === 'down' || f.act === 'out' || f.act === 'folded') ? [f.lay.x, f.lay.z] : [f.x, f.z];
+}
+/** …and whoever's down, followed without a jolt as they go over */
+const fallen = { x: 0, z: 0, v: [0, 0] };
 
 /** How far off it's to be, looking from `a` at their middle, for the both of them to be in it: the nearer of them's the bigger */
 export function farFor(you: readonly [number, number], them: readonly [number, number], a: number, aspect: number): number {
@@ -122,20 +138,32 @@ function stepEye(dt: number, you: Fighter, them: Fighter, aspect: number, fresh:
     return;
   }
   eye.t += dt;
-  let off = wrap(to - eye.a);
+  // (with the College behind them, or as near as makes no odds: not once they've gone right round, or it'd not know which way)
+  const lean = LEANS * clamp((2.6 - Math.abs(to)) / 0.8, 0, 1);
+  let off = wrap(to - clamp(to, -lean, lean) - eye.a);
   // (right round the other side: on the way it was already going, and not to and fro)
   if (Math.abs(off) > 2.5 && Math.abs(eye.av) > 0.05 && off * eye.av < 0) off += Math.PI * 2 * Math.sign(eye.av);
-  const push = Math.abs(off) > LAZY ? off - Math.sign(off) * LAZY * 0.7 : Math.abs(eye.av) > 0.04 ? off * 0.5 : 0;
-  const swing = clamp(push * 1.7, -SWING, SWING);
+  const swing = clamp(off * 0.4 + Math.sign(off) * Math.max(0, Math.abs(off) - LAZY) * 1.7, -SWING, SWING);
   eye.av += (swing - eye.av) * (1 - Math.exp(-dt * 3.2));
   eye.a = wrap(eye.a + eye.av * dt);
   eye.x = damp(eye.x, mx, eye.v, 0, 5.5, dt);
   eye.z = damp(eye.z, mz, eye.v, 1, 5.5, dt);
   const far = farFor(p, q, eye.a, aspect);
   // (back in good time as they part, and in again without any hurry)
-  eye.far = damp(eye.far, far, eye.v, 2, far > eye.far ? 7 : 2.4, dt);
+  eye.far = damp(eye.far, far, eye.v, 2, far > eye.far ? 9 : 3.4, dt);
   eye.w += clamp((show.shoulder ? 1 : 0) - eye.w, -dt / 0.55, dt / 0.55);
   eye.b = wrap(eye.b + damp(0, wrap(over - eye.b), eye.bv, 0, 7, dt));
+}
+
+/** How far it is from (x, z) out to the edge of the walkway, going the way `a` looks from */
+function toEdge(x: number, z: number, a: number): number {
+  let far = Infinity;
+  for (let k = 0; k < 8; k++) {
+    const [nx, nz] = [Math.sin((k * Math.PI) / 4), Math.cos((k * Math.PI) / 4)];
+    const by = nx * Math.sin(a) + nz * Math.cos(a);
+    if (by > 0.05) far = Math.min(far, (OUT - x * nx - z * nz) / by);
+  }
+  return far;
 }
 
 /** The picture it takes */
@@ -147,15 +175,19 @@ export function fightShot(): Shot {
   const [n1, n2] = [Math.sin(eye.t * 0.83) + 0.5 * Math.sin(eye.t * 1.9 + 1), Math.sin(eye.t * 0.61 + 2) + 0.5 * Math.sin(eye.t * 1.43)];
   // (their feet just clear of the names and the bars, however far off it is: the nearer of the two's are the lowest)
   const high = 1.32 + 0.16 * (half - TIGHT) + n2 * sway * 0.6;
-  const foot = 1 - 2 * clamp(show.foot, 0, 0.45) - 0.05;
+  const foot = 1 - 2 * underfoot() - 0.03;
   const [you, them] = fight.fighters;
   const [p, q] = [spot(you), spot(them)];
   const nearer = Math.abs((p[0] - q[0]) * Math.sin(a) + (p[1] - q[1]) * Math.cos(a)) / 2;
-  const down = Math.atan2(high, Math.max(1.5, far - nearer - 0.15)) - Math.atan(foot * TAN);
+  // (in as far as the walkway goes, and the picture as much wider as it's nearer)
+  const wide = TAN * (far - nearer);
+  const off = clamp(toEdge(x, z, a), nearer + wide / WIDE, far);
+  const tan = wide / (off - nearer);
+  const down = Math.atan2(high, off - nearer - 0.15) - Math.atan(foot * tan);
   const side: Shot = {
-    at: [x + Math.sin(a) * far + n1 * sway, high, z + Math.cos(a) * far],
-    look: [x, high - Math.tan(down) * far, z],
-    fov: FOV,
+    at: [x + Math.sin(a) * off + n1 * sway, high, z + Math.cos(a) * off],
+    look: [x, high - Math.tan(down) * off, z],
+    fov: (Math.atan(tan) * 360) / Math.PI,
   };
   if (eye.w <= 0) return side;
   const [s, c] = [Math.sin(eye.b), Math.cos(eye.b)];
@@ -180,7 +212,7 @@ const aimed = (high: number, far: number, foot: number, fov: number) => high - M
 /** The last few seconds as they went, so the end of it can be found again */
 type Then = { at: number; p: [number, number, number, number] };
 const kept: Then[] = [];
-const KEEP = 5;
+const KEEP = 18;
 /** Where the two of them were at `at` (the fight's clock): yours, and theirs */
 function then(at: number): [number, number, number, number] {
   let k = kept.length - 1;
@@ -234,7 +266,7 @@ export function shotFor(view: View, t: number, aspect: number): Shot {
     case 'floor': {
       // down on the canvas by them, with whoever's counting stood over the both of you
       const down = fight.fighters[you.act === 'down' || you.act === 'rise' ? 0 : 1];
-      const [x, z] = spot(down);
+      const { x, z } = down.act === 'down' || down.act === 'rise' ? fallen : down;
       const { ref } = fight;
       const far = 2.55 * room;
       const a = eye.a + 0.16 * Math.sin(t * 0.3);
@@ -253,7 +285,7 @@ export function shotFor(view: View, t: number, aspect: number): Shot {
     case 'fall': {
       // down with them, and the one who did it stood behind
       const l = beaten();
-      const [x, z] = spot(fight.fighters[l]);
+      const { x, z } = fallen;
       const [wx, wz] = spot(fight.fighters[other(l)]);
       const k = ease(t / 1.3);
       const far = lerp(3.3, 2.7, k) * room;
@@ -363,7 +395,7 @@ function stepSlow(dt: number) {
   }
 }
 
-const on = { going: false, phase: null as typeof fight.phase | null, t: 0, said: 0, from: null as Shot | null, over: 0, last: null as Shot | null, punch: 0 };
+const on = { going: false, fell: null as { at: number; who: Who } | null, phase: null as typeof fight.phase | null, t: 0, said: 0, from: null as Shot | null, over: 0, last: null as Shot | null, punch: 0 };
 
 function react() {
   const { now, fresh } = since(on.said);
@@ -377,8 +409,14 @@ function react() {
     else if (e.kind === 'rocked' && !still) {
       on.punch = 0.26;
       slowTo(0.5, 0.14);
-    } else if (e.kind === 'down') slowTo(0.32, 0.6);
-    else if (e.kind === 'over' && e.how !== 'cards' && e.how !== 'draw') slowTo(0.26, 0.9);
+    } else if (e.kind === 'down') {
+      on.fell = { at: e.at, who: e.on };
+      slowTo(0.32, 0.6);
+    } else if (e.kind === 'over' && e.how !== 'cards' && e.how !== 'draw') {
+      // (counted out: what's worth seeing again's what put them there, not the ten)
+      if (e.how === 'ko' && on.fell && on.fell.who === e.on && fight.replay.of - on.fell.at > 5) fight.replay.of = on.fell.at;
+      else slowTo(0.26, 0.9);
+    }
   }
 }
 
@@ -426,7 +464,7 @@ export function stepShow(dt: number) {
   const aspect = arena.aspect || 1.6;
   const fresh = !on.going;
   if (fresh) {
-    Object.assign(on, { going: true, phase: null, t: 0, said: 0, from: null, over: 0, last: null, punch: 0 });
+    Object.assign(on, { going: true, fell: null, phase: null, t: 0, said: 0, from: null, over: 0, last: null, punch: 0 });
     kept.length = 0;
   }
   // (the same again, or the next of them, straight from the end of the last: from the top)
@@ -442,12 +480,20 @@ export function stepShow(dt: number) {
     on.phase = fight.phase;
     on.t = 0;
   } else on.t += dt;
-  if (dt > 0 && fight.phase !== 'replay' && fight.phase !== 'result') {
+  if (dt > 0 && fight.phase !== 'replay' && fight.phase !== 'result' && fight.clock > (kept[kept.length - 1]?.at ?? -1) + 0.012) {
     kept.push({ at: fight.clock, p: [...spot(you), ...spot(them)] });
     while (kept.length && kept[0].at < fight.clock - KEEP) kept.shift();
   }
   react();
   stepSlow(dt);
+  // (whoever's on the floor, or whoever's just been stopped)
+  const low = fight.how && fight.winner !== null ? fight.fighters[beaten()] : you.act === 'down' || you.act === 'rise' ? you : them;
+  const [fx, fz] = spot(low);
+  if (fresh || Math.hypot(fx - fallen.x, fz - fallen.z) > 1.6) Object.assign(fallen, { x: fx, z: fz, v: [0, 0] });
+  else {
+    fallen.x = damp(fallen.x, fx, fallen.v, 0, 7, dt);
+    fallen.z = damp(fallen.z, fz, fallen.v, 1, 7, dt);
+  }
   if (fight.phase === 'replay') stepAgain(dt);
   stepEye(dt, you, them, aspect, fresh || eye.far < 0);
 

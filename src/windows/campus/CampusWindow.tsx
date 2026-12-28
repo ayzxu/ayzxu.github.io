@@ -74,6 +74,7 @@ import { CAGE, toWorld } from './octagon';
 import { nextUp } from './octagonCard';
 import { againFight, nextFight } from './octagonGame';
 import { enterFight, leaveFight } from './octagonLeave';
+import { swapFightView } from './octagonShow';
 import type { Button } from './octagonMoves';
 import { fight, hands, subscribeFight } from './octagonState';
 import { againContest, contest, stage, contestButton, endContest, startContest, steerPick, subscribeContest } from './contest';
@@ -1907,6 +1908,7 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: Win
       else if (e.code === 'KeyL') hands.duck = true;
       else if (e.code === 'KeyN') hands.swap = true;
       else if (e.code === 'KeyT') hands.taunt = true;
+      else if (e.code === 'KeyV') swapFightView();
       else if (e.code === 'Enter') hands.skip = true;
       else if (e.code === 'KeyB') leaveHoops();
       if (e.code !== 'Escape') return;
