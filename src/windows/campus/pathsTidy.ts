@@ -148,12 +148,67 @@ export function settleBridges<T extends TidyPath>(paths: T[], ground: (x: number
         // to the ground right at the abutment, though, which has often
         // begun to fall away: to the street's own height a few metres back.
         const joined = joining(x, z).filter((j) => paths[j.path].k === paths[i].k);
-        if (joined.length) out[i].y![k] = Math.max(g, Math.min(g + 3, Math.max(...joined.map((j) => back(j.path, j.end, 9))) - 0.25));
+        // (No more than 6 m over the ground at the abutment. It was 3, which
+        // left the east end of Schenley Bridge 3.4 m under the junction it
+        // runs into 12 m on: the road between climbed 1.6 m in its first 4.)
+        if (joined.length) out[i].y![k] = Math.max(g, Math.min(g + 6, Math.max(...joined.map((j) => back(j.path, j.end, 9))) - 0.25));
         else if (joining(x, z).length || out[i].y![k] - g <= LANDS) out[i].y![k] = g;
       }
   };
   const mains = idx.filter(wide);
   settle(mains);
+
+  // 1b. decks that run on from one another are one bridge, and it runs
+  // straight between its two ends. Where two met they were left at the height
+  // the map has the joint, which is the ground's under the middle of the
+  // bridge: Schenley Bridge's road dipped 2.6 m between its ends, while its
+  // footways, one way each from end to end, ran level beside it with a wall's
+  // drop down to the road.
+  {
+    const lengthOf = (i: number) => {
+      const q = pts.get(i)!;
+      let len = 0;
+      for (let k = 1; k < q.length; k++) len += Math.hypot(q[k][0] - q[k - 1][0], q[k][1] - q[k - 1][1]);
+      return len;
+    };
+    /** the one other deck that an end runs on into (none where it ends, or where three meet) */
+    const next = (i: number, k: 0 | 1): { i: number; k: 0 | 1 } | null => {
+      const [x, z] = end(i, k);
+      const on: { i: number; k: 0 | 1 }[] = [];
+      for (const j of mains) {
+        if (j === i || paths[j].k !== paths[i].k) continue;
+        for (const e of [0, 1] as const) if (Math.hypot(end(j, e)[0] - x, end(j, e)[1] - z) < 0.35) on.push({ i: j, k: e });
+      }
+      return on.length === 1 ? on[0] : null;
+    };
+    const done = new Set<number>();
+    for (const first of mains) {
+      if (done.has(first)) continue;
+      for (const from of [0, 1] as const) {
+        // (a run starts at a deck's end that nothing runs on from)
+        if (done.has(first) || next(first, from)) continue;
+        /** each deck of the run, and which of its ends comes first */
+        const run: { i: number; k: 0 | 1 }[] = [{ i: first, k: from }];
+        for (let at = run[0]; ; ) {
+          const on = next(at.i, at.k ? 0 : 1);
+          if (!on || run.some((r) => r.i === on.i)) break;
+          run.push((at = on));
+        }
+        for (const r of run) done.add(r.i);
+        if (run.length < 2) continue;
+        const total = run.reduce((n, r) => n + lengthOf(r.i), 0) || 1;
+        const last = run[run.length - 1];
+        const [y0, y1] = [out[run[0].i].y![run[0].k], out[last.i].y![last.k ? 0 : 1]];
+        let along = 0;
+        for (let k = 0; k + 1 < run.length; k++) {
+          along += lengthOf(run[k].i);
+          const y = y0 + ((y1 - y0) * along) / total;
+          out[run[k].i].y![run[k].k ? 0 : 1] = y;
+          out[run[k + 1].i].y![run[k + 1].k] = y;
+        }
+      }
+    }
+  }
 
   // 2. the narrow ones: a main deck's footway, a crossing on it, or a footbridge of their own
   const alone: number[] = [];
