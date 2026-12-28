@@ -10,6 +10,7 @@
 
 import * as THREE from 'three';
 import { Marks, paint } from './groundPaint';
+import { quickNormals } from './quickNormals';
 import raw from '../../data/campus.json';
 import { sfx } from './sfx';
 import { addBlock, blockTop, blocksNear } from './blocks';
@@ -516,7 +517,13 @@ function cutPark(g: THREE.BufferGeometry) {
   const old = g.index!.array;
   const index: number[] = [];
   const more: V[] = [];
+  // (nothing of one this far off comes near it)
+  const clear = Math.hypot(hu, hv) + T.cell * 4;
   for (let i = 0; i < old.length; i += 3) {
+    if (Math.abs(at.array[old[i] * 3] - PARK.x) > clear || Math.abs(at.array[old[i] * 3 + 2] - PARK.z) > clear) {
+      index.push(old[i], old[i + 1], old[i + 2]);
+      continue;
+    }
     let face = [old[i], old[i + 1], old[i + 2]].map(vertex);
     if (sides.some((_, k) => face.every((p) => off(p, k) >= 0))) {
       index.push(old[i], old[i + 1], old[i + 2]);
@@ -548,7 +555,9 @@ export function terrainGeometry(): THREE.BufferGeometry {
   for (let r = 0; r < T.rows; r++) {
     for (let c = 0; c < T.cols; c++) {
       const i = r * T.cols + c;
-      pos.set([T.x0 + c * T.cell, heights[i], T.z0 + r * T.cell], i * 3);
+      pos[i * 3] = T.x0 + c * T.cell;
+      pos[i * 3 + 1] = heights[i];
+      pos[i * 3 + 2] = T.z0 + r * T.cell;
     }
   }
   const index = new Uint32Array((T.rows - 1) * (T.cols - 1) * 6);
@@ -556,14 +565,18 @@ export function terrainGeometry(): THREE.BufferGeometry {
   for (let r = 0; r < T.rows - 1; r++) {
     for (let c = 0; c < T.cols - 1; c++) {
       const i = r * T.cols + c;
-      index.set([i, i + T.cols, i + 1, i + 1, i + T.cols, i + T.cols + 1], k);
-      k += 6;
+      index[k++] = i;
+      index[k++] = i + T.cols;
+      index[k++] = i + 1;
+      index[k++] = i + 1;
+      index[k++] = i + T.cols;
+      index[k++] = i + T.cols + 1;
     }
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setIndex(new THREE.BufferAttribute(index, 1));
-  g.computeVertexNormals();
+  quickNormals(g);
   cutPark(g);
   return g;
 }

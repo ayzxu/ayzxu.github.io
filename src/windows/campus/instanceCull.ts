@@ -223,24 +223,34 @@ export class CulledInstances {
     one's corners, and it can be let go of with them. (Which is on top of which, if any lie on one another, isn't kept) */
 export function inSquares(g: THREE.BufferGeometry, size: number): THREE.BufferGeometry[] {
   const at = g.getAttribute('position');
-  const index = g.index!;
-  const bins = new Map<string, number[]>();
-  for (let i = 0; i < index.count; i += 3) {
-    const [a, b, c] = [index.getX(i), index.getX(i + 1), index.getX(i + 2)];
-    const key = `${Math.floor((at.getX(a) + at.getX(b) + at.getX(c)) / 3 / size)},${Math.floor((at.getZ(a) + at.getZ(b) + at.getZ(c)) / 3 / size)}`;
+  const p = at.array;
+  const index = g.index!.array;
+  const bins = new Map<number, number[]>();
+  for (let i = 0; i < index.length; i += 3) {
+    const [a, b, c] = [index[i], index[i + 1], index[i + 2]];
+    const key = Math.floor((p[a * 3] + p[b * 3] + p[c * 3]) / 3 / size) * 65536 + Math.floor((p[a * 3 + 2] + p[b * 3 + 2] + p[c * 3 + 2]) / 3 / size);
     const bin = bins.get(key);
     if (bin) bin.push(a, b, c);
     else bins.set(key, [a, b, c]);
   }
-  const p = new THREE.Vector3();
   const box = new THREE.Box3();
   return [...bins.values()].map((list) => {
     const part = new THREE.BufferGeometry();
     for (const [name, attribute] of Object.entries(g.attributes)) part.setAttribute(name, attribute);
     part.setIndex(new THREE.BufferAttribute(at.count > 65535 ? new Uint32Array(list) : new Uint16Array(list), 1));
     // (three.js would take in every corner they share)
-    box.makeEmpty();
-    for (const i of list) box.expandByPoint(p.fromBufferAttribute(at, i));
+    let [x0, y0, z0, x1, y1, z1] = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+    for (let k = 0; k < list.length; k++) {
+      const [x, y, z] = [p[list[k] * 3], p[list[k] * 3 + 1], p[list[k] * 3 + 2]];
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+      if (z < z0) z0 = z;
+      if (z > z1) z1 = z;
+    }
+    box.min.set(x0, y0, z0);
+    box.max.set(x1, y1, z1);
     part.boundingBox = box.clone();
     part.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
     return part;

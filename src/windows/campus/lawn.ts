@@ -14,6 +14,7 @@ import { CHESS_TABLE, LANDMARKS, PITCHES, TREES, addPost, floorAt, groundAt, isF
 import { onMidway } from './carnival';
 import { pitchLocal, pitchWorld } from './pitches';
 import { buskSpots } from './busking';
+import { FOUND, type Found } from './lawnFound';
 
 /** A patch of lawn: its centre (and the ground there), the unit vector
     along its length, and half its length and width (the lines, or the
@@ -98,6 +99,10 @@ function fits(x: number, z: number, ux: number, uz: number, hu: number, hv: numb
   return more;
 }
 
+/** (for the test: everything that's asked for, and what it comes to) */
+let looked: Map<string, Found | null> | null = null;
+export const listen = (to: typeof looked) => void (looked = to);
+
 /**
  * A level patch of open lawn (half sizes hu × hv, `pad` clear round it)
  * between `from` and `to` metres from (cx, cz), turned whichever way fits
@@ -106,10 +111,13 @@ function fits(x: number, z: number, ux: number, uz: number, hu: number, hv: numb
  */
 export function findLawn(cx: number, cz: number, hu: number, hv: number, pad: number, from: number, to: number, opts: { tilt?: number; step?: number; turns?: number; keep?: boolean } = {}): Patch | null {
   const { tilt = 0.35, step = 2, turns = 12, keep = true } = opts;
-  const busk = buskSpots();
   type Fit = { x: number; z: number; ux: number; uz: number; score: number };
   let best = null as Fit | null;
-  for (let r = from; r <= to; r += step) {
+  const asked = [cx, cz, hu, hv, pad, from, to, tilt, step, turns].join(' ');
+  const known = FOUND[asked];
+  if (known) best = { x: known[0], z: known[1], ux: known[2], uz: known[3], score: 0 };
+  const busk = known === undefined ? buskSpots() : [];
+  for (let r = from; r <= to && known === undefined; r += step) {
     const around = Math.max(1, Math.round((2 * Math.PI * r) / (step * 2)));
     for (let k = 0; k < around; k++) {
       const a = (k / around) * Math.PI * 2 + r * 0.37;
@@ -133,6 +141,7 @@ export function findLawn(cx: number, cz: number, hu: number, hv: number, pad: nu
     // the nearest ring with a fit that has room round it all the way wins
     if (best && best.score > 15) break;
   }
+  looked?.set(asked, best && [best.x, best.z, best.ux, best.uz]);
   if (!best) return null;
   const patch: Patch = { x: best.x, z: best.z, y: groundAt(best.x, best.z), ux: best.ux, uz: best.uz, hu, hv, pad };
   if (keep) taken.push(patch);
