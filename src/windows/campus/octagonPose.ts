@@ -47,13 +47,13 @@ const over = (base: Pose, p: Part): Pose => {
 
 /** On guard: side on, the weight on the balls of the feet, the chin down behind the front shoulder and both hands up */
 export const GUARD: Pose = over(new Float64Array(CHANNELS), {
-  [C.PD]: 0.085, [C.PZ]: -0.02, [C.PYaw]: -0.6, [C.PPitch]: 0.05,
+  [C.PD]: 0.07, [C.PZ]: -0.02, [C.PYaw]: -0.6, [C.PPitch]: 0.05,
   [C.CYaw]: -0.74, [C.CPitch]: 0.17,
   [C.HYaw]: -0.08, [C.HPitch]: 0.2,
   [C.LX]: 0.1, [C.LY]: 0.02, [C.LZ]: 0.4, [C.LEx]: 0.5, [C.LEy]: -1, [C.LEz]: -0.1, [C.LRoll]: 0.25, [C.LUp]: 0.012,
   [C.RX]: -0.055, [C.RY]: 0.05, [C.RZ]: 0.2, [C.REx]: -0.5, [C.REy]: -1, [C.REz]: 0.05, [C.RRoll]: 0.15, [C.RUp]: 0.012,
-  [C.FX]: 0.1, [C.FZ]: 0.27, [C.FYaw]: -0.28, [C.FHeel]: 0.08, [C.FAy]: -0.8, [C.FKz]: 1, [C.FToe]: 0.35,
-  [C.BX]: -0.13, [C.BZ]: -0.29, [C.BYaw]: -0.92, [C.BHeel]: 0.28, [C.BAy]: -0.8, [C.BKz]: 1, [C.BToe]: 0.35,
+  [C.FX]: 0.1, [C.FZ]: 0.23, [C.FYaw]: -0.28, [C.FHeel]: 0.08, [C.FAy]: -0.8, [C.FKz]: 1, [C.FToe]: 0.35,
+  [C.BX]: -0.13, [C.BZ]: -0.26, [C.BYaw]: -0.92, [C.BHeel]: 0.28, [C.BAy]: -0.8, [C.BKz]: 1, [C.BToe]: 0.35,
 });
 
 /** Both gloves up to the brow and the elbows in: a shell */
@@ -101,19 +101,19 @@ export const FOLDED_OVER: Part = {
 };
 /** Hands that have forgotten to be up, on legs that aren't sure */
 export const ROCKED: Part = {
-  [C.PD]: 0.13, [C.CPitch]: 0.12, [C.CYaw]: -0.45, [C.PYaw]: -0.4, [C.HPitch]: 0.4,
-  [C.LX]: 0.17, [C.LY]: -0.2, [C.LZ]: 0.32, [C.LEx]: 0.7, [C.RX]: -0.15, [C.RY]: -0.16, [C.RZ]: 0.24, [C.REx]: -0.7, [C.FX]: 0.17, [C.BX]: -0.2,
+  [C.PD]: 0.14, [C.CPitch]: 0.14, [C.CYaw]: -0.42, [C.PYaw]: -0.36, [C.HPitch]: 0.44,
+  [C.LX]: 0.2, [C.LY]: -0.31, [C.LZ]: 0.29, [C.LEx]: 0.8, [C.RX]: -0.18, [C.RY]: -0.27, [C.RZ]: 0.24, [C.REx]: -0.8, [C.FX]: 0.17, [C.BX]: -0.2,
 };
 /** Blown: hands sinking, shoulders going up and down */
 export const SPENT: Part = {
-  [C.PD]: 0.1, [C.CPitch]: 0.25, [C.HPitch]: 0.24, [C.LY]: -0.09, [C.LZ]: 0.36, [C.RX]: -0.09, [C.RY]: -0.05, [C.RZ]: 0.22,
+  [C.PD]: 0.1, [C.CPitch]: 0.3, [C.HPitch]: 0.3, [C.LX]: 0.13, [C.LY]: -0.17, [C.LZ]: 0.34, [C.RX]: -0.11, [C.RY]: -0.13, [C.RZ]: 0.23,
 };
 
 /** Stood easy: square on, the hands down */
 export const EASY: Pose = over(GUARD, {
   [C.PD]: 0.025, [C.PZ]: 0, [C.PYaw]: 0, [C.PPitch]: 0, [C.CYaw]: 0, [C.CPitch]: 0.03, [C.HYaw]: 0, [C.HPitch]: 0.06,
-  [C.LX]: 0.27, [C.LY]: -0.6, [C.LZ]: 0.08, [C.LEx]: 0.6, [C.LEy]: -0.1, [C.LEz]: -1, [C.LRoll]: 0, [C.LUp]: 0,
-  [C.RX]: -0.27, [C.RY]: -0.6, [C.RZ]: 0.08, [C.REx]: -0.6, [C.REy]: -0.1, [C.REz]: -1, [C.RRoll]: 0, [C.RUp]: 0,
+  [C.LX]: 0.28, [C.LY]: -0.655, [C.LZ]: 0.11, [C.LEx]: 0.6, [C.LEy]: -0.1, [C.LEz]: -1, [C.LRoll]: 0, [C.LUp]: 0,
+  [C.RX]: -0.28, [C.RY]: -0.655, [C.RZ]: 0.11, [C.REx]: -0.6, [C.REy]: -0.1, [C.REz]: -1, [C.RRoll]: 0, [C.RUp]: 0,
   [C.FX]: 0.12, [C.FZ]: 0.02, [C.FYaw]: 0.22, [C.FHeel]: 0, [C.BX]: -0.12, [C.BZ]: -0.02, [C.BYaw]: -0.22, [C.BHeel]: 0,
 });
 /** Both arms up */
@@ -143,6 +143,17 @@ export const ONE_KNEE: Part = {
   [C.PD]: 0.45, [C.PZ]: -0.04, [C.PYaw]: -0.1, [C.PPitch]: 0.3, [C.CYaw]: -0.15, [C.CPitch]: 0.6, [C.HYaw]: 0, [C.HPitch]: 0.3,
   [C.LX]: 0.13, [C.LY]: -0.4, [C.LZ]: 0.22, [C.LEx]: 1, [C.LEy]: 0.1, [C.LEz]: -0.4, [C.RX]: -0.18, [C.RY]: -0.56, [C.RZ]: 0.18, [C.REx]: -1, [C.REy]: 0.1, [C.REz]: -0.5,
   [C.FX]: 0.12, [C.FZ]: 0.26, [C.FYaw]: 0.05, [C.FHeel]: 0, [C.BX]: -0.12, [C.BZ]: -0.4, [C.BYaw]: 0, [C.BHeel]: 1.1,
+};
+/** Up from their back: sat up with a hand behind them, the feet under their knees; and then over the feet, to stand */
+export const SAT_UP: Part = {
+  [C.PD]: 0.82, [C.PZ]: -0.1, [C.PYaw]: -0.25, [C.PPitch]: -0.42, [C.CYaw]: -0.5, [C.CPitch]: -0.02, [C.HYaw]: 0, [C.HPitch]: 0.3,
+  [C.LX]: 0.16, [C.LY]: -0.12, [C.LZ]: 0.36, [C.LEx]: 0.8, [C.LEy]: -0.8, [C.LEz]: 0, [C.RX]: -0.3, [C.RY]: -0.58, [C.RZ]: -0.2, [C.REx]: -0.6, [C.REy]: 0, [C.REz]: -1,
+  [C.FX]: 0.15, [C.FZ]: 0.4, [C.FYaw]: 0.1, [C.FHeel]: 0, [C.BX]: -0.15, [C.BZ]: 0.22, [C.BYaw]: -0.3, [C.BHeel]: 0.1,
+};
+export const CROUCHED: Part = {
+  [C.PD]: 0.45, [C.PZ]: -0.03, [C.PYaw]: -0.4, [C.PPitch]: 0.42, [C.CYaw]: -0.5, [C.CPitch]: 0.75, [C.HYaw]: 0, [C.HPitch]: 0.3,
+  [C.LX]: 0.14, [C.LY]: -0.3, [C.LZ]: 0.3, [C.LEx]: 1, [C.LEy]: -0.2, [C.LEz]: -0.4, [C.RX]: -0.16, [C.RY]: -0.32, [C.RZ]: 0.24, [C.REx]: -1, [C.REy]: -0.2, [C.REz]: -0.5,
+  [C.FX]: 0.14, [C.FZ]: 0.22, [C.FYaw]: -0.1, [C.FHeel]: 0, [C.BX]: -0.14, [C.BZ]: -0.16, [C.BYaw]: -0.6, [C.BHeel]: 0.6,
 };
 /** On the stool: the elbows on the knees */
 export const SAT: Part = {
@@ -256,67 +267,71 @@ const STRIKE_KEYS: Record<StrikeId, Key[]> = {
      The arm on that side's thrown down past the hip, to go the other way */
   rearLegKick: [
     [0.3, { [C.PX]: 0.05, [C.PZ]: 0.1, [C.PYaw]: -0.3, [C.CYaw]: -0.62, [C.FYaw]: 0.35, [C.FHeel]: 0.2, [C.BAir]: 0.5, [C.BHeel]: 0.8, [C.BAx]: -0.14, [C.BAy]: -0.68, [C.BAz]: -0.24, [C.BKx]: -0.35, [C.BKy]: 0, [C.BKz]: 1 }],
-    [0.66, { [C.PX]: 0.09, [C.PZ]: 0.17, [C.PYaw]: 0.42, [C.CYaw]: -0.1, [C.CRoll]: 0.16, [C.CPitch]: 0.04, [C.FYaw]: 0.95, [C.BAir]: 1, [C.BAx]: -0.46, [C.BAy]: -0.56, [C.BAz]: 0.12, [C.BKx]: -0.7, [C.BKy]: 0.25, [C.BKz]: 0.8, [C.BToe]: 0.7, [C.RX]: -0.2, [C.RY]: -0.14, [C.RZ]: 0.24 }],
+    [0.66, { [C.PX]: 0.09, [C.PZ]: 0.17, [C.PYaw]: 0.42, [C.CYaw]: -0.1, [C.CRoll]: 0.16, [C.CPitch]: 0.04, [C.FYaw]: 0.95, [C.BAir]: 1, [C.BAx]: -0.46, [C.BAy]: -0.56, [C.BAz]: 0.12, [C.BKx]: -0.7, [C.BKy]: 0.25, [C.BKz]: 0.8, [C.BToe]: 0.7, [C.RX]: -0.19, [C.RY]: -0.3, [C.RZ]: 0.2, [C.REx]: -0.8, [C.REy]: -0.3, [C.REz]: -0.6 }],
     [1, { [C.PX]: 0.1, [C.PZ]: 0.2, [C.PD]: 0.1, [C.PYaw]: 0.98, [C.PRoll]: 0.1, [C.CYaw]: 0.22, [C.CPitch]: 0.02, [C.CRoll]: 0.3, [C.HPitch]: 0.22, [C.HRoll]: 0.1, [C.FYaw]: 1.2, [C.FHeel]: 0.16, [C.BAir]: 1, [C.BAx]: -0.02, [C.BAy]: -0.36, [C.BAz]: 0.74, [C.BKx]: -0.55, [C.BKy]: 0.5, [C.BKz]: 0.3, [C.BToe]: 0.95, [C.RX]: -0.33, [C.RY]: -0.42, [C.RZ]: -0.08, [C.REx]: -0.6, [C.REy]: 0.2, [C.REz]: -0.8, [C.LX]: 0.07, [C.LY]: 0.08, [C.LZ]: 0.22 }],
     [1.16, { [C.BAx]: 0.34, [C.BAy]: -0.34, [C.BAz]: 0.62, [C.PYaw]: 1.24, [C.FYaw]: 1.36, [C.BKx]: -0.3, [C.BKy]: 0.6, [C.BKz]: 0.6 }],
-    [1.5, { [C.BAir]: 1, [C.BAx]: 0.02, [C.BAy]: -0.55, [C.BAz]: 0.22, [C.BKx]: -0.2, [C.BKy]: 0.4, [C.BKz]: 1, [C.PYaw]: 0.3, [C.CYaw]: -0.1, [C.FYaw]: 0.6, [C.RX]: -0.2, [C.RY]: -0.12, [C.RZ]: 0.14, [C.PZ]: 0.12 }],
+    [1.5, { [C.BAir]: 1, [C.BAx]: 0.02, [C.BAy]: -0.55, [C.BAz]: 0.22, [C.BKx]: -0.2, [C.BKy]: 0.4, [C.BKz]: 1, [C.PYaw]: 0.3, [C.CYaw]: -0.1, [C.FYaw]: 0.6, [C.RX]: -0.2, [C.RY]: -0.24, [C.RZ]: 0.18, [C.PZ]: 0.12 }],
     [1.8, { [C.BAir]: 0, [C.BAx]: -0.14, [C.BAy]: -0.76, [C.BAz]: -0.18, [C.PYaw]: -0.35, [C.CYaw]: -0.55, [C.FYaw]: 0 }],
   ],
   rearBodyKick: [
     [0.3, { [C.PX]: 0.05, [C.PZ]: 0.09, [C.PYaw]: -0.25, [C.CYaw]: -0.58, [C.FYaw]: 0.4, [C.FHeel]: 0.22, [C.BAir]: 0.5, [C.BHeel]: 0.8, [C.BAx]: -0.14, [C.BAy]: -0.66, [C.BAz]: -0.22, [C.BKx]: -0.35, [C.BKy]: 0.1, [C.BKz]: 1 }],
-    [0.64, { [C.PX]: 0.09, [C.PZ]: 0.15, [C.PD]: 0.05, [C.PYaw]: 0.55, [C.PRoll]: 0.16, [C.CYaw]: 0, [C.CRoll]: 0.32, [C.CPitch]: -0.04, [C.FYaw]: 1.1, [C.BAir]: 1, [C.BAx]: -0.44, [C.BAy]: -0.36, [C.BAz]: 0.1, [C.BKx]: -0.6, [C.BKy]: 0.7, [C.BKz]: 0.75, [C.BToe]: 0.7, [C.RX]: -0.22, [C.RY]: -0.12, [C.RZ]: 0.2 }],
+    [0.64, { [C.PX]: 0.09, [C.PZ]: 0.15, [C.PD]: 0.05, [C.PYaw]: 0.55, [C.PRoll]: 0.16, [C.CYaw]: 0, [C.CRoll]: 0.32, [C.CPitch]: -0.04, [C.FYaw]: 1.1, [C.BAir]: 1, [C.BAx]: -0.44, [C.BAy]: -0.36, [C.BAz]: 0.1, [C.BKx]: -0.6, [C.BKy]: 0.7, [C.BKz]: 0.75, [C.BToe]: 0.7, [C.RX]: -0.2, [C.RY]: -0.3, [C.RZ]: 0.18, [C.REx]: -0.8, [C.REy]: -0.3, [C.REz]: -0.6 }],
     [1, { [C.PX]: 0.09, [C.PZ]: 0.17, [C.PD]: 0.03, [C.PYaw]: 1.26, [C.PPitch]: -0.1, [C.PRoll]: 0.34, [C.CYaw]: 0.46, [C.CPitch]: -0.16, [C.CRoll]: 0.52, [C.HPitch]: 0.16, [C.HRoll]: 0.2, [C.FYaw]: 1.5, [C.FHeel]: 0.26, [C.BAir]: 1, [C.BAx]: -0.04, [C.BAy]: 0.06, [C.BAz]: 0.78, [C.BKx]: -0.7, [C.BKy]: 0.75, [C.BKz]: 0.2, [C.BToe]: 0.95, [C.RX]: -0.36, [C.RY]: -0.4, [C.RZ]: -0.14, [C.REx]: -0.6, [C.REy]: 0.2, [C.REz]: -0.8, [C.LX]: 0.06, [C.LY]: 0.08, [C.LZ]: 0.2 }],
     [1.16, { [C.BAx]: 0.36, [C.BAy]: 0.08, [C.BAz]: 0.66, [C.PYaw]: 1.52, [C.FYaw]: 1.68 }],
-    [1.48, { [C.BAir]: 1, [C.BAx]: 0, [C.BAy]: -0.42, [C.BAz]: 0.26, [C.BKx]: -0.3, [C.BKy]: 0.6, [C.BKz]: 1, [C.PYaw]: 0.45, [C.PRoll]: 0.08, [C.CYaw]: 0, [C.CRoll]: 0.16, [C.FYaw]: 0.8, [C.PZ]: 0.12, [C.RX]: -0.2, [C.RY]: -0.1, [C.RZ]: 0.14 }],
+    [1.48, { [C.BAir]: 1, [C.BAx]: 0, [C.BAy]: -0.42, [C.BAz]: 0.26, [C.BKx]: -0.3, [C.BKy]: 0.6, [C.BKz]: 1, [C.PYaw]: 0.45, [C.PRoll]: 0.08, [C.CYaw]: 0, [C.CRoll]: 0.16, [C.FYaw]: 0.8, [C.PZ]: 0.12, [C.RX]: -0.2, [C.RY]: -0.24, [C.RZ]: 0.18 }],
     [1.8, { [C.BAir]: 0, [C.BAx]: -0.14, [C.BAy]: -0.76, [C.BAz]: -0.18, [C.PYaw]: -0.3, [C.CYaw]: -0.5, [C.FYaw]: 0.05 }],
   ],
   rearHeadKick: [
     [0.28, { [C.PX]: 0.05, [C.PZ]: 0.08, [C.PYaw]: -0.2, [C.CYaw]: -0.55, [C.FYaw]: 0.45, [C.FHeel]: 0.24, [C.BAir]: 0.5, [C.BHeel]: 0.8, [C.BAx]: -0.14, [C.BAy]: -0.64, [C.BAz]: -0.2, [C.BKx]: -0.35, [C.BKy]: 0.2, [C.BKz]: 1 }],
-    [0.62, { [C.PX]: 0.09, [C.PZ]: 0.12, [C.PD]: 0.03, [C.PYaw]: 0.62, [C.PRoll]: 0.3, [C.PPitch]: -0.1, [C.CYaw]: 0.08, [C.CRoll]: 0.46, [C.CPitch]: -0.16, [C.FYaw]: 1.2, [C.BAir]: 1, [C.BAx]: -0.4, [C.BAy]: -0.12, [C.BAz]: 0.12, [C.BKx]: -0.45, [C.BKy]: 1, [C.BKz]: 0.7, [C.BToe]: 0.8, [C.RX]: -0.24, [C.RY]: -0.12, [C.RZ]: 0.16 }],
+    [0.62, { [C.PX]: 0.09, [C.PZ]: 0.12, [C.PD]: 0.03, [C.PYaw]: 0.62, [C.PRoll]: 0.3, [C.PPitch]: -0.1, [C.CYaw]: 0.08, [C.CRoll]: 0.46, [C.CPitch]: -0.16, [C.FYaw]: 1.2, [C.BAir]: 1, [C.BAx]: -0.4, [C.BAy]: -0.12, [C.BAz]: 0.12, [C.BKx]: -0.45, [C.BKy]: 1, [C.BKz]: 0.7, [C.BToe]: 0.8, [C.RX]: -0.22, [C.RY]: -0.3, [C.RZ]: 0.14, [C.REx]: -0.8, [C.REy]: -0.3, [C.REz]: -0.6 }],
     [1, { [C.PX]: 0.08, [C.PZ]: 0.12, [C.PD]: 0, [C.PYaw]: 1.4, [C.PPitch]: -0.24, [C.PRoll]: 0.6, [C.CYaw]: 0.62, [C.CPitch]: -0.36, [C.CRoll]: 0.72, [C.HPitch]: 0.1, [C.HRoll]: 0.3, [C.FYaw]: 1.75, [C.FHeel]: 0.36, [C.BAir]: 1, [C.BAx]: -0.04, [C.BAy]: 0.5, [C.BAz]: 0.62, [C.BKx]: -0.8, [C.BKy]: 0.7, [C.BKz]: 0, [C.BToe]: 0.95, [C.RX]: -0.38, [C.RY]: -0.38, [C.RZ]: -0.18, [C.REx]: -0.6, [C.REy]: 0.2, [C.REz]: -0.8, [C.LX]: 0.05, [C.LY]: 0.08, [C.LZ]: 0.19 }],
     [1.15, { [C.BAx]: 0.36, [C.BAy]: 0.46, [C.BAz]: 0.5, [C.PYaw]: 1.68, [C.FYaw]: 1.95 }],
-    [1.46, { [C.BAir]: 1, [C.BAx]: 0, [C.BAy]: -0.3, [C.BAz]: 0.28, [C.BKx]: -0.3, [C.BKy]: 0.8, [C.BKz]: 1, [C.PYaw]: 0.55, [C.PRoll]: 0.14, [C.CYaw]: 0.05, [C.CRoll]: 0.24, [C.CPitch]: 0, [C.FYaw]: 0.95, [C.PZ]: 0.1, [C.RX]: -0.2, [C.RY]: -0.08, [C.RZ]: 0.14 }],
+    [1.46, { [C.BAir]: 1, [C.BAx]: 0, [C.BAy]: -0.3, [C.BAz]: 0.28, [C.BKx]: -0.3, [C.BKy]: 0.8, [C.BKz]: 1, [C.PYaw]: 0.55, [C.PRoll]: 0.14, [C.CYaw]: 0.05, [C.CRoll]: 0.24, [C.CPitch]: 0, [C.FYaw]: 0.95, [C.PZ]: 0.1, [C.RX]: -0.2, [C.RY]: -0.24, [C.RZ]: 0.18 }],
     [1.8, { [C.BAir]: 0, [C.BAx]: -0.14, [C.BAy]: -0.76, [C.BAz]: -0.18, [C.PYaw]: -0.25, [C.CYaw]: -0.45, [C.FYaw]: 0.1 }],
   ],
   /* and off the front leg: the weight goes back over the other one first */
   leadLegKick: [
-    [0.34, { [C.PX]: -0.06, [C.PZ]: -0.1, [C.PYaw]: -0.6, [C.CYaw]: -0.72, [C.BYaw]: -1.3, [C.BHeel]: 0.2, [C.FAir]: 0.6, [C.FHeel]: 0.5, [C.FAx]: 0.14, [C.FAy]: -0.66, [C.FAz]: 0.12, [C.FKx]: 0.5, [C.FKy]: 0.1, [C.FKz]: 1 }],
-    [0.68, { [C.PX]: -0.07, [C.PZ]: -0.05, [C.PYaw]: -1.05, [C.CYaw]: -0.8, [C.CRoll]: -0.18, [C.CPitch]: 0.04, [C.BYaw]: -1.9, [C.FAir]: 1, [C.FAx]: 0.42, [C.FAy]: -0.54, [C.FAz]: 0.28, [C.FKx]: 0.8, [C.FKy]: 0.3, [C.FKz]: 0.7, [C.FToe]: 0.7, [C.LX]: 0.24, [C.LY]: -0.14, [C.LZ]: 0.28 }],
-    [1, { [C.PX]: -0.05, [C.PZ]: 0.02, [C.PD]: 0.09, [C.PYaw]: -1.62, [C.PRoll]: -0.1, [C.CYaw]: -1.02, [C.CPitch]: 0.02, [C.CRoll]: -0.28, [C.HPitch]: 0.22, [C.HRoll]: -0.08, [C.BYaw]: -2.35, [C.BHeel]: 0.16, [C.FAir]: 1, [C.FAx]: 0.02, [C.FAy]: -0.36, [C.FAz]: 0.74, [C.FKx]: 0.55, [C.FKy]: 0.5, [C.FKz]: 0.3, [C.FToe]: 0.95, [C.LX]: 0.34, [C.LY]: -0.4, [C.LZ]: -0.04, [C.LEx]: 0.6, [C.LEy]: 0.2, [C.LEz]: -0.8, [C.RX]: -0.05, [C.RY]: 0.08, [C.RZ]: 0.2 }],
+    [0.12, { [C.BZ]: -0.06 }],
+    [0.34, { [C.PX]: -0.06, [C.PZ]: -0.02, [C.PYaw]: -0.6, [C.CYaw]: -0.72, [C.BYaw]: -1.3, [C.BHeel]: 0.2, [C.FAir]: 0.6, [C.FHeel]: 0.5, [C.FAx]: 0.14, [C.FAy]: -0.66, [C.FAz]: 0.12, [C.FKx]: 0.5, [C.FKy]: 0.1, [C.FKz]: 1 }],
+    [0.68, { [C.PX]: -0.07, [C.PZ]: 0.04, [C.PYaw]: -1.05, [C.CYaw]: -0.8, [C.CRoll]: -0.18, [C.CPitch]: 0.04, [C.BYaw]: -1.9, [C.FAir]: 1, [C.FAx]: 0.42, [C.FAy]: -0.54, [C.FAz]: 0.28, [C.FKx]: 0.8, [C.FKy]: 0.3, [C.FKz]: 0.7, [C.FToe]: 0.7, [C.LX]: 0.21, [C.LY]: -0.3, [C.LZ]: 0.22, [C.LEx]: 0.8, [C.LEy]: -0.3, [C.LEz]: -0.6 }],
+    [1, { [C.PX]: -0.05, [C.PZ]: 0.12, [C.BZ]: -0.06, [C.PD]: 0.09, [C.PYaw]: -1.62, [C.PRoll]: -0.1, [C.CYaw]: -1.02, [C.CPitch]: 0.02, [C.CRoll]: -0.28, [C.HPitch]: 0.22, [C.HRoll]: -0.08, [C.BYaw]: -2.35, [C.BHeel]: 0.16, [C.FAir]: 1, [C.FAx]: 0.02, [C.FAy]: -0.36, [C.FAz]: 0.74, [C.FKx]: 0.55, [C.FKy]: 0.5, [C.FKz]: 0.3, [C.FToe]: 0.95, [C.LX]: 0.34, [C.LY]: -0.4, [C.LZ]: -0.04, [C.LEx]: 0.6, [C.LEy]: 0.2, [C.LEz]: -0.8, [C.RX]: -0.05, [C.RY]: 0.08, [C.RZ]: 0.2 }],
     [1.16, { [C.FAx]: -0.32, [C.FAy]: -0.34, [C.FAz]: 0.62, [C.PYaw]: -1.84, [C.BYaw]: -2.5, [C.FKx]: 0.3, [C.FKy]: 0.6, [C.FKz]: 0.6 }],
-    [1.52, { [C.FAir]: 1, [C.FAx]: 0.04, [C.FAy]: -0.56, [C.FAz]: 0.28, [C.FKx]: 0.3, [C.FKy]: 0.4, [C.FKz]: 1, [C.PYaw]: -1.05, [C.CYaw]: -0.86, [C.BYaw]: -1.6, [C.LX]: 0.2, [C.LY]: -0.1, [C.LZ]: 0.26, [C.PZ]: -0.04 }],
+    [1.52, { [C.FAir]: 1, [C.FAx]: 0.04, [C.FAy]: -0.56, [C.FAz]: 0.28, [C.FKx]: 0.3, [C.FKy]: 0.4, [C.FKz]: 1, [C.PYaw]: -1.05, [C.CYaw]: -0.86, [C.BYaw]: -1.6, [C.LX]: 0.18, [C.LY]: -0.2, [C.LZ]: 0.26, [C.PZ]: 0.02 }],
     [1.82, { [C.FAir]: 0, [C.FAx]: 0.06, [C.FAy]: -0.76, [C.FAz]: 0.24, [C.BYaw]: -1.05 }],
   ],
   leadBodyKick: [
-    [0.32, { [C.PX]: -0.07, [C.PZ]: -0.11, [C.PYaw]: -0.64, [C.CYaw]: -0.72, [C.BYaw]: -1.4, [C.BHeel]: 0.22, [C.FAir]: 0.6, [C.FHeel]: 0.5, [C.FAx]: 0.14, [C.FAy]: -0.62, [C.FAz]: 0.12, [C.FKx]: 0.5, [C.FKy]: 0.3, [C.FKz]: 1 }],
-    [0.66, { [C.PX]: -0.08, [C.PZ]: -0.07, [C.PD]: 0.05, [C.PYaw]: -1.2, [C.PRoll]: -0.16, [C.CYaw]: -0.88, [C.CRoll]: -0.32, [C.CPitch]: -0.04, [C.BYaw]: -2.05, [C.FAir]: 1, [C.FAx]: 0.42, [C.FAy]: -0.34, [C.FAz]: 0.24, [C.FKx]: 0.7, [C.FKy]: 0.7, [C.FKz]: 0.7, [C.FToe]: 0.7, [C.LX]: 0.26, [C.LY]: -0.12, [C.LZ]: 0.24 }],
-    [1, { [C.PX]: -0.07, [C.PZ]: 0, [C.PD]: 0.03, [C.PYaw]: -1.86, [C.PPitch]: -0.1, [C.PRoll]: -0.34, [C.CYaw]: -1.2, [C.CPitch]: -0.16, [C.CRoll]: -0.5, [C.HPitch]: 0.16, [C.HRoll]: -0.2, [C.BYaw]: -2.6, [C.BHeel]: 0.26, [C.FAir]: 1, [C.FAx]: 0.04, [C.FAy]: 0.06, [C.FAz]: 0.78, [C.FKx]: 0.7, [C.FKy]: 0.75, [C.FKz]: 0.2, [C.FToe]: 0.95, [C.LX]: 0.36, [C.LY]: -0.38, [C.LZ]: -0.1, [C.LEx]: 0.6, [C.LEy]: 0.2, [C.LEz]: -0.8, [C.RX]: -0.05, [C.RY]: 0.08, [C.RZ]: 0.19 }],
+    [0.12, { [C.BZ]: -0.04 }],
+    [0.32, { [C.PX]: -0.07, [C.PZ]: -0.02, [C.PYaw]: -0.64, [C.CYaw]: -0.72, [C.BYaw]: -1.4, [C.BHeel]: 0.22, [C.FAir]: 0.6, [C.FHeel]: 0.5, [C.FAx]: 0.14, [C.FAy]: -0.62, [C.FAz]: 0.12, [C.FKx]: 0.5, [C.FKy]: 0.3, [C.FKz]: 1 }],
+    [0.66, { [C.PX]: -0.08, [C.PZ]: 0.04, [C.PD]: 0.05, [C.PYaw]: -1.2, [C.PRoll]: -0.16, [C.CYaw]: -0.88, [C.CRoll]: -0.32, [C.CPitch]: -0.04, [C.BYaw]: -2.05, [C.FAir]: 1, [C.FAx]: 0.42, [C.FAy]: -0.34, [C.FAz]: 0.24, [C.FKx]: 0.7, [C.FKy]: 0.7, [C.FKz]: 0.7, [C.FToe]: 0.7, [C.LX]: 0.22, [C.LY]: -0.3, [C.LZ]: 0.2, [C.LEx]: 0.8, [C.LEy]: -0.3, [C.LEz]: -0.6 }],
+    [1, { [C.PX]: -0.07, [C.PZ]: 0.12, [C.BZ]: -0.04, [C.PD]: 0.03, [C.PYaw]: -1.86, [C.PPitch]: -0.1, [C.PRoll]: -0.34, [C.CYaw]: -1.2, [C.CPitch]: -0.16, [C.CRoll]: -0.5, [C.HPitch]: 0.16, [C.HRoll]: -0.2, [C.BYaw]: -2.6, [C.BHeel]: 0.26, [C.FAir]: 1, [C.FAx]: 0.04, [C.FAy]: 0.06, [C.FAz]: 0.78, [C.FKx]: 0.7, [C.FKy]: 0.75, [C.FKz]: 0.2, [C.FToe]: 0.95, [C.LX]: 0.36, [C.LY]: -0.38, [C.LZ]: -0.1, [C.LEx]: 0.6, [C.LEy]: 0.2, [C.LEz]: -0.8, [C.RX]: -0.05, [C.RY]: 0.08, [C.RZ]: 0.19 }],
     [1.16, { [C.FAx]: -0.34, [C.FAy]: 0.08, [C.FAz]: 0.66, [C.PYaw]: -2.1, [C.BYaw]: -2.78 }],
-    [1.5, { [C.FAir]: 1, [C.FAx]: 0.02, [C.FAy]: -0.44, [C.FAz]: 0.28, [C.FKx]: 0.3, [C.FKy]: 0.6, [C.FKz]: 1, [C.PYaw]: -1.15, [C.PRoll]: -0.08, [C.CYaw]: -0.92, [C.CRoll]: -0.14, [C.BYaw]: -1.75, [C.LX]: 0.2, [C.LY]: -0.08, [C.LZ]: 0.24, [C.PZ]: -0.05 }],
+    [1.5, { [C.FAir]: 1, [C.FAx]: 0.02, [C.FAy]: -0.44, [C.FAz]: 0.28, [C.FKx]: 0.3, [C.FKy]: 0.6, [C.FKz]: 1, [C.PYaw]: -1.15, [C.PRoll]: -0.08, [C.CYaw]: -0.92, [C.CRoll]: -0.14, [C.BYaw]: -1.75, [C.LX]: 0.18, [C.LY]: -0.2, [C.LZ]: 0.25, [C.PZ]: 0.02 }],
     [1.82, { [C.FAir]: 0, [C.FAx]: 0.06, [C.FAy]: -0.76, [C.FAz]: 0.24, [C.BYaw]: -1.05 }],
   ],
   leadHeadKick: [
-    [0.3, { [C.PX]: -0.07, [C.PZ]: -0.11, [C.PYaw]: -0.66, [C.CYaw]: -0.72, [C.BYaw]: -1.45, [C.BHeel]: 0.24, [C.FAir]: 0.6, [C.FHeel]: 0.5, [C.FAx]: 0.14, [C.FAy]: -0.6, [C.FAz]: 0.12, [C.FKx]: 0.45, [C.FKy]: 0.4, [C.FKz]: 1 }],
-    [0.62, { [C.PX]: -0.08, [C.PZ]: -0.09, [C.PD]: 0.03, [C.PYaw]: -1.3, [C.PRoll]: -0.3, [C.PPitch]: -0.1, [C.CYaw]: -0.96, [C.CRoll]: -0.46, [C.CPitch]: -0.16, [C.BYaw]: -2.15, [C.FAir]: 1, [C.FAx]: 0.38, [C.FAy]: -0.1, [C.FAz]: 0.2, [C.FKx]: 0.45, [C.FKy]: 1, [C.FKz]: 0.7, [C.FToe]: 0.8, [C.LX]: 0.28, [C.LY]: -0.12, [C.LZ]: 0.2 }],
-    [1, { [C.PX]: -0.08, [C.PZ]: -0.04, [C.PD]: 0, [C.PYaw]: -2, [C.PPitch]: -0.24, [C.PRoll]: -0.6, [C.CYaw]: -1.36, [C.CPitch]: -0.34, [C.CRoll]: -0.7, [C.HPitch]: 0.1, [C.HRoll]: -0.3, [C.BYaw]: -2.85, [C.BHeel]: 0.36, [C.FAir]: 1, [C.FAx]: 0.04, [C.FAy]: 0.5, [C.FAz]: 0.62, [C.FKx]: 0.8, [C.FKy]: 0.7, [C.FKz]: 0, [C.FToe]: 0.95, [C.LX]: 0.38, [C.LY]: -0.36, [C.LZ]: -0.14, [C.LEx]: 0.6, [C.LEy]: 0.2, [C.LEz]: -0.8, [C.RX]: -0.05, [C.RY]: 0.08, [C.RZ]: 0.18 }],
+    [0.12, { [C.BZ]: -0.04 }],
+    [0.3, { [C.PX]: -0.07, [C.PZ]: -0.02, [C.PYaw]: -0.66, [C.CYaw]: -0.72, [C.BYaw]: -1.45, [C.BHeel]: 0.24, [C.FAir]: 0.6, [C.FHeel]: 0.5, [C.FAx]: 0.14, [C.FAy]: -0.6, [C.FAz]: 0.12, [C.FKx]: 0.45, [C.FKy]: 0.4, [C.FKz]: 1 }],
+    [0.62, { [C.PX]: -0.08, [C.PZ]: 0.02, [C.PD]: 0.03, [C.PYaw]: -1.3, [C.PRoll]: -0.3, [C.PPitch]: -0.1, [C.CYaw]: -0.96, [C.CRoll]: -0.46, [C.CPitch]: -0.16, [C.BYaw]: -2.15, [C.FAir]: 1, [C.FAx]: 0.38, [C.FAy]: -0.1, [C.FAz]: 0.2, [C.FKx]: 0.45, [C.FKy]: 1, [C.FKz]: 0.7, [C.FToe]: 0.8, [C.LX]: 0.24, [C.LY]: -0.3, [C.LZ]: 0.16, [C.LEx]: 0.8, [C.LEy]: -0.3, [C.LEz]: -0.6 }],
+    [1, { [C.PX]: -0.08, [C.PZ]: 0.07, [C.BZ]: -0.04, [C.PD]: 0, [C.PYaw]: -2, [C.PPitch]: -0.24, [C.PRoll]: -0.6, [C.CYaw]: -1.36, [C.CPitch]: -0.34, [C.CRoll]: -0.7, [C.HPitch]: 0.1, [C.HRoll]: -0.3, [C.BYaw]: -2.85, [C.BHeel]: 0.36, [C.FAir]: 1, [C.FAx]: 0.04, [C.FAy]: 0.5, [C.FAz]: 0.62, [C.FKx]: 0.8, [C.FKy]: 0.7, [C.FKz]: 0, [C.FToe]: 0.95, [C.LX]: 0.38, [C.LY]: -0.36, [C.LZ]: -0.14, [C.LEx]: 0.6, [C.LEy]: 0.2, [C.LEz]: -0.8, [C.RX]: -0.05, [C.RY]: 0.08, [C.RZ]: 0.18 }],
     [1.15, { [C.FAx]: -0.34, [C.FAy]: 0.46, [C.FAz]: 0.5, [C.PYaw]: -2.26, [C.BYaw]: -3.05 }],
-    [1.48, { [C.FAir]: 1, [C.FAx]: 0.02, [C.FAy]: -0.32, [C.FAz]: 0.28, [C.FKx]: 0.3, [C.FKy]: 0.8, [C.FKz]: 1, [C.PYaw]: -1.25, [C.PRoll]: -0.14, [C.CYaw]: -0.95, [C.CRoll]: -0.22, [C.CPitch]: 0, [C.BYaw]: -1.9, [C.LX]: 0.2, [C.LY]: -0.06, [C.LZ]: 0.22, [C.PZ]: -0.06 }],
+    [1.48, { [C.FAir]: 1, [C.FAx]: 0.02, [C.FAy]: -0.32, [C.FAz]: 0.28, [C.FKx]: 0.3, [C.FKy]: 0.8, [C.FKz]: 1, [C.PYaw]: -1.25, [C.PRoll]: -0.14, [C.CYaw]: -0.95, [C.CRoll]: -0.22, [C.CPitch]: 0, [C.BYaw]: -1.9, [C.LX]: 0.18, [C.LY]: -0.2, [C.LZ]: 0.24, [C.PZ]: 0.02 }],
     [1.82, { [C.FAir]: 0, [C.FAx]: 0.06, [C.FAy]: -0.76, [C.FAz]: 0.24, [C.BYaw]: -1.1 }],
   ],
   /* the knee up to the chest, and the ball of the foot pushed out through them: a shove as much as a kick */
   teep: [
-    [0.5, { [C.PX]: -0.06, [C.PZ]: -0.1, [C.PD]: 0.05, [C.PPitch]: -0.1, [C.CPitch]: 0.06, [C.FAir]: 1, [C.FAx]: 0.02, [C.FAy]: -0.34, [C.FAz]: 0.2, [C.FKx]: 0.1, [C.FKy]: 0.9, [C.FKz]: 1, [C.FToe]: -0.25, [C.BHeel]: 0.2, [C.PYaw]: -0.4 }],
-    [1, { [C.PX]: -0.05, [C.PZ]: 0.06, [C.PD]: 0.03, [C.PYaw]: -0.36, [C.PPitch]: -0.3, [C.CPitch]: -0.32, [C.CYaw]: -0.62, [C.HPitch]: 0.16, [C.FAir]: 1, [C.FAx]: -0.02, [C.FAy]: 0.02, [C.FAz]: 0.8, [C.FKx]: 0.1, [C.FKy]: 1, [C.FKz]: 0.1, [C.FToe]: 0.3, [C.BHeel]: 0.42, [C.LX]: 0.24, [C.LY]: -0.28, [C.LZ]: 0.24, [C.RX]: -0.06, [C.RY]: 0.05, [C.RZ]: 0.22 }],
+    [0.14, { [C.BZ]: -0.1 }],
+    [0.5, { [C.PX]: -0.06, [C.PZ]: -0.05, [C.PD]: 0.05, [C.PPitch]: -0.1, [C.CPitch]: 0.06, [C.FAir]: 1, [C.FAx]: 0.02, [C.FAy]: -0.34, [C.FAz]: 0.2, [C.FKx]: 0.1, [C.FKy]: 0.9, [C.FKz]: 1, [C.FToe]: -0.25, [C.BHeel]: 0.2, [C.PYaw]: -0.4 }],
+    [1, { [C.PX]: -0.05, [C.PZ]: 0.07, [C.BZ]: -0.1, [C.PD]: 0.03, [C.PYaw]: -0.36, [C.PPitch]: -0.3, [C.CPitch]: -0.32, [C.CYaw]: -0.62, [C.HPitch]: 0.16, [C.FAir]: 1, [C.FAx]: -0.02, [C.FAy]: 0.02, [C.FAz]: 0.8, [C.FKx]: 0.1, [C.FKy]: 1, [C.FKz]: 0.1, [C.FToe]: 0.3, [C.BHeel]: 0.42, [C.LX]: 0.24, [C.LY]: -0.28, [C.LZ]: 0.24, [C.RX]: -0.06, [C.RY]: 0.05, [C.RZ]: 0.22 }],
     [1.14, { [C.FAz]: 0.82, [C.FAy]: 0, [C.PZ]: 0.1, [C.BHeel]: 0.5 }],
     [1.48, { [C.FAir]: 1, [C.FAx]: 0.02, [C.FAy]: -0.42, [C.FAz]: 0.3, [C.FKx]: 0.1, [C.FKy]: 0.8, [C.FKz]: 1, [C.PPitch]: -0.06, [C.CPitch]: 0.02, [C.PZ]: 0.02, [C.FToe]: 0.1 }],
     [1.8, { [C.FAir]: 0, [C.FAx]: 0.06, [C.FAy]: -0.76, [C.FAz]: 0.26 }],
   ],
   /* all the way round by the back: the head gets there first, to see what it's hitting */
   spinBackfist: [
-    [0.3, { [C.Turn]: -0.7, [C.PD]: 0.13, [C.FYaw]: -1.3, [C.FHeel]: 0.42, [C.HYaw]: 0.4, [C.BAir]: 0.4, [C.BAx]: -0.18, [C.BAy]: -0.72, [C.BAz]: -0.24, [C.RX]: -0.03, [C.RY]: 0.02, [C.RZ]: 0.22, [C.LX]: 0.05, [C.LZ]: 0.26 }],
+    [0.3, { [C.Turn]: -0.7, [C.PD]: 0.13, [C.FYaw]: -1.3, [C.FHeel]: 0.42, [C.HYaw]: 0.4, [C.BAir]: 0.4, [C.BAx]: -0.18, [C.BAy]: -0.72, [C.BAz]: -0.24, [C.RX]: -0.03, [C.RY]: 0.02, [C.RZ]: 0.22, [C.LX]: 0.03, [C.LZ]: 0.32 }],
     [0.62, { [C.Turn]: -2.5, [C.FYaw]: -3, [C.FHeel]: 0.62, [C.HYaw]: -1.15, [C.BAir]: 0.7, [C.BAx]: -0.02, [C.BAy]: -0.74, [C.BAz]: 0.2, [C.PZ]: 0.12, [C.RX]: 0.04, [C.RY]: 0.03, [C.RZ]: 0.2, [C.REx]: -1, [C.REy]: -0.1, [C.REz]: 0.2, [C.CYaw]: -0.7 }],
     [0.84, { [C.Turn]: -3.5, [C.HYaw]: -1.3, [C.BAir]: 0, [C.BAx]: 0.1, [C.BAy]: -0.78, [C.BAz]: 0.34, [C.FYaw]: -3.9 }],
-    [1, { [C.Turn]: -4.1, [C.PD]: 0.09, [C.PZ]: 0.2, [C.CYaw]: -0.66, [C.CPitch]: 0.06, [C.HYaw]: -1.1, [C.FYaw]: -4.4, [C.FHeel]: 0.7, [C.BAir]: 0, [C.BX]: 0.02, [C.BZ]: 0.4, [C.BYaw]: -4.4, [C.BHeel]: 0.3, ...spun(-4.1, -0.02, 0.1, 0.72, 'R'), [C.REx]: -0.7, [C.REy]: -0.8, [C.REz]: -0.2, [C.RUp]: 0.03, [C.LX]: 0.12, [C.LY]: 0, [C.LZ]: 0.24 }],
+    [1, { [C.Turn]: -4.1, [C.PD]: 0.09, [C.PZ]: 0.2, [C.CYaw]: -0.66, [C.CPitch]: 0.06, [C.HYaw]: -1.1, [C.FYaw]: -4.4, [C.FHeel]: 0.7, [C.BAir]: 0, [C.BX]: 0.02, [C.BZ]: 0.4, [C.BYaw]: -4.4, [C.BHeel]: 0.3, ...spun(-4.1, -0.02, 0.1, 0.72, 'R'), [C.REx]: -0.7, [C.REy]: -0.8, [C.REz]: -0.2, [C.RUp]: 0.03, [C.LX]: -0.04, [C.LY]: 0, [C.LZ]: 0.29 }],
     [1.16, { [C.Turn]: -4.85, ...spun(-4.85, 0.44, 0.08, 0.5, 'R'), [C.HYaw]: -0.5, [C.FYaw]: -5.1, [C.BYaw]: -5.2, [C.FAir]: 0.2 }],
     [1.5, { [C.Turn]: -5.9, [C.RX]: -0.2, [C.RY]: 0, [C.RZ]: 0.24, [C.REx]: -0.7, [C.REy]: -0.9, [C.REz]: 0, [C.HYaw]: -0.1, [C.PZ]: 0.12, [C.FAir]: 0.7, [C.FAx]: 0.1, [C.FAy]: -0.74, [C.FAz]: 0.16, [C.FYaw]: -6.2, [C.BX]: -0.1, [C.BZ]: 0, [C.BYaw]: -6.6 }],
     [1.8, { [C.Turn]: -Math.PI * 2, [C.FAir]: 0, [C.FAx]: 0.08, [C.FAy]: -0.78, [C.FAz]: 0.26, [C.FYaw]: -0.28 - Math.PI * 2, [C.FHeel]: 0.1, [C.BYaw]: -0.92 - Math.PI * 2 }],
@@ -326,7 +341,7 @@ const STRIKE_KEYS: Record<StrikeId, Key[]> = {
   spinBackKick: [
     [0.3, { [C.Turn]: -0.9, [C.PD]: 0.12, [C.FYaw]: -1.5, [C.FHeel]: 0.42, [C.HYaw]: 0.3, [C.BAir]: 0.35, [C.BAx]: -0.14, [C.BAy]: -0.74, [C.BAz]: -0.2, [C.PZ]: 0.06 }],
     [0.64, { [C.Turn]: -2.35, [C.PD]: 0.08, [C.PZ]: 0.14, [C.FYaw]: -2.8, [C.FHeel]: 0.34, [C.HYaw]: -1.2, [C.CPitch]: 0.1, [C.BAir]: 1, [C.BAx]: -0.02, [C.BAy]: -0.42, [C.BAz]: 0.04, [C.BKx]: 0.1, [C.BKy]: 0.2, [C.BKz]: -1, [C.BToe]: -0.1, [C.RX]: -0.1, [C.RY]: -0.06, [C.RZ]: 0.2 }],
-    [1, { [C.Turn]: -2.66, [C.PD]: 0.05, [C.PZ]: 0.16, [C.PPitch]: -0.5, [C.CPitch]: -0.72, [C.PRoll]: 0.05, [C.CRoll]: 0.1, [C.FYaw]: -3.05, [C.FHeel]: 0.3, [C.HYaw]: -1.25, [C.HPitch]: -0.3, [C.BAir]: 1, [C.BAx]: 0.02, [C.BAy]: 0.06, [C.BAz]: 0.8, [C.BKx]: -0.2, [C.BKy]: -1, [C.BKz]: -0.2, [C.BToe]: -0.3, [C.RX]: -0.17, [C.RY]: -0.22, [C.RZ]: 0.18, [C.LX]: 0.1, [C.LY]: 0, [C.LZ]: 0.24 }],
+    [1, { [C.Turn]: -2.66, [C.PD]: 0.05, [C.PZ]: 0.16, [C.PPitch]: -0.5, [C.CPitch]: -0.72, [C.PRoll]: 0.05, [C.CRoll]: 0.1, [C.FYaw]: -3.05, [C.FHeel]: 0.3, [C.HYaw]: -1.25, [C.HPitch]: -0.3, [C.BAir]: 1, [C.BAx]: 0.02, [C.BAy]: 0.06, [C.BAz]: 0.8, [C.BKx]: -0.2, [C.BKy]: -1, [C.BKz]: -0.2, [C.BToe]: -0.3, [C.RX]: -0.17, [C.RY]: -0.22, [C.RZ]: 0.18, [C.LX]: 0, [C.LY]: 0, [C.LZ]: 0.3 }],
     [1.1, { [C.BAz]: 0.83 }],
     [1.4, { [C.Turn]: -3.5, [C.PPitch]: -0.05, [C.CPitch]: 0, [C.PRoll]: 0, [C.HYaw]: -1, [C.HPitch]: 0.1, [C.BAir]: 1, [C.BAx]: 0, [C.BAy]: -0.5, [C.BAz]: 0.34, [C.BKx]: -0.4, [C.BKy]: -0.2, [C.BKz]: 0.4, [C.FYaw]: -3.9, [C.PZ]: 0.2 }],
     [1.62, { [C.Turn]: -4.9, [C.HYaw]: -0.4, [C.BAir]: 0, [C.BAx]: 0, [C.BAy]: -0.78, [C.BAz]: 0.2, [C.BX]: -0.05, [C.BZ]: 0.25, [C.BYaw]: -5.2, [C.FYaw]: -5, [C.FAir]: 0.1, [C.BKx]: 0, [C.BKy]: 0, [C.BKz]: 1 }],

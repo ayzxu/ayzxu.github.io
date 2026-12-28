@@ -10,9 +10,10 @@ import * as THREE from 'three';
 import { lieRig, stanceOfRig } from './fallRig';
 import { CAGE, keepIn, outside } from './octagon';
 import { Body } from './octagonBody';
-import { RISE } from './octagonGame';
-import { STRIKES, type StrikeId } from './octagonMoves';
-import { ALL_FOURS, ARMS_UP, BEATEN, C, CHANNELS, CHECK, DUCK, EASY, FOLDED_OVER, GUARD, KNEELING, LOW, mix, ONE_KNEE, PULL, ROCKED, SAT, SHELL, SLIP_BACK, SLIP_FRONT, smooth, SPENT, strikeAt, type Pose } from './octagonPose';
+import { BREAK, RISE } from './octagonGame';
+import { STRIKES, type StrikeId, type Zone } from './octagonMoves';
+import { ALL_FOURS, ARMS_UP, BEATEN, C, CHANNELS, CHECK, CROUCHED, DUCK, EASY, FOLDED_OVER, GUARD, KNEELING, LOW, mix, ONE_KNEE, PULL, ROCKED, SAT, SAT_UP, SHELL, SLIP_BACK, SLIP_FRONT, smooth, SPENT, strikeAt, type Pose } from './octagonPose';
+import { meet } from './octagonRules';
 import { fight, type Fighter, type FightEvent, type Landed } from './octagonState';
 import { letGo, lyingOf, Part, push, stance, stanceOf, stepRagdoll, tumble, type Around, type Ragdoll } from './ragdoll';
 import type { FigureRest, Rig } from './runner';
@@ -24,12 +25,20 @@ const v3 = () => new THREE.Vector3();
 
 /** How long a blow that's landed stays there: a fist, a shin, and one that only got as far as their arms (s) */
 const STAYS = { hand: 0.045, leg: 0.065, blocked: 0.035 };
-/** The furthest anybody goes to reach with one, over where the fight has them (m) */
-const FURTHEST = 0.4;
-/** How thick a glove is over the knuckles; a shin, to the front of it; and how far down it they kick with (m, and a part of it) */
+/** The furthest anybody goes to reach with a hand, and with a foot, over where the fight has them (m) */
+const FURTHEST = { hand: 0.68, leg: 0.74 };
+/** How quickly a limb goes back to how it's drawn, once it's done with what it was landing on (a second) */
+const LETS_GO = 16;
+/** How far they sit back from somebody who's too near to throw it at (m) */
+const ROOM = -0.22;
+/** Hips to hips, the nearest anybody goes (m) */
+const CLOSEST = 0.5;
+/** How thick a glove is over the knuckles; a shin, to the front of it; and how far down it they kick with (m, and a part of it): from there to the
+    instep, the further off they are */
 const GLOVE = 0.012;
 const SHIN = 0.042;
-const DOWN_SHIN = { leg: 0.62, body: 0.66, head: 0.9 };
+const DOWN_SHIN = { leg: 0.62, body: 0.68, head: 0.9 };
+const INSTEP = 1.13;
 
 /** What there is to fall on, and into */
 const ring: Around = { floor: () => 0, wall: (x, y, z) => y < CAGE.fence && outside(x, z).by > -0.02, hulls: [], poles: [] };
@@ -57,12 +66,19 @@ export class Actor {
   private check = 0;
   private moving = 0;
   /** what's being thrown: at where, and how that was off from how it's drawn when it got there */
-  private readonly aim = { n: -1, id: 'jab' as StrikeId, limb: 0 as 0 | 1, at: v3(), off: v3(), far: 0, ux: 0, uz: 1, landed: null as Landed | null, block: 0, stepped: false };
+  private readonly aim = { n: -1, id: 'jab' as StrikeId, limb: 0 as 0 | 1, at: v3(), off: v3(), far: 0, down: 0.7, ux: 0, uz: 1, landed: null as Landed | null, block: 0, stepped: false, dragged: false, fromX: 0, fromZ: 0 };
   private readonly frame = { x: 0, z: 0, yaw: 0, vx: 0, vz: 0, w: 0 };
+  /** the last thing they were caught with: where, how much of one it was (0 … 1), and which way it was going (as they see it) */
+  private readonly caught = { zone: 'head' as Zone, much: 0, x: 0, z: 0, up: 0 };
   /** down: a ragdoll, and how it's lying */
   doll: Ragdoll | null = null;
   private readonly lying = stance();
   private layYaw = 0;
+  /** on their back: they'll sit up, and facing the way their feet are; or on their front, and it's onto their hands and knees */
+  private onBack = false;
+  /** how much of how they are's the ragdoll's (1: all of it), and how much was when they started getting up */
+  private limp = 1;
+  private upFrom = -1;
   private started = false;
   sat = false;
 
@@ -113,39 +129,45 @@ export class Actor {
       return;
     }
     if (e.landed !== 'clean') return;
-    const k = 0.45 + 1.15 * p;
+    // (a jab's a nuisance; one with everything behind it takes the head round, and the shoulders after it)
+    const k = 0.4 + 1.65 * p ** 1.15;
+    Object.assign(this.caught, { zone: e.zone ?? 'head', much: smooth(0.12, 0.75, p), x: lx, z: lz, up: Math.max(0, dy) });
     if (e.zone === 'head') {
       body.push(C.HYaw, 13 * k * lx);
-      body.push(C.HPitch, (9 * lz - 11 * dy) * k);
-      body.push(C.HRoll, 9 * k * lx);
-      body.push(C.CPitch, (2.6 * lz - 2.2 * dy) * k);
-      body.push(C.CYaw, 3.2 * k * lx);
-      body.push(C.CRoll, 2.6 * k * lx);
-      body.push(C.PZ, 0.55 * k * lz);
-      body.push(C.PX, 0.5 * k * lx);
-      body.push(C.PD, 0.5 * k * p);
-      for (const h of [C.LY, C.RY]) body.push(h, -1.1 * k);
-      for (const h of [C.LZ, C.RZ]) body.push(h, 0.7 * k * lz);
+      body.push(C.HPitch, (10 * lz - 12 * dy) * k);
+      body.push(C.HRoll, 10 * k * lx);
+      body.push(C.CPitch, (4.4 * lz - 3.4 * dy) * k);
+      body.push(C.CYaw, 5.4 * k * lx);
+      body.push(C.CRoll, 4.6 * k * lx);
+      body.push(C.PRoll, 1.4 * k * lx);
+      body.push(C.PPitch, (1.4 * lz - 1.2 * dy) * k);
+      body.push(C.PZ, 0.8 * k * lz);
+      body.push(C.PX, 0.75 * k * lx);
+      body.push(C.PD, 0.75 * k * p);
+      for (const h of [C.LY, C.RY]) body.push(h, -1.7 * k * p);
+      for (const h of [C.LX, C.RX]) body.push(h, 1 * k * lx);
+      for (const h of [C.LZ, C.RZ]) body.push(h, 0.8 * k * lz);
     } else if (e.zone === 'body') {
       // (folded round it)
-      body.push(C.CPitch, 4.6 * k);
-      body.push(C.PPitch, 1.4 * k);
-      body.push(C.HPitch, 5 * k);
-      body.push(C.CRoll, -2.6 * k * lx);
-      body.push(C.PZ, 0.85 * k * lz);
-      body.push(C.PX, 0.7 * k * lx);
-      body.push(C.PD, 0.7 * k);
-      for (const h of [C.LY, C.RY]) body.push(h, -1.2 * k);
+      body.push(C.CPitch, 6.6 * k);
+      body.push(C.PPitch, 1.8 * k);
+      body.push(C.HPitch, 6.5 * k);
+      body.push(C.CRoll, -4.2 * k * lx);
+      body.push(C.CYaw, 2.6 * k * lx);
+      body.push(C.PZ, 1.15 * k * lz);
+      body.push(C.PX, 1 * k * lx);
+      body.push(C.PRoll, 1.6 * k * lx);
+      body.push(C.PD, 1 * k);
+      for (const h of [C.LY, C.RY]) body.push(h, -1.8 * k);
     } else {
       // (the leg's kicked in under them)
-      const front = foeSide(this, e) === body.lead;
-      body.push(front ? C.FKnee : C.BKnee, 7 * k * (front ? -1 : 1));
-      body.push(C.PD, 1.1 * k);
-      body.push(C.PX, 0.7 * k * lx);
-      body.push(C.PRoll, -2.2 * k * lx);
-      body.push(C.CRoll, -2.8 * k * lx);
-      body.push(C.CPitch, 1.8 * k);
-      body.push(C.HRoll, -1.6 * k * lx);
+      body.push(C.FKnee, -9 * k);
+      body.push(C.PD, 1.6 * k);
+      body.push(C.PX, 1.1 * k * lx);
+      body.push(C.PRoll, -3 * k * lx);
+      body.push(C.CRoll, -4.6 * k * lx);
+      body.push(C.CPitch, 3 * k);
+      body.push(C.HRoll, -2.4 * k * lx);
     }
   }
 
@@ -187,14 +209,16 @@ export class Actor {
     let [gx, gz, gyaw] = [f.x, f.z, f.yaw];
     if (f.act === 'rise' && this.started) {
       // (from the way they lay, round to the way they're to face)
-      const k = smooth(0.55, RISE * 0.9, f.t);
+      const k = smooth(0.35, RISE * 0.9, f.t);
       gyaw = this.layYaw + wrap(f.yaw - this.layYaw) * k;
       if (f.lay) [gx, gz] = [f.lay.x + (f.x - f.lay.x) * k, f.lay.z + (f.z - f.lay.z) * k];
     } else if ((f.act === 'down' || f.act === 'out') && this.doll) {
       const h = this.lying;
       [gx, gz, gyaw] = [h.x, h.z, this.layYaw];
     }
-    const jump = Math.hypot(gx - frame.x, gz - frame.z) > 1.2 && !this.doll;
+    // (put somewhere else, or stood up out of a heap with nothing in between: nobody's meant to have seen it)
+    const heaped = !!this.doll && f.act !== 'rise' && f.act !== 'down' && f.act !== 'out' && f.act !== 'folded';
+    const jump = heaped || (Math.hypot(gx - frame.x, gz - frame.z) > 1.2 && !this.doll);
     if (!this.started || jump) {
       Object.assign(frame, { x: gx, z: gz, yaw: gyaw, vx: 0, vz: 0, w: 0 });
       if (jump) this.started = false;
@@ -293,21 +317,47 @@ export class Actor {
       mix(want, PULL, 1);
       over = 0.15;
     } else if (act === 'hit') {
-      over = 0.12;
-      want[C.LY] -= 0.05;
-      want[C.RY] -= 0.03;
-      want[C.PZ] -= 0.03;
+      // thrown off it, for as long as that is: back on their heels and the hands gone, or doubled up, or down over the leg
+      over = 0.16;
+      const { zone, much, x, z, up } = this.caught;
+      if (zone === 'head') {
+        want[C.CPitch] += 0.34 * much * z - 0.26 * much * up;
+        want[C.CRoll] += 0.3 * much * x;
+        want[C.CYaw] += 0.34 * much * x;
+        want[C.HYaw] += 0.42 * much * x;
+        want[C.HPitch] += 0.3 * much * z - 0.4 * much * up;
+        want[C.HRoll] += 0.24 * much * x;
+        want[C.PZ] += 0.1 * much * z;
+        want[C.PX] += 0.06 * much * x;
+        want[C.PD] += 0.05 * much;
+        want[C.LY] -= 0.05 + 0.2 * much;
+        want[C.LX] += 0.09 * much;
+        want[C.RY] -= 0.03 + 0.18 * much;
+        want[C.RX] -= 0.08 * much;
+        want[C.RZ] += 0.06 * much;
+        want[C.FHeel] += 0.14 * much;
+      } else if (zone === 'body') {
+        mix(want, FOLDED_OVER, 0.2 + 0.6 * much);
+      } else {
+        want[C.PD] += 0.05 + 0.09 * much;
+        want[C.CPitch] += 0.16 * much;
+        want[C.CRoll] -= 0.16 * much * x;
+        want[C.FKnee] -= 0.7 * much;
+        want[C.FHeel] += 0.4 * much;
+        want[C.LY] -= 0.12 * much;
+      }
     } else if (act === 'folded') {
       mix(want, KNEELING, 1);
       want[C.CPitch] += 0.03 * s(0.4);
       over = 0.55;
     } else if (act === 'down' || act === 'out') {
-      // (getting it together: up onto their hands, as much as they've got)
-      mix(want, ALL_FOURS, 1);
+      // (getting it together: up as far as they can, as much as they've got)
+      mix(want, this.onBack ? SAT_UP : ALL_FOURS, 1);
       over = 0.3;
     } else if (act === 'rise') {
-      mix(want, ALL_FOURS, 1 - smooth(0.42, 0.85, t));
-      mix(want, ONE_KNEE, smooth(0.42, 0.85, t) * (1 - smooth(1, RISE, t)));
+      const [a, b] = [smooth(0.36, 0.74, t), smooth(0.78, RISE, t)];
+      mix(want, this.onBack ? SAT_UP : ALL_FOURS, 1 - a);
+      mix(want, this.onBack ? CROUCHED : ONE_KNEE, a * (1 - b));
       over = 0.2;
     } else if (act === 'taunt') {
       this.taunt(t, s);
@@ -336,20 +386,22 @@ export class Actor {
       const m = STRIKES[st.id];
       key = `strike ${st.n}`;
       over = clamp(m.hit * 0.85, 0.12, 0.26);
-      strikeAt(st.id, this.heldBack(f), want);
+      this.wentTo = this.heldBack(f);
+      strikeAt(st.id, this.wentTo, want);
     }
     // legs that aren't theirs any more: the knees knocking, the hips going one way and the head another
     if (r > 0.004) {
       const w = st ? 0.45 * r : r;
       mix(want, ROCKED, w * 0.9);
-      want[C.PX] += w * (0.085 * s(0.85) + 0.03 * s(2.1, 1));
-      want[C.PZ] += w * (0.06 * s(0.62, 2) - 0.03);
-      want[C.PD] += w * 0.06 * (1 + s(1.7, 1)) * 0.6;
+      want[C.PX] += w * (0.11 * s(0.85) + 0.03 * s(2.1, 1));
+      want[C.PZ] += w * (0.08 * s(0.62, 2) - 0.03);
+      // (and every so often they very nearly go)
+      want[C.PD] += w * (0.036 * (1 + s(1.7, 1)) + 0.13 * Math.max(0, s(0.85, 1.9)) ** 3);
       want[C.PRoll] += w * 0.12 * s(0.85, 1.4);
-      want[C.CRoll] += w * 0.24 * s(0.85, -0.9);
-      want[C.CPitch] += w * 0.16 * s(0.62, 1.1);
+      want[C.CRoll] += w * 0.3 * s(0.85, -0.9);
+      want[C.CPitch] += w * (0.2 * s(0.62, 1.1) + 0.12 * Math.max(0, s(0.85, 1.9)) ** 3);
       want[C.CYaw] += w * 0.2 * s(0.5, 2);
-      want[C.HRoll] += w * 0.34 * s(0.85, -1.8);
+      want[C.HRoll] += w * 0.4 * s(0.85, -1.8);
       want[C.HPitch] += w * 0.16 * s(1.2, 1);
       want[C.HYaw] += w * 0.24 * s(0.66, 2.2);
       want[C.LX] += w * 0.07 * s(0.7, -1);
@@ -389,7 +441,12 @@ export class Actor {
       if (this.started) body.turnTo(over);
       this.key = key;
     }
-    body.hold = st ? 1 : r > 0.3 ? 0.12 : 0;
+    // (their feet are where they're throwing it from, till it's on its way home)
+    const s0 = st ? STRIKES[st.id] : null;
+    const long = smooth(0.15, 0.3, this.aim.far);
+    const [from, to] = [0.45 - 0.35 * long, 0.7 - 0.4 * long];
+    body.hold = st && s0 ? 1 - smooth(s0.hit + (s0.end - s0.hit) * from, s0.hit + (s0.end - s0.hit) * to, st.t) : r > 0.3 ? 0.12 : 0;
+    body.overFeet = st && s0 ? smooth(s0.hit, s0.hit + (s0.end - s0.hit) * 0.3, st.t) : 1;
   }
 
   /** How far through a blow its drawing is: a moment longer at the end of it, when it's landed, and on to catch up */
@@ -401,6 +458,7 @@ export class Actor {
     const hold = this.stays(m.limb, st.landed) * 0.8;
     return st.t - hold * smooth(0, hold * 1.4, past) * (1 - smooth(0.1, Math.max(0.16, (m.end - m.hit) * 0.75), past));
   }
+  private wentTo = 0;
   private stays = (limb: 'hand' | 'leg', landed: Landed) => (landed === 'clean' ? STAYS[limb] : STAYS.blocked);
 
   private taunt(t: number, s: (hz: number, at?: number) => number) {
@@ -418,7 +476,7 @@ export class Actor {
     } else {
       // the hands down, and here's my chin
       const k = smooth(0.05, 0.3, t);
-      mix(want, { [C.LX]: 0.34, [C.LY]: -0.36, [C.LZ]: 0.2, [C.RX]: -0.34, [C.RY]: -0.36, [C.RZ]: 0.2, [C.CPitch]: 0.06, [C.HPitch]: -0.16, [C.CYaw]: -0.2, [C.PYaw]: -0.2 }, k);
+      mix(want, { [C.LX]: 0.56, [C.LY]: -0.27, [C.LZ]: 0.22, [C.LEx]: 0, [C.LEy]: -1, [C.LEz]: -0.4, [C.RX]: -0.56, [C.RY]: -0.27, [C.RZ]: 0.22, [C.REx]: 0, [C.REy]: -1, [C.REz]: -0.4, [C.CPitch]: 0.06, [C.HPitch]: -0.16, [C.CYaw]: -0.2, [C.PYaw]: -0.2 }, k);
       want[C.HRoll] += 0.16 * s(1.3) * k;
       want[C.PX] += 0.05 * s(1.3, -0.6) * k;
       want[C.CRoll] += 0.08 * s(1.3, -0.3) * k;
@@ -438,16 +496,17 @@ export class Actor {
       const k = smooth(0.35, 1.1, go);
       const [a, b] = [this.body.feet[0], this.body.feet[1]];
       const ahead = ((a.x - b.x) * Math.sin(this.frame.yaw) + (a.z - b.z) * Math.cos(this.frame.yaw)) * f.lead;
-      want[C.LZ] -= k * ahead * 0.7;
-      want[C.RZ] += k * ahead * 0.7;
-      want[C.LY] += k * (0.1 + Math.abs(ahead) * 0.1);
-      want[C.RY] += k * (0.1 + Math.abs(ahead) * 0.1);
+      want[C.LZ] -= k * (ahead * 0.75 - 0.03);
+      want[C.RZ] += k * (ahead * 0.75 + 0.03);
+      want[C.LY] += k * (0.02 + Math.abs(ahead) * 0.12);
+      want[C.RY] += k * (0.02 + Math.abs(ahead) * 0.12);
       want[C.CYaw] += k * ahead * 0.35;
       want[C.PD] += k * 0.03;
       return ' walk';
     }
     if (fight.phase === 'corner') {
-      this.sat = f.t > 0.5;
+      // (once there's something to sit on; and up again for the horn)
+      this.sat = fight.t > 0.9 && fight.t < BREAK - 0.9;
       if (this.sat) {
         mix(want, SAT, 1);
         want[C.CPitch] += 0.05 * s(0.55);
@@ -457,12 +516,13 @@ export class Actor {
       }
     }
     if (fight.phase === 'faceoff') {
-      mix(want, GUARD, 0.35);
+      // (loose, a foot back, and never taking their eyes off them)
+      mix(want, { [C.FX]: 0.13, [C.FZ]: 0.13, [C.BX]: -0.14, [C.BZ]: -0.14, [C.BYaw]: -0.5, [C.PYaw]: -0.25, [C.CYaw]: -0.3, [C.LY]: -0.5, [C.LZ]: 0.18, [C.RY]: -0.5, [C.RZ]: 0.16, [C.PD]: 0.04 }, 1);
       want[C.HPitch] += 0.08;
       want[C.PD] += 0.01 * (1 + s(1.5));
       // (gloves touched)
       const k = smooth(0.7, 1, fight.t) * (1 - smooth(1.35, 1.7, fight.t));
-      if (k > 0) mix(want, { [C.LX]: 0.02, [C.LY]: -0.12, [C.LZ]: 0.58, [C.LEx]: 0.6, [C.LEy]: -0.9, [C.CPitch]: 0.16, [C.LRoll]: 0.8 }, k);
+      if (k > 0) mix(want, { [C.LX]: 0, [C.LY]: -0.12, [C.LZ]: this.halfway(), [C.LEx]: 0.6, [C.LEy]: -0.9, [C.CPitch]: 0.16, [C.CYaw]: -0.55, [C.LRoll]: 0.8 }, k);
       return ' face';
     }
     if (fight.phase === 'walkout') {
@@ -478,13 +538,20 @@ export class Actor {
     return '';
   }
 
+  /** As far as the middle of the two of them, from the neck (as the drawings have it): where their gloves meet */
+  private halfway(): number {
+    const [a, b] = fight.fighters;
+    return clamp((Math.hypot(a.x - b.x, a.z - b.z) / 2 - 0.045) / this.body.arm - 0.02, 0.3, 0.62);
+  }
+
   /** What's being thrown, and who at: where it's to end, and how far they've to go to get it there */
   private reachFor(f: Fighter, dt: number, foe: Actor | null) {
     const { aim, body } = this;
     const st = f.act === 'strike' && f.strike && !f.strike.feint ? f.strike : null;
-    if (st && foe && aim.n !== st.n) {
+    const fresh = !!st && !!foe && aim.n !== st.n;
+    if (st && foe && fresh) {
       const m = STRIKES[st.id];
-      Object.assign(aim, { n: st.n, id: st.id, limb: (m.side === 'lead') === (f.lead === 1) ? 0 : 1, landed: null, block: 0, stepped: false });
+      Object.assign(aim, { n: st.n, id: st.id, limb: (m.side === 'lead') === (f.lead === 1) ? 0 : 1, landed: null, block: 0, stepped: false, dragged: false, fromX: body.carryX, fromZ: body.carryZ });
       this.mark(foe, null, aim.at);
       aim.off.set(0, 0, 0);
     }
@@ -494,36 +561,65 @@ export class Actor {
       body.goX *= k;
       body.goZ *= k;
       aim.far *= k;
-      this.carry(dt, 0);
+      this.carry(dt, -1);
       return;
     }
     const m = STRIKES[st.id];
     const fo = fight.fighters[f.who ? 0 : 1];
     aim.landed = st.landed;
-    // their guard in the way: it's that it's going to end on
-    const up = fo.block > 0.45 && (m.zone === 'head' ? !fo.low : fo.low);
-    const block = st.landed ? st.landed === 'blocked' || st.landed === 'checked' : up;
-    aim.block += ((block ? 1 : 0) - aim.block) * (1 - Math.exp(-dt * (st.landed ? 60 : 22)));
+    // what'll come of it, as things are: the fight's own rule for it. Their guard in the way, and it's that it's going to end on
+    const will = st.landed ?? meet({ strike: m, far: Math.min(m.reach, Math.hypot(fo.x - f.x, fo.z - f.z)), off: 0, act: fo.act, t: fo.t + (m.hit - st.t) / st.pace, slipTo: fo.slipTo, from: aim.limb ? 1 : -1, block: fo.block, low: fo.low, guard: fo.guard }).landed;
+    const block = will === 'blocked' || will === 'checked';
+    aim.block += ((block ? 1 : 0) - aim.block) * (1 - Math.exp(-dt * (st.landed ? 60 : 34)));
     // off the line of it already: it goes where they were
-    const gone = (fo.act === 'slip' || fo.act === 'duck' || fo.act === 'pull') && m.zone === 'head';
-    if (!(gone && st.landed !== 'clean') && st.landed !== 'slipped' && st.landed !== 'missed') {
+    // (and nobody's leg follows them down to the floor)
+    const gone = fo.act === 'down' || fo.act === 'out' || fo.act === 'folded' || ((fo.act === 'slip' || fo.act === 'duck' || fo.act === 'pull') && m.zone === 'head' && st.landed !== 'clean');
+    if (!gone && st.landed !== 'slipped' && st.landed !== 'missed') {
       this.mark(foe, st.landed, t1);
-      aim.at.lerp(t1, st.landed ? 1 - Math.exp(-dt * 70) : 1);
+      aim.at.lerp(t1, fresh ? 1 : 1 - Math.exp(-dt * (st.landed ? 90 : 50)));
     }
     // how far that is from where the shoulder, or the hip, is going to be; and how far this one's meant to be at from there
     if (st.t < m.hit) {
       const at = this.whereAt(m.hit);
-      const L = m.limb === 'hand' ? body.upper + body.fore : body.thigh + body.shin * (st.id === 'teep' || m.path === 'spin' ? 1 : DOWN_SHIN[m.zone]);
-      const best = L * (m.path === 'straight' || m.path === 'spin' ? 0.97 : m.path === 'over' ? 0.92 : m.limb === 'leg' ? 0.95 : m.path === 'up' ? 0.74 : 0.8);
-      const [x, y, z] = [aim.at.x - at.x, aim.at.y - at.y, aim.at.z - at.z];
+      const kick = m.limb === 'leg' && m.path === 'round';
+      let L = m.limb === 'hand' ? body.upper + body.fore : body.thigh + body.shin * (kick ? DOWN_SHIN[m.zone] : 1) + (st.id === 'teep' ? 0.1 : m.path === 'spin' ? 0.05 : 0) * body.leg;
+      const straight = m.limb === 'leg' ? 0.965 : m.path === 'straight' ? 0.985 : m.path === 'spin' ? 0.97 : m.path === 'over' ? 0.9 : m.path === 'up' ? 0.74 : 0.77;
+      // (a long way in, and their hips are down between their feet for it, and the shoulder with them)
+      const legs = (body.thigh + body.shin) * 0.985;
+      const wide = Math.min(legs * 0.9, Math.max(0, aim.far) + 0.26 * body.leg);
+      const drop = m.limb === 'hand' ? Math.max(0, body.high(this.then[C.PD]) - Math.sqrt(legs * legs - wide * wide) - body.sunk) : 0;
+      const [x, y, z] = [aim.at.x - at.x, aim.at.y - at.y + drop, aim.at.z - at.z];
       const flat = Math.hypot(x, z) || 1;
-      const go = clamp(flat - Math.sqrt(Math.max(0.01, best * best - y * y)), -0.12, FURTHEST);
-      const k = aim.far === 0 && st.t < dt * 1.5 ? 1 : 1 - Math.exp(-dt * 24);
-      aim.far += (go - aim.far) * k;
+      const short = () => flat - Math.sqrt(Math.max(0.01, (L * straight) ** 2 - y * y));
+      const k = fresh ? 1 : 1 - Math.exp(-dt * 24);
       aim.ux = x / flat;
       aim.uz = z / flat;
+      if (kick) {
+        const more = clamp((short() - 0.16) / body.shin, 0, INSTEP - DOWN_SHIN[m.zone]);
+        aim.down += (DOWN_SHIN[m.zone] + more - aim.down) * k;
+        L += body.shin * more;
+      }
+      // (and somebody who's out of it altogether isn't thrown themselves at: it's short, and they know it)
+      const most = FURTHEST[m.limb] / body.leg;
+      const need = short();
+      const over = Math.max(0, Math.hypot(fo.x - f.x, fo.z - f.z) - m.reach);
+      // (and no nearer than chest to chest, if they're both coming)
+      const room = (foe.body.hips.x - body.x) * aim.ux + (foe.body.hips.z - body.z) * aim.uz - CLOSEST * body.leg;
+      // (and right on top of them there's some room to be made for it, back off the front foot)
+      const go = clamp(need, ROOM, Math.max(ROOM, Math.min(room, Math.max(0.2, most * (1 - 2.5 * over)))));
+      aim.far += (go - aim.far) * k;
       body.goX = aim.ux * aim.far;
       body.goZ = aim.uz * aim.far;
+      // a punch from further off is stepped in with: the front foot goes with it, and the back one's brought up after
+      const front = (f.lead === 1 ? 0 : 1) as 0 | 1;
+      if (m.limb === 'hand' && !aim.stepped && aim.far > 0.09 && st.t < m.hit * 0.45) {
+        aim.stepped = true;
+        if (body.feet[front].k >= 1) body.stepNow(front, clamp(m.hit * 0.75, 0.11, 0.2));
+      }
+      if (m.limb === 'hand' && !aim.dragged && aim.far > 0.24 * body.leg && body.feet[front].k > 0.45 && body.feet[front ? 0 : 1].k >= 1) {
+        aim.dragged = true;
+        body.stepNow(front ? 0 : 1, 0.15);
+      }
       // a kick's stepped into: the other foot goes first
       if (m.limb === 'leg' && !aim.stepped && st.t < m.hit * 0.3) {
         aim.stepped = true;
@@ -531,23 +627,25 @@ export class Actor {
         if (body.feet[stood].k >= 1) body.stepNow(stood, m.hit * 0.4);
       }
     } else {
-      const k = Math.exp(-dt * (4.2 / (m.end - m.hit)) * smooth(0, 0.12, st.t - m.hit));
+      const k = Math.exp(-dt * (3.4 / (m.end - m.hit)) * smooth(0, 0.12, st.t - m.hit));
       body.goX *= k;
       body.goZ *= k;
     }
-    this.carry(dt, smooth(0, m.hit * 0.94, st.t));
+    // (a little ahead of itself, for it to be there by then)
+    this.carry(dt, smooth(0, m.hit * 0.97, st.t + 0.034 * st.pace));
   }
-  /** Their weight after their feet */
+  /** Their weight after their feet: to there from wherever it was when they began it, this much of it; or, with nothing on, back over them */
   private carry(dt: number, much: number) {
-    const { body } = this;
-    const k = 1 - Math.exp(-dt * 14);
-    const [x, z] = [body.goX, body.goZ];
-    if (much > 0 && much < 1) {
-      body.carryX += (x * much - body.carryX) * (1 - Math.exp(-dt * 60));
-      body.carryZ += (z * much - body.carryZ) * (1 - Math.exp(-dt * 60));
-    } else {
-      body.carryX += (x - body.carryX) * (much >= 1 ? 1 - Math.exp(-dt * 60) : k);
-      body.carryZ += (z - body.carryZ) * (much >= 1 ? 1 - Math.exp(-dt * 60) : k);
+    const { body, aim } = this;
+    if (dt <= 0) return;
+    const w = much >= 0 ? 55 : 9;
+    const e = Math.exp(-w * dt);
+    for (const [c, v, from, go] of [['carryX', 'carryVX', aim.fromX, body.goX], ['carryZ', 'carryVZ', aim.fromZ, body.goZ]] as const) {
+      const to = much >= 0 ? from + (go - from) * much : 0;
+      const off = body[c] - to;
+      const j = body[v] + w * off;
+      body[c] = to + (off + j * dt) * e;
+      body[v] = (body[v] - w * j * dt) * e;
     }
   }
 
@@ -591,7 +689,7 @@ export class Actor {
       else to.set(0, aim.id === 'teep' ? 0.1 : m.path === 'spin' ? 0.13 : 0.17, 0.1);
       to.multiplyScalar(k).applyQuaternion(b.qChest).add(b.waist);
     } else {
-      const leg = kicked(b, body, theirs);
+      const leg = kicked(b, body);
       const [h, kn] = [b.hip[leg], b.knee[leg]];
       to.lerpVectors(h, kn, 0.62);
       // (the outside of it, toward whoever's kicking)
@@ -614,7 +712,7 @@ export class Actor {
         side.set(Math.cos(body.yaw) * mine, 0, -Math.sin(body.yaw) * mine);
         t2.lerpVectors(b.elbow[arm], b.fist[arm], m.zone === 'body' ? 0.12 : 0.62).addScaledVector(side, 0.045).addScaledVector(toward, 0.01);
       }
-      to.lerp(t2, landed === 'blocked' || landed === 'checked' ? Math.max(aim.block, 0.999) : aim.block);
+      to.lerp(t2, aim.block);
     }
     // (and that's where the skin is: how thick what's hitting it is, on top)
     if (m.limb === 'hand') {
@@ -627,67 +725,106 @@ export class Actor {
     }
   }
 
-  /** The arms and the legs, everybody being where they are by now; and whatever's being thrown, onto who it's at */
-  land(f: Fighter, foe: Actor | null) {
-    const { body, aim, then, now } = this;
-    if (this.doll) return;
+  /** How far each hand and each foot is from where it's drawn to be, for something it's landing on; what of that's left over from the last thing
+      it was landing on; and how fast that's going */
+  private readonly bent = [v3(), v3(), v3(), v3()];
+  private readonly left = [v3(), v3(), v3(), v3()];
+  private readonly leftV = [v3(), v3(), v3(), v3()];
+  private landing = -1;
+
+  /** The arms and the legs, everybody being where they are by now; and whatever's being thrown, onto who it's at. Nothing's
+      let go of at once, though: whatever it was bent by to land goes in its own time, whatever they're doing by then */
+  land(f: Fighter, foe: Actor | null, dt: number) {
+    const { body, aim } = this;
+    if (this.doll) {
+      for (let q = 0; q < 4; q++) for (const v of [this.bent[q], this.left[q], this.leftV[q]]) v.set(0, 0, 0);
+      return;
+    }
     body.solve();
-    const st = f.act === 'strike' && f.strike && !f.strike.feint ? f.strike : null;
-    if (!st || !foe || aim.n !== st.n) return;
+    const st = f.act === 'strike' && f.strike && !f.strike.feint && foe && aim.n === f.strike.n ? f.strike : null;
+    const limb = st ? (STRIKES[st.id].limb === 'hand' ? 0 : 2) + aim.limb : -1;
+    const n = st ? st.n : -1;
+    const fresh = n !== this.landing;
+    this.landing = n;
+    for (let q = 0; q < 4; q++) {
+      const [was, left, v] = [this.bent[q], this.left[q], this.leftV[q]];
+      const i = (q % 2) as 0 | 1;
+      const now = q === limb ? this.bend(st!) : NONE;
+      // (what it's bent by isn't the last blow's any more: the difference is what's left over)
+      if (fresh) {
+        left.add(was).sub(now);
+        v.set(0, 0, 0);
+      }
+      was.copy(now);
+      if (dt > 0) {
+        const e = Math.exp(-LETS_GO * dt);
+        for (const c of ['x', 'y', 'z'] as const) {
+          const j = v[c] + LETS_GO * left[c];
+          left[c] = (left[c] + j * dt) * e;
+          v[c] = (v[c] - LETS_GO * j * dt) * e;
+        }
+      }
+      // (working out how far it's to be bent's moved it: it's put back, or on to there, either way)
+      if (q !== limb && was.lengthSq() + left.lengthSq() < 1e-10) continue;
+      if (q < 2) {
+        body.handAt(i, t1, t2);
+        body.clearOf(t1, i);
+        t1.add(was).add(left);
+        body.shoulderBack(i);
+        body.reach(i, t1, t2);
+      } else {
+        const air = body.foot(i, t1, t2);
+        t1.add(was).add(left);
+        t1.y = Math.max(t1.y, Math.min(0.07, t1.y - was.y - left.y));
+        body.stretch(i, t1, t2, air);
+      }
+    }
+  }
+
+  /** How far from where it's drawn whatever they're throwing is to be, this far into it */
+  private bend(st: NonNullable<Fighter['strike']>): THREE.Vector3 {
+    const { body, aim, then, now } = this;
     const m = STRIKES[st.id];
-    const t = this.heldBack(f);
     const landed = st.landed === 'clean' || st.landed === 'blocked' || st.landed === 'checked';
     const past = st.t - m.hit;
     const hold = st.landed ? this.stays(m.limb, st.landed) : 0;
     const much = past < 0 ? smooth(m.hit * 0.2, m.hit, st.t) : landed ? 1 - smooth(hold, hold + Math.max(0.1, (m.end - m.hit) * 0.42), past) : 1 - smooth(0.02, (m.end - m.hit) * 0.7, past);
-    if (much <= 0) return;
+    if (much <= 0) return NONE;
     then.set(GUARD);
     strikeAt(aim.id, m.hit, then);
     now.set(GUARD);
-    strikeAt(aim.id, t, now);
+    strikeAt(aim.id, this.wentTo, now);
     const i = aim.limb;
     const lead = body.isLead(i);
     if (m.limb === 'hand') {
       const k = lead ? C.LX : C.RX;
       body.handAt(i, t1, t2);
+      body.clearOf(t1, i);
       if (past < 0) {
-        // where it's going to be, from where it is and how much more there is of it drawn
-        t3.set((then[k] - now[k]) * body.lead, then[k + 1] - now[k + 1], then[k + 2] - now[k + 2]).multiplyScalar(body.arm);
+        // where it's going to be, from where it is and how much more there is of it drawn (one that's coming round with them's all of the
+        // way there at the end, from wherever it is)
+        t3.set((then[k] - now[k]) * body.lead, then[k + 1] - now[k + 1], then[k + 2] - now[k + 2]).multiplyScalar(m.path === 'spin' ? 0 : body.arm);
         t3.applyAxisAngle(UP, body.yaw + body.lead * body.at[C.Turn]).add(t1);
-        if (m.path === 'spin') {
-          // (it's coming round with them: from wherever it is, and all of the way there at the end)
-          t3.copy(t1);
-        }
         aim.off.subVectors(aim.at, t3);
-        t1.addScaledVector(aim.off, much);
-      } else if (landed) t1.lerp(aim.at, much);
-      else t1.addScaledVector(aim.off, much);
-      body.shoulderBack(i);
-      body.reach(i, t1, t2);
+      } else if (landed) aim.off.subVectors(aim.at, t1);
     } else {
       const c = lead ? C.FAir : C.BAir;
-      const air = body.at[c];
-      body.foot(i, t1, t2);
-      t3.set((then[c + 1] - now[c + 1]) * body.lead, then[c + 2] - now[c + 2], then[c + 3] - now[c + 3]).multiplyScalar(body.leg);
-      t3.applyAxisAngle(UP, body.yaw).add(t1);
+      const air = body.foot(i, t1, t2);
       if (past < 0 || landed) {
-        const from = past < 0 ? t3 : t1;
-        t4.copy(from);
+        // (the ankle that has what they're hitting with on it)
+        if (past < 0) t3.set((then[c + 1] - now[c + 1]) * body.lead, then[c + 2] - now[c + 2], then[c + 3] - now[c + 3]).multiplyScalar(body.leg).applyAxisAngle(UP, body.yaw).add(t1);
+        else t3.copy(t1);
+        t4.copy(t3);
         for (let n = 0; n < 4; n++) {
           body.stretch(i, t4, t2, air);
-          // (the ankle that has what they're hitting with on it)
           this.tip(false, i, side);
-          t4.x += aim.at.x - side.x;
-          t4.y += aim.at.y - side.y;
-          t4.z += aim.at.z - side.z;
+          // (from the ankle to what's hitting them, and no more than that: with it still out of reach there's no getting any nearer by asking)
+          t4.copy(body.ankle[i]).sub(side).add(aim.at);
         }
-        aim.off.subVectors(t4, from);
-        if (past < 0) t1.addScaledVector(aim.off, much);
-        else t1.lerp(t4, much);
-      } else t1.addScaledVector(aim.off, much);
-      if (t1.y < 0.07) t1.y = 0.07;
-      body.stretch(i, t1, t2, air);
+        aim.off.subVectors(t4, t3);
+      }
     }
+    return out.copy(aim.off).multiplyScalar(much);
   }
 
   /** What they're hitting with, as it's drawn, and where it's meant to be (null: they're not hitting anything) */
@@ -706,7 +843,7 @@ export class Actor {
     if (hand) return to.copy(body.fist[i]);
     if (aim.id === 'teep') return to.copy(body.ball[i]);
     if (m.path === 'spin') return to.set(0, -0.055, -0.05).applyQuaternion(body.footTurn(i)).add(body.ankle[i]);
-    return to.lerpVectors(body.knee[i], body.ankle[i], DOWN_SHIN[m.zone]);
+    return to.lerpVectors(body.knee[i], body.ankle[i], aim.down);
   }
 
   /** Off their feet: limp from however they were, and the blow still in them */
@@ -714,8 +851,7 @@ export class Actor {
     const { body } = this;
     const floored = f.act === 'down' || f.act === 'out';
     if (!floored) {
-      if (this.doll && f.act !== 'rise') this.doll = null;
-      if (this.doll && f.t > 0.5) this.doll = null;
+      if (this.doll && (f.act !== 'rise' || f.t > 0.5)) this.doll = null;
       return;
     }
     if (!this.doll) {
@@ -754,13 +890,16 @@ export class Actor {
         tumble(d, dz * 0.9 * p, (dx * Math.cos(body.yaw) - dz * Math.sin(body.yaw)) * 1.6 * p, -dx * 0.9 * p);
       }
       f.lay = null;
+      this.limp = 1;
       stanceOf(d, this.lying);
     }
     const d = this.doll;
     if (dt > 0) stepRagdoll(d, dt, ring);
     stanceOf(d, this.lying);
     const l = lyingOf(d);
-    this.layYaw = Math.atan2(l.hx, l.hz);
+    // (made up their mind which by the time they're down, and stuck to)
+    if (!f.lay) this.onBack = l.back > 0;
+    this.layYaw = this.onBack ? Math.atan2(-l.hx, -l.hz) : Math.atan2(l.hx, l.hz);
     // (still enough to say where; and the way they'll be facing once they're up is at the other one)
     if (f.lay || d.settled || (d.grounded && f.t > 0.95)) {
       const [x, z] = keepIn(this.lying.x, this.lying.z, 0.5);
@@ -771,23 +910,32 @@ export class Actor {
   }
 
   /** Onto their rig, however they are */
-  write(f: Fighter) {
+  write(f: Fighter, dt: number) {
     const { body } = this;
     if (!this.doll) {
       body.write();
       return;
     }
     // some of how they lie, and some of what they're making of it
-    let k = 1;
-    if (f.act === 'rise') k = 1 - smooth(0, 0.5, f.t);
-    else if (f.act === 'down') k = 1 - 0.55 * smooth(0.25, 1, f.rising) * (this.doll.settled ? 1 : 0);
+    if (f.act === 'rise') {
+      // (from however far up they'd got)
+      if (f.t <= dt * 1.5 || this.upFrom < 0) this.upFrom = this.limp;
+      this.limp = this.upFrom * (1 - smooth(0, 0.5, f.t));
+    } else {
+      this.upFrom = -1;
+      const to = f.act === 'down' && this.doll.settled ? 1 - 0.55 * smooth(0.25, 1, f.rising) : 1;
+      this.limp += (to - this.limp) * (1 - Math.exp(-dt * 4));
+    }
+    const k = this.limp > 0.9995 ? 1 : this.limp;
+    // (sat back, or on their knees, over where they lay: their hips are where they were)
     if (k < 1) body.solve();
     body.write();
     body.unhunch();
     lieRig(body.rig, this.lying, k);
     body.seatSpine();
     body.readBack();
-    if (k < 1) body.clear();
+    if (k < 1) body.clear(smooth(0, 0.12, 1 - k));
+    else body.flat();
   }
 }
 
@@ -799,21 +947,18 @@ export function drawPair(actors: readonly [Actor, Actor], dt: number) {
   // (arms and legs where they'd be, both of them, before either's put anywhere on the other; and whoever's hitting goes last)
   actors[0].body.solve();
   actors[1].body.solve();
-  for (const i of a.act === 'strike' && b.act !== 'strike' ? [1, 0] : [0, 1]) actors[i].land(fight.fighters[i], actors[i ? 0 : 1]);
-  actors[0].write(a);
-  actors[1].write(b);
+  for (const i of a.act === 'strike' && b.act !== 'strike' ? [1, 0] : [0, 1]) actors[i].land(fight.fighters[i], actors[i ? 0 : 1], dt);
+  actors[0].write(a, dt);
+  actors[1].write(b, dt);
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
+const NONE = v3();
+const out = v3();
 const keep: Pose = new Float64Array(CHANNELS);
 
-/** Which side of them a kick to the legs came in on (1 their left): the leg that's nearer the kicker */
-function foeSide(a: Actor, e: FightEvent): 1 | -1 {
-  if (e.kind === 'land' && fight.fighters[e.on]) return fight.fighters[e.on].lead;
-  return a.body.lead;
-}
 /** The leg a kick at the legs meets: the one in front, unless it's gone round behind them */
-function kicked(b: Body, from: Body, _theirs: number): 0 | 1 {
+function kicked(b: Body, from: Body): 0 | 1 {
   const near = (i: 0 | 1) => Math.hypot((b.hip[i].x + b.knee[i].x) / 2 - from.x, (b.hip[i].z + b.knee[i].z) / 2 - from.z);
   return near(0) < near(1) ? 0 : 1;
 }

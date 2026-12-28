@@ -7,6 +7,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { FITS, HAIRS, type Closet } from './closet';
 import { HumanCrowd, loadHumans, withHair, type HumanModel, type HumanSet } from './humans';
 import { fightKit } from './kits';
@@ -15,8 +16,10 @@ import { Actor, drawPair } from './octagonActor';
 import type { FighterLook } from './octagonCard';
 import { CARD } from './octagonCard';
 import { drawn, seen } from './octagonDrawn';
+import { BREAK } from './octagonGame';
 import { Gloves } from './octagonGloves';
 import { Official } from './octagonOfficial';
+import { smooth } from './octagonPose';
 import { fight, since, subscribeFight } from './octagonState';
 import { stripped } from './octagonStrip';
 import { Tape } from './octagonTape';
@@ -36,9 +39,33 @@ const yourLook = (c: Closet): FighterLook => ({
 });
 
 type One = { rig: Rig; rest: FigureRest; model: number; size: number };
-type Made = { human: HumanCrowd; gloves: Gloves; actors: [Actor, Actor]; official: Official; ones: One[]; tape: Tape; dispose: () => void };
+/** Something to sit on between rounds: one each, slid in through the gate as they get there, and out again */
+function stools(): THREE.InstancedMesh {
+  const seat = new THREE.CylinderGeometry(0.17, 0.17, 0.05, 20).translate(0, 0.44, 0);
+  const legs = [0, 1, 2, 3].map((i) => new THREE.CylinderGeometry(0.014, 0.014, 0.44, 8).rotateX(0.13).translate(0, 0.21, 0.13).rotateY((i * Math.PI) / 2 + 0.785));
+  const g = mergeGeometries([seat, ...legs])!;
+  [seat, ...legs].forEach((q) => q.dispose());
+  const m = new THREE.InstancedMesh(g, new THREE.MeshStandardMaterial({ color: '#23262e', roughness: 0.5 }), 2);
+  m.castShadow = m.receiveShadow = true;
+  m.frustumCulled = false;
+  m.visible = false;
+  return m;
+}
+const AWAY = 1.6;
+
+type Made = {
+  stools: THREE.InstancedMesh;
+  human: HumanCrowd;
+  gloves: Gloves;
+  actors: [Actor, Actor];
+  official: Official;
+  ones: One[];
+  tape: Tape;
+  dispose: () => void;
+};
 
 const IN_CAGE = new THREE.Matrix4();
+const AT = new THREE.Matrix4();
 
 function make(people: HumanSet, looks: [FighterLook, FighterLook]): Made {
   const find = (name: string, sex: 'male' | 'female') => people.models.find((m) => m.name === name && m.sex === sex) ?? people.models.find((m) => m.sex === sex)!;
@@ -69,8 +96,10 @@ function make(people: HumanSet, looks: [FighterLook, FighterLook]): Made {
   human.colours(2, new THREE.Color('#d9a684'), new THREE.Color('#3a3a3e'), new THREE.Color('#0d0e11'), new THREE.Color('#15161a'), 0.35);
   const actors: [Actor, Actor] = [new Actor(ones[0].rig, ones[0].rest, 0.37), new Actor(ones[1].rig, ones[1].rest, 1.81)];
   const official = new Official(ones[2].rig, ones[2].rest);
+  const sat = stools();
   return {
     human,
+    stools: sat,
     gloves,
     actors,
     official,
@@ -79,6 +108,9 @@ function make(people: HumanSet, looks: [FighterLook, FighterLook]): Made {
     dispose: () => {
       human.dispose();
       gloves.dispose();
+      sat.geometry.dispose();
+      (sat.material as THREE.Material).dispose();
+      sat.dispose();
       for (const o of ones) o.rig.dispose();
       for (const g of spliced) g.dispose();
     },
@@ -126,6 +158,7 @@ function Cast({ people, closet, foe }: { people: HumanSet; closet: Closet; foe: 
         <primitive key={m.uuid} object={m} />
       ))}
       <primitive object={group.gloves.root} />
+      <primitive object={group.stools} />
     </>
   );
 }
@@ -164,6 +197,17 @@ function stepCast(g: Made, dt: number) {
     });
     tape.keep();
     actors.forEach((a, i) => a.body.show(drawn[i], !!a.doll));
+  }
+  // (there when they are, and gone before the horn)
+  const { phase, t } = fight;
+  const here = phase === 'corner' ? smooth(0.35, 0.9, t) * (1 - smooth(BREAK - 0.7, BREAK - 0.2, t)) : 0;
+  g.stools.visible = here > 0.01;
+  if (here > 0.01) {
+    actors.forEach((a, i) => {
+      const x = (i ? 1 : -1) * (Math.max(3.2, Math.abs(a.body.hips.x)) + AWAY * (1 - here));
+      g.stools.setMatrixAt(i, AT.makeTranslation(x, 0, a.body.hips.z).premultiply(IN_CAGE));
+    });
+    g.stools.instanceMatrix.needsUpdate = true;
   }
   human.begin();
   ones.forEach((o, i) => human.draw(o.model, 0, i));

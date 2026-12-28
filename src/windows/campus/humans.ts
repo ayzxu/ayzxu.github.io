@@ -802,6 +802,8 @@ if (vKit.x > 0.5) {
   // (how far out of its armholes: vest.ts)
   vKit.z = vest > 0.5 ? cut : 0.0;
   if (part == 4) vTint = vec3(0.2 + 1.3 * boots);
+  // (stripped to fight: their skin's in vSkinTone, and this is for what's drawn over it)
+  if (part == 0 && vest > 2.5) vTint = personTexel(3).rgb;
   if (part == 0 && gloves > 0.5) {
     if (boneIndex.x > 11.5) vTint = vec3(0.92);
     else if (boneIndex.x > 9.5) vTint = personTexel(2).rgb;
@@ -871,6 +873,7 @@ if (vKit.x > 0.5) {
     stood at rest. The light finds them, and they're a little darker where they go in */
 const FLESH = /* glsl */ `
 float bump1(float d, float w) { return exp(-d * d / (w * w)); }
+float dome(vec2 d, vec2 r) { d /= r; return 1.0 - dot(d, d); }
 float run(float a, float b, float s, float x) { return smoothstep(a - s, a + s, x) * (1.0 - smoothstep(b - s, b + s, x)); }
 float flesh(vec3 p, float nz) {
   float ax = abs(p.x), y = p.y, h = 0.0;
@@ -878,16 +881,18 @@ float flesh(vec3 p, float nz) {
   if (y > 0.93 && ax < 0.2) {
     float in_ = 1.0 - smoothstep(0.15, 0.19, ax);
     // the chest, the collarbones, and the line between
-    float e = 1.0 - pow((ax - 0.083) / 0.088, 2.0) - pow((y - 1.305 - 0.12 * (ax - 0.08)) / 0.068, 2.0);
+    float e = dome(vec2(ax - 0.083, y - 1.305 - 0.12 * (ax - 0.08)), vec2(0.088, 0.068));
     float f = 0.0085 * smoothstep(-0.05, 0.75, e);
     f += 0.004 * bump1(y - 1.418 - 0.13 * ax, 0.011) * run(0.025, 0.155, 0.015, ax);
     f -= 0.004 * bump1(ax, 0.012) * run(1.24, 1.4, 0.02, y);
     // down the middle, across, and round the outside of the stomach
     float belly = run(0.99, 1.225, 0.02, y);
-    f -= 0.004 * bump1(ax, 0.0085) * belly;
-    f -= 0.004 * bump1(ax - 0.071 - 0.05 * (y - 1.1), 0.013) * belly;
-    float rows = bump1(y - 1.19, 0.008) + bump1(y - 1.137, 0.008) + bump1(y - 1.084, 0.008);
-    f -= 0.0036 * rows * (1.0 - smoothstep(0.052, 0.07, ax));
+    f -= 0.0032 * bump1(ax, 0.011) * belly;
+    f -= 0.0034 * bump1(ax - 0.071 - 0.05 * (y - 1.1), 0.016) * belly;
+    // (nobody's are quite level)
+    float ay = y - 0.05 * p.x - 0.12 * ax;
+    float rows = bump1(ay - 1.186, 0.0115) + 0.9 * bump1(ay - 1.134, 0.0115) + 0.65 * bump1(ay - 1.083, 0.012);
+    f -= 0.0023 * rows * (1.0 - smoothstep(0.052, 0.07, ax));
     f += 0.0022 * run(0.012, 0.06, 0.012, ax) * belly;
     f -= 0.007 * bump1(length(vec2(ax, y - 1.05)), 0.008);
     // the ribs, where the muscle's in strips over them
@@ -913,9 +918,9 @@ float flesh(vec3 p, float nz) {
   if (y < 0.72 && y > 0.09) {
     // the kneecap and what's either side over it; the shin; the calf's two heads
     float lx = ax - 0.108;
-    h += 0.005 * smoothstep(-0.1, 0.7, 1.0 - pow(lx / 0.03, 2.0) - pow((y - 0.535) / 0.034, 2.0)) * front;
-    h += 0.004 * smoothstep(0.0, 0.8, 1.0 - pow((lx + 0.034) / 0.026, 2.0) - pow((y - 0.6) / 0.045, 2.0)) * front;
-    h += 0.003 * smoothstep(0.0, 0.8, 1.0 - pow((lx - 0.036) / 0.024, 2.0) - pow((y - 0.625) / 0.05, 2.0)) * front;
+    h += 0.005 * smoothstep(-0.1, 0.7, dome(vec2(lx, y - 0.535), vec2(0.03, 0.034))) * front;
+    h += 0.004 * smoothstep(0.0, 0.8, dome(vec2(lx + 0.034, y - 0.6), vec2(0.026, 0.045))) * front;
+    h += 0.003 * smoothstep(0.0, 0.8, dome(vec2(lx - 0.036, y - 0.625), vec2(0.024, 0.05))) * front;
     h -= 0.0024 * bump1(lx - 0.004, 0.008) * run(0.62, 0.72, 0.02, y) * front;
     h += 0.0022 * bump1(lx + 0.008, 0.009) * run(0.16, 0.46, 0.04, y) * front;
     h -= 0.0036 * bump1(lx, 0.008) * run(0.3, 0.44, 0.03, y) * rear;
@@ -933,10 +938,10 @@ const FIGHT = /* glsl */ `
   if (eyes) tint = vec3(1.0);
   else if (vPart < 0.5 || vPart > 1.5) {
     float relief = flesh(rp, vRest.w) * (her ? 0.55 : 1.0);
-    vec3 skin = vSkinTone * (1.0 + clamp(relief * 26.0, -0.16, 0.1));
+    vec3 skin = vSkinTone * (1.0 + clamp(relief * 34.0, -0.22, 0.1));
     float ax = abs(rp.x);
     if (!her && vRest.w > 0.3) skin *= 1.0 - vec3(0.3, 0.42, 0.4) * (1.0 - smoothstep(0.0075, 0.0115, length(vec2(ax - 0.092, rp.y - 1.278))));
-    bool cloth = her ? vPart > 1.5 && vPart < 2.5 : false;
+    bool cloth = her && vPart > 1.5 && vPart < 2.5;
     if (vPart > 3.5) {
       // a foot: the toes, and a nail on each
       float lx = (ax - 0.112) / 0.047, toe = rp.z - 0.125 + 0.03 * lx * lx;
@@ -944,19 +949,20 @@ const FIGHT = /* glsl */ `
       skin *= 1.0 - 0.3 * (1.0 - smoothstep(0.05, 0.16, 0.5 - gap)) * smoothstep(0.0, 0.02, toe);
       skin *= 0.96;
     }
-    if (vPart > 0.5) texel.rgb = vec3(her && cloth ? 0.46 : 0.435);
+    if (vPart > 0.5) texel.rgb = her && cloth ? vec3(0.46) : vec3(0.462, 0.424, 0.4);
     if (cloth) {
       tint = vTint;
-      tint = mix(vSock, tint, smoothstep(1.115 - soft, 1.115 + soft, vRest.y));
+      tint = mix(vSock, tint, smoothstep(1.115 - soft, 1.115 + soft, vRest.y)) * (gl_FrontFacing ? 1.0 : 0.3);
     } else {
-      tint = skin;
-      bool trousers = vPart > 1.5 && vPart < 3.5;
+      // (seen into, up under an arm: nothing but shadow)
+      tint = gl_FrontFacing || vPart < 0.5 ? skin : skin * 0.3;
+      // (hers are cut low at the front: they're drawn on up over her, to the band)
+      bool trousers = (vPart > 1.5 && vPart < 3.5) || (her && vPart < 0.5 && vRest.y > 0.845 && vRest.y < band && abs(vRest.x) < 0.12);
       if (trousers) {
         // (a man's top's in their colour too: it's what they're painted on, over the waist)
         vec3 trunks = vTint;
         // a side panel, an edge to it and along the hem, and the band they're held up by
-        float sideOn = 1.0 - abs(vRest.w);
-        float panel = smoothstep(0.80, 0.86, sideOn) * smoothstep(0.1, 0.13, ax);
+        float panel = (1.0 - smoothstep(0.024, 0.028, abs(rp.z - 0.012))) * smoothstep(0.1, 0.115, ax);
         trunks = mix(trunks, vSock, panel);
         trunks = mix(trunks, vSock, 1.0 - smoothstep(hem + 0.022 - soft, hem + 0.022 + soft, vRest.y));
         float waist = smoothstep(band - wide - soft, band - wide + soft, vRest.y);
@@ -1062,7 +1068,7 @@ function bodyMaterial(atlas: THREE.Texture, bones: THREE.Texture, side: THREE.Si
         ${FIGHT_BUMP}`,
       )
       // skin a little glossy, hair less, cloth matte
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vKit.y > 2.5 && fightCloth < 0.5 && (vPart < 0.5 || vPart > 1.5) ? 0.44 : vPart < 0.5 || (vKit.y > 0.5 && vKit.z > 0.01) ? 0.56 : vPart < 1.5 ? 0.62 : vPart < 3.5 ? 0.9 : 0.68;');
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vKit.y > 2.5 && fightCloth < 0.5 && (vPart < 0.5 || vPart > 1.5) ? (gl_FrontFacing ? 0.46 : 1.0) : vPart < 0.5 || (vKit.y > 0.5 && vKit.z > 0.01) ? 0.56 : vPart < 1.5 ? 0.62 : vPart < 3.5 ? 0.9 : 0.68;');
   };
   m.customProgramCacheKey = () => 'campus-human';
   return m;
