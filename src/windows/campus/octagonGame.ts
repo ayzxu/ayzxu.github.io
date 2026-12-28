@@ -1202,8 +1202,10 @@ function official(h: number) {
         // across the line between them, whichever side's further from the camera (and the side they're on already, if there's not much in it)
         let [nx, nz] = [-dz / d, dx / d];
         const on = (ref.x - mx) * nx + (ref.z - mz) * nz;
-        if (nz * 1.4 - Math.sign(on) * 0.5 > 0) [nx, nz] = [-nx, -nz];
-        [x, z] = [mx + nx * 2.05, mz + nz * 2.05];
+        if (-(nx * facingCam.ux + nz * facingCam.uz) * 1.4 - Math.sign(on) * 0.5 > 0) [nx, nz] = [-nx, -nz];
+        // (and off past the one they're nearer, or they'd be in the middle of the picture, between the two of them)
+        const past = (ref.x - mx) * dx + (ref.z - mz) * dz < 0 ? -1 : 1;
+        [x, z] = [mx + nx * 1.75 + (dx / d) * past * 1.85, mz + nz * 1.75 + (dz / d) * past * 1.85];
         if (pose !== 'start' || ref.t > 0.9) pose = 'watch';
       }
   }
