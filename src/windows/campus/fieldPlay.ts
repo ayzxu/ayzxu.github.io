@@ -247,7 +247,7 @@ export function holdAt(b: Ball, at: [number, number, number]) {
 
 /* --- The games ------------------------------------------------------------------------- */
 
-type Joggers = { kind: 'jog'; loops: { x: number; z: number; s: number }[][]; runners: { w: Person; lane: number; s: number; speed: number }[] };
+type Joggers = { kind: 'jog'; loops: { x: number; z: number; s: number }[][]; runners: { w: Person; lane: number; s: number; speed: number; /** how far out from their own lane they are, going round somebody (m) */ out: number }[] };
 
 type Hoops = {
   kind: 'hoops';
@@ -330,7 +330,7 @@ export function joinGames() {
       const loop = loops[lane];
       const s = Math.random() * loop[loop.length - 1].s;
       const at = alongLoop(loop, s);
-      runners.push({ w: player(at[0], at[1], 0), lane, s, speed: rand(2.7, 3.9) });
+      runners.push({ w: player(at[0], at[1], 0), lane, s, speed: rand(2.7, 3.9), out: 0 });
     }
     games.push({ kind: 'jog', loops, runners });
   }
@@ -427,7 +427,7 @@ export function stepGames(dt: number, you: Watcher) {
   for (const g of games) {
     const p0 = g.kind === 'jog' ? g.runners[0]?.w : g.kind === 'tennis' ? g.players[0] : g.players[0];
     if (p0 && Math.hypot(p0.x - you.x, p0.z - you.z) > 320) continue;
-    if (g.kind === 'jog') stepJog(g, dt);
+    if (g.kind === 'jog') stepJog(g, dt, you);
     else if (g.kind === 'hoops' && benched.has(g.hoop.court)) stepBench(g, dt);
     else if (g.kind === 'hoops') stepHoops(g, dt, you);
     else if (g.kind === 'tennis' && benched.has(g.court)) stepRallyBench(g, dt);
@@ -436,7 +436,17 @@ export function stepGames(dt: number, you: Watcher) {
   }
 }
 
-function stepJog(g: Joggers, dt: number) {
+/** Somebody in a jogger's way this far ahead (m), and they're round them; and not back in their lane till they're this far past */
+const SEEN = 7;
+const PAST = 2.2;
+
+/** Whether there's anybody at (x, z) for someone going (fx, fz) from (ax, az) to go round */
+const inTheWay = (x: number, z: number, ax: number, az: number, fx: number, fz: number, wide: number) => {
+  const ahead = (x - ax) * fx + (z - az) * fz;
+  return ahead > -PAST && ahead < SEEN && Math.abs((x - ax) * fz - (z - az) * fx) < wide;
+};
+
+function stepJog(g: Joggers, dt: number, you: Watcher) {
   for (const r of g.runners) {
     const w = r.w;
     const p = w.play!;
@@ -445,7 +455,16 @@ function stepJog(g: Joggers, dt: number) {
       continue;
     }
     r.s += r.speed * dt;
-    const [x, z, yaw] = alongLoop(g.loops[r.lane], r.s);
+    const [lx, lz, yaw] = alongLoop(g.loops[r.lane], r.s);
+    const [fx, fz] = [Math.sin(yaw), Math.cos(yaw)];
+    // (you, or somebody slower, in their lane: out into the next one till they're by, as anyone would)
+    const wide = TRACK!.lane * 0.8;
+    const round = inTheWay(you.x, you.z, lx, lz, fx, fz, wide) || g.runners.some((o) => o !== r && o.speed < r.speed && inTheWay(o.w.x, o.w.z, lx, lz, fx, fz, wide));
+    r.out += Math.max(-0.7 * dt, Math.min(0.9 * dt, (round ? TRACK!.lane : 0) - r.out));
+    // (which way out is: from the middle of the track)
+    const side = (lx - TRACK!.x) * fz - (lz - TRACK!.z) * fx > 0 ? 1 : -1;
+    const x = lx + fz * side * r.out;
+    const z = lz - fx * side * r.out;
     w.home[0] = x;
     w.home[1] = z;
     w.home[2] = yaw;
