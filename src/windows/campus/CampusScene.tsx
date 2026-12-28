@@ -209,6 +209,7 @@ import { ModernEffects, OneBitEffects } from './Effects';
 import { NightSky } from './NightSkyScene';
 import { softSky } from './softSky';
 import { FrameCap } from './FrameCap';
+import { capFor } from './frameCap';
 import { useHdrCan } from './hdr';
 import { CampusLife } from './CampusLifeScene';
 import { grassHeldDown } from './campusLife';
@@ -265,6 +266,8 @@ export type HudEls = {
 };
 
 type SceneProps = {
+  /** there's another window in front of it */
+  behind?: boolean;
   theme: Theme;
   graphics: CampusGraphics;
   reducedMotion: boolean;
@@ -299,6 +302,7 @@ type SceneProps = {
 const SCENERY_REACH = 3600;
 
 export default function CampusScene({
+  behind = false,
   theme,
   graphics,
   reducedMotion,
@@ -323,6 +327,7 @@ export default function CampusScene({
 }: SceneProps) {
   const modern = theme === 'modern';
   const quality = QUALITY[graphics.quality];
+  const cap = capFor(graphics.fpsCap, behind);
   // the season where you are: the worlds set down away from the campus can
   // have a climate of their own (no snow in San Jose). Looked up a couple of
   // times a second; it only changes when you travel.
@@ -431,9 +436,9 @@ export default function CampusScene({
       <Sound player={player} garage={garage} light={light} volume={volume} />
       <Buskers hud={hud} volume={volume * graphics.music} />
       <Anisotropy level={graphics.aniso} modern={modern} garage={garage} />
-      <FrameCap cap={graphics.fpsCap} />
+      <FrameCap cap={cap} />
       {modern ? (
-        <ModernEffects quality={quality} light={light} finish={finish} hdr={graphics.hdr && hdr === 'yes'} fog={climate === 'bay' && graphics.seaFog ? graphics.time : null} still={reducedMotion} adapts={graphics.adaptive ? graphics.quality : null} cap={graphics.fpsCap} />
+        <ModernEffects quality={quality} light={light} finish={finish} hdr={graphics.hdr && hdr === 'yes'} fog={climate === 'bay' && graphics.seaFog ? graphics.time : null} still={reducedMotion} adapts={graphics.adaptive ? graphics.quality : null} cap={cap} />
       ) : (
         <OneBitEffects finish={finish} />
       )}

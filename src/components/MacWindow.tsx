@@ -16,6 +16,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useWindowGeometry, type Point } from './useWindowGeometry';
 import { MENU_TOP, type Size, type Viewport } from '../lib/windowBounds';
 import { useSettings } from '../lib/settings';
+import { WindowFront } from '../lib/windowFront';
 
 type MacWindowProps = {
   title: string;
@@ -161,7 +162,7 @@ export default function MacWindow({
           </div>
         )}
 
-        <div className="window-body mac-scroll">{children}</div>
+        <div className="window-body mac-scroll"><WindowFront.Provider value={active}>{children}</WindowFront.Provider></div>
         <HomeIndicator onHome={home} />
       </div>
     );
@@ -225,7 +226,7 @@ export default function MacWindow({
         <div style={{ width: 15, flexShrink: 0 }} />
       </div>
 
-      <div className="window-body mac-scroll">{children}</div>
+      <div className="window-body mac-scroll"><WindowFront.Provider value={active}>{children}</WindowFront.Provider></div>
 
       {/* Resize zones: four edges + four corners. The bottom-right keeps the
           classic visible "size box"; the rest are invisible grab strips. */}

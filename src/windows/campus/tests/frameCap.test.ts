@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FPS_CAPS, pacer } from '../frameCap';
+import { BEHIND, FPS_CAPS, capFor, pacer } from '../frameCap';
 
 /** Frames drawn in a second, of those a screen offers (each up to `late` ms late) */
 function drawn(cap: number, screen: number, late = 0.6, seconds = 20) {
@@ -34,5 +34,15 @@ describe('the FPS cap', () => {
     expect(draw(4000)).toBe(true);
     // (a 120 Hz screen: the next is a thirtieth of a second on, not the next one offered)
     expect([8, 17, 25, 33].map((ms) => draw(4000 + ms))).toEqual([false, false, false, true]);
+  });
+});
+
+describe('with another window in front', () => {
+  it('it’s held to fewer, whatever was asked for, and let go again', () => {
+    expect(capFor(0, true)).toBe(BEHIND);
+    expect(capFor(120, true)).toBe(BEHIND);
+    for (const cap of FPS_CAPS) expect(capFor(cap, false)).toBe(cap);
+    // (a frame's still no longer than the world's stepped by at once: it doesn't go into slow motion)
+    expect(1 / BEHIND).toBeLessThan(0.05);
   });
 });
