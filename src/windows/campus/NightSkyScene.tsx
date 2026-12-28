@@ -10,6 +10,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { PLANET_NAMES, altAz, moonTopocentric, mul, planetApparent, planetColour, skyFrame, sunEquatorial, type Mat3, type SkyFrame } from '../../lib/astro';
 import type { Vec3 } from '../../lib/kepler';
+import { drawnAt } from './keepUp';
 import type { Lighting } from './graphics';
 import { DOME, MOON_DISC, labelSprite, milkyWayMaterial, moonMaterial, pointsGeometry, pointsMaterial, starGeometry } from './nightSky';
 import { SKY_ASTEROIDS, asteroidApparent, asteroidMagnitude, loadSkyAsteroids, type SkyAsteroid } from './skyAsteroids';
@@ -260,7 +261,7 @@ export function NightSky({ still, light, detail }: Props) {
     parts.date.matrixWorldNeedsUpdate = true;
 
     const fade = THREE.MathUtils.smoothstep(night, 0.5, 1);
-    const ratio = gl.getPixelRatio();
+    const ratio = gl.getPixelRatio() * drawnAt.scale;
     const time = still ? 0 : clock.elapsedTime;
     for (const p of [parts.field, parts.planets, parts.rocks]) {
       const u = (p.material as THREE.ShaderMaterial).uniforms;

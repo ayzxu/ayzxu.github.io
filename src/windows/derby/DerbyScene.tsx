@@ -114,7 +114,7 @@ export default function DerbyScene({ race, theme, graphics, still, volume, hud, 
       <SoundRig race={race} audio={audio} volume={volume} />
       {/* (no cap here: only the frames nobody sees, under the screensaver, let go) */}
       <FrameCap cap={0} />
-      {modern ? <ModernEffects quality={quality} light={light} finish={finish} /> : <OneBitEffects finish={finish} />}
+      {modern ? <ModernEffects quality={quality} light={light} finish={finish} adapts={graphics.adaptive ? `derby-${graphics.quality}` : null} /> : <OneBitEffects finish={finish} />}
       {/* (last, so whatever the others do when something changes is done before it asks for a frame) */}
       <PauseHold race={race} theme={theme} graphics={graphics} still={still} assist={assist} />
     </>

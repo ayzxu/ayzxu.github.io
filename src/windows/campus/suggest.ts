@@ -78,7 +78,7 @@ export function suggestedHere(): Quality {
 }
 
 /** Frames a second below which the campus counts as running slowly */
-export const SLOW_FPS = 40;
+export const SLOW_FPS = 50;
 
 /** What the watch says of a frame: nothing; come down a quality; that helped,
     stay down; or it didn't, go back up and leave it be */
@@ -97,7 +97,7 @@ export type Step = 'none' | 'down' | 'keep' | 'back';
 
     A frame that took a second or more isn't slowness but a pause (a hidden
     tab coming back): the stretch starts again. */
-export function stepWatch(floor = SLOW_FPS, warm = 6, span = 10, need = 2, gain = 1.15): (dt: number) => Step {
+export function stepWatch(floor = SLOW_FPS, warm = 5, span = 5, need = 2, gain = 1.15): (dt: number) => Step {
   let settle = warm;
   let time = 0;
   let frames = 0;

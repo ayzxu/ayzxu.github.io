@@ -25,6 +25,8 @@ const OUT = 'gl_FragColor = vec4( texColor, 1.0 );';
 export function softSky(size: number, sun = true): Sky {
   const sky = new Sky();
   sky.scale.setScalar(size);
+  // (after everything that's solid, as it's as far off as anything can be: only where it's to be seen is it worked out)
+  sky.renderOrder = 10;
   const m = sky.material;
   m.uniforms.showSunDisc.value = 0;
   m.uniforms.sunGlow = { value: sun ? 1 : 0 };

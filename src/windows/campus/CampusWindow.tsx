@@ -3177,6 +3177,7 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: Win
                             options={FPS_CAP_LABEL}
                             onChange={(n) => setCampusGraphics({ fpsCap: Number(n) as FpsCap })}
                           />
+                          <Toggle label="Adaptive resolution" checked={graphics.adaptive} onChange={(adaptive) => setCampusGraphics({ adaptive })} />
                           <Toggle label="Show FPS" checked={graphics.showFps} onChange={(showFps) => setCampusGraphics({ showFps })} />
                         </>
                       ),

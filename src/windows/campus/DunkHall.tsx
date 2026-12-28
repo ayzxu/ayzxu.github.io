@@ -14,6 +14,7 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
+import { drawnAt } from './keepUp';
 import { boards, boardTexture, crowdUniforms, fans, fansMaterial, FLASH_FRAG, FLASH_VERT, flashes, paper, PAPER_FRAG, PAPER_VERT, rng, stepsMaterial, Terraces, wayRound, type Spot } from './bowl';
 import { arena } from './arena';
 import { cardUp, contest, dunkerNow, faceNow, needed, stage, subscribeContest, totalNow } from './contest';
@@ -483,7 +484,7 @@ function Inside({ hall, modern, full, gloss, still }: Props & { hall: Hall }) {
     own.uFlash.value = Math.min(1, stands.flash + (contest.phase === 'run' ? 0.25 : 0));
     own.uGo.value = joy.us;
     own.uTape.value = stage.tape;
-    own.uHigh.value = size.height * viewport.dpr;
+    own.uHigh.value = size.height * viewport.dpr * drawnAt.scale;
     own.uDay.value = 0.95;
     // (the lights are down on them, and come up a little as it goes off)
     const up = contest.phase === 'over' ? 0.6 : joy.us * 0.5;

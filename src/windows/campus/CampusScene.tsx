@@ -157,6 +157,8 @@ import { letGoOf, strike } from './strike';
 import { armsLength, brawl, brawlPush, dazed, pull, squaredUp, stepBrawl, upNext } from './brawl';
 import { BrawlFx } from './BrawlFx';
 import { HadoFx } from './HadoFx';
+import './lightsOut';
+import { drawnAt } from './keepUp';
 import { LadderFx } from './LadderFx';
 import { RushFx } from './RushFx';
 import { PITCHED, REELS, RigFight, TOUCHED, during, opens, ready } from './brawlPose';
@@ -178,7 +180,8 @@ import {
 } from './materials';
 import { CONIFER, CROWN_KINDS, CROWN_SHAPES, TREE_DETAIL, bareCrown, barkPatch, coniferCrown, foliagePatch, leafyCrown, trunkGeometry } from './trees';
 import { DOWN, eyesFrom, hold, letGo, nearYou, newStance, standAstride, stepStance, WITH } from './ownBody';
-import { CulledInstances, SHADOW_ONLY_LAYER, shadowFrustum, shadowLight, viewFrustum } from './instanceCull';
+import { useBeforeDrawing } from './beforeDrawing';
+import { inSquares, CulledInstances, SHADOW_ONLY_LAYER, shadowFrustum, shadowLight, viewFrustum } from './instanceCull';
 import {
   QUALITY,
   bounce,
@@ -422,7 +425,7 @@ export default function CampusScene({
       <Anisotropy level={graphics.aniso} modern={modern} garage={garage} />
       <FrameCap cap={graphics.fpsCap} />
       {modern ? (
-        <ModernEffects quality={quality} light={light} finish={finish} hdr={graphics.hdr && hdr === 'yes'} fog={climate === 'bay' && graphics.seaFog ? graphics.time : null} still={reducedMotion} />
+        <ModernEffects quality={quality} light={light} finish={finish} hdr={graphics.hdr && hdr === 'yes'} fog={climate === 'bay' && graphics.seaFog ? graphics.time : null} still={reducedMotion} adapts={graphics.adaptive ? graphics.quality : null} cap={graphics.fpsCap} />
       ) : (
         <OneBitEffects finish={finish} />
       )}
@@ -769,10 +772,15 @@ export function Atmosphere({ modern, still, graphics, season, climate, quality, 
 
 /* --- The ground: terrain, car parks and plazas, roads, paths and bridges ------------- */
 
+/** The squares the ground's drawn in (m); and when, after the rest of what's solid */
+const TERRAIN_SQUARE = 400;
+const UNDER = 1;
+
 /** `fine`: the ground's smallest detail, off on phones */
 export function Ground({ modern, fine = true }: { modern: boolean; fine?: boolean }) {
   const pal = useMemo(() => palettes(modern), [modern]);
-  const terrain = useMemo(() => terrainGeometry(), []);
+  // (in squares, so what's behind you and off to the sides needn't be drawn)
+  const terrain = useMemo(() => inSquares(terrainGeometry(), TERRAIN_SQUARE), []);
   const bridges = useMemo(() => bridgeGeometry(), []);
   const paths = useMemo(() => pathGeometry(pal.paths), [pal]);
   const lots = useMemo(() => lotGeometry(pal.lots), [pal]);
@@ -803,7 +811,7 @@ export function Ground({ modern, fine = true }: { modern: boolean; fine?: boolea
   );
   useEffect(
     () => () => {
-      terrain.dispose();
+      terrain.forEach((g) => g.dispose());
       bridges.dispose();
     },
     [terrain, bridges],
@@ -819,9 +827,13 @@ export function Ground({ modern, fine = true }: { modern: boolean; fine?: boolea
 
   return (
     <>
-      <mesh geometry={terrain} material={groundMat} receiveShadow />
-      <mesh geometry={lots} material={lotMat} receiveShadow />
-      <mesh geometry={paths} material={pathMat} receiveShadow />
+      {/* (after everything that stands on it, and the ground last of all: there's no sense in working out what a lawn looks
+          like under a building or a path) */}
+      {terrain.map((g, i) => (
+        <mesh key={i} geometry={g} material={groundMat} receiveShadow renderOrder={UNDER + 1} />
+      ))}
+      <mesh geometry={lots} material={lotMat} receiveShadow renderOrder={UNDER} />
+      <mesh geometry={paths} material={pathMat} receiveShadow renderOrder={UNDER} />
       <mesh geometry={bridges} castShadow receiveShadow>
         <meshStandardMaterial color={pal.concrete} roughness={0.85} />
       </mesh>
@@ -887,6 +899,10 @@ function tipOver(q: THREE.Quaternion, axis: THREE.Vector3, f: Fall) {
   return q.setFromAxisAngle(axis.set(f.uz, 0, -f.ux), f.angle);
 }
 
+const _eye = new THREE.Vector3();
+/** A tree's far off from here (m): its crown's of fewer faces, and nobody the wiser */
+const FAR_TREE = 85;
+
 /** Seen only by the sun's shadow camera */
 const SHADOW_LAYERS = (() => {
   const l = new THREE.Layers();
@@ -915,8 +931,11 @@ export function Trees({
   // just the trees in view, one (seen only by the sun) just those in the
   // shadow box; all the trees are kept in `sets` (see instanceCull.ts)
   const crownRefs = useRef<(THREE.InstancedMesh | null)[]>([]);
+  /** the same, of the trees too far off to see what they're made of */
+  const crownFarRefs = useRef<(THREE.InstancedMesh | null)[]>([]);
   const crownShadowRefs = useRef<(THREE.InstancedMesh | null)[]>([]);
   const trunks = useRef<THREE.InstancedMesh>(null);
+  const trunksFar = useRef<THREE.InstancedMesh>(null);
   const trunkShadows = useRef<THREE.InstancedMesh>(null);
   const scene = useThree((s) => s.scene);
   // the ones toppling: the trunk above the stump, and the crown
@@ -929,11 +948,16 @@ export function Trees({
     const conifer = coniferCrown();
     return {
       leafy: [...CROWN_SHAPES.map((sh) => leafyCrown(sh, detail.lobes)), conifer],
+      // (and their shadows are of the simpler ones: a shadow's edge is softer than the difference)
+      leafyFar: [...CROWN_SHAPES.map((sh) => leafyCrown(sh, detail.lobes, true)), conifer],
       bare: [...CROWN_SHAPES.map((sh) => bareCrown(sh, detail.forks)), conifer],
+      bareFar: [...CROWN_SHAPES.map((sh) => bareCrown(sh, detail.forks, true)), conifer],
     };
   }, [detail]);
   const crowns = winter ? shapes.bare : shapes.leafy;
+  const crownsFar = winter ? shapes.bareFar : shapes.leafyFar;
   const trunkGeo = useMemo(() => trunkGeometry(), []);
+  const trunkFarGeo = useMemo(() => trunkGeometry(true), []);
   const wind = useMemo(() => ({ value: 0 }), []);
   const crownMat = useMemo(() => {
     const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, envMapIntensity: 0.45 });
@@ -949,7 +973,7 @@ export function Trees({
   }, []);
   useEffect(
     () => () => {
-      new Set([...shapes.leafy, ...shapes.bare]).forEach((g) => g.dispose());
+      new Set(Object.values(shapes).flat()).forEach((g) => g.dispose());
       crownMat.dispose();
     },
     [shapes, crownMat],
@@ -957,9 +981,10 @@ export function Trees({
   useEffect(
     () => () => {
       trunkGeo.dispose();
+      trunkFarGeo.dispose();
       trunkMat.dispose();
     },
-    [trunkGeo, trunkMat],
+    [trunkGeo, trunkFarGeo, trunkMat],
   );
 
   // which kind of crown each tree gets, and its place in that kind's mesh
@@ -1020,9 +1045,10 @@ export function Trees({
     byShape.out.forEach((list, k) => {
       list.forEach((i, j) => sets.crowns[k].setColour(j, colour.set(leafColour(i, modern, season))));
       // (each mesh gets its colours, so the same shader, from the start)
-      for (const mesh of [crownRefs.current[k], crownShadowRefs.current[k], fallCrowns.current[k]]) mesh?.setColorAt(0, colour);
+      for (const mesh of [crownRefs.current[k], crownFarRefs.current[k], crownShadowRefs.current[k], fallCrowns.current[k]]) mesh?.setColorAt(0, colour);
     });
     trunks.current!.setColorAt(0, colour);
+    trunksFar.current!.setColorAt(0, colour);
     trunkShadows.current!.setColorAt(0, colour);
     fallTrunks.current!.setColorAt(0, colour);
     // place reads only refs and stable memos
@@ -1088,32 +1114,30 @@ export function Trees({
   // before each render (the main one, the occlusion pass's, the shadow map's
   // comes inside the main one): the trees in this camera's view into the
   // meshes it sees, the trees in the shadow box into the sun's
-  useEffect(() => {
-    const prev = scene.onBeforeRender;
-    const view = new THREE.Frustum();
-    let sun: THREE.DirectionalLight | null = null;
-    let lookFor = 0;
-    scene.onBeforeRender = function (renderer, sc, camera, target, material, group) {
-      prev.call(this, renderer, sc, camera, target, material, group);
-      if (!sun && lookFor-- <= 0) {
-        sun = shadowLight(scene, null);
-        lookFor = 60;
-      } else if (sun) sun = shadowLight(scene, sun);
-      const inView = viewFrustum(camera, view);
-      const inShadow = sun ? shadowFrustum(sun) : null;
-      sets.crowns.forEach((set, k) => {
-        const main = crownRefs.current[k];
-        const shade = crownShadowRefs.current[k];
-        if (main) set.fill(main, inView);
-        if (shade && inShadow && shade.castShadow) set.fill(shade, inShadow);
-      });
-      if (trunks.current) sets.trunks.fill(trunks.current, inView);
-      if (trunkShadows.current && inShadow) sets.trunks.fill(trunkShadows.current, inShadow);
-    };
-    return () => {
-      scene.onBeforeRender = prev;
-    };
-  }, [scene, sets]);
+  const looking = useMemo(() => ({ view: new THREE.Frustum(), sun: null as THREE.DirectionalLight | null, lookFor: 0 }), []);
+  useBeforeDrawing((camera) => {
+    const l = looking;
+    if (!l.sun && l.lookFor-- <= 0) {
+      l.sun = shadowLight(scene, null);
+      l.lookFor = 60;
+    } else if (l.sun) l.sun = shadowLight(scene, l.sun);
+    const inView = viewFrustum(camera, l.view);
+    const eye = _eye.setFromMatrixPosition(camera.matrixWorld);
+    const inShadow = l.sun ? shadowFrustum(l.sun) : null;
+    sets.crowns.forEach((set, k) => {
+      const main = crownRefs.current[k];
+      const far = crownFarRefs.current[k];
+      const shade = crownShadowRefs.current[k];
+      set.split(eye.x, eye.y, eye.z, FAR_TREE);
+      if (main) set.fill(main, inView, 'near');
+      if (far) set.fill(far, inView, 'far');
+      if (shade && inShadow && shade.castShadow) set.fill(shade, inShadow);
+    });
+    sets.trunks.split(eye.x, eye.y, eye.z, FAR_TREE);
+    if (trunks.current) sets.trunks.fill(trunks.current, inView, 'near');
+    if (trunksFar.current) sets.trunks.fill(trunksFar.current, inView, 'far');
+    if (trunkShadows.current && inShadow) sets.trunks.fill(trunkShadows.current, inShadow);
+  });
   // a mesh made anew (a change of season) starts empty: fill it in full next time
   useLayoutEffect(() => {
     sets.crowns.forEach((set) => set.touch());
@@ -1123,9 +1147,10 @@ export function Trees({
   return (
     <>
       <instancedMesh ref={trunks} args={[trunkGeo, trunkMat, TREES.length]} frustumCulled={false} receiveShadow />
+      <instancedMesh ref={trunksFar} args={[trunkFarGeo, trunkMat, TREES.length]} count={0} frustumCulled={false} receiveShadow />
       <instancedMesh
         ref={trunkShadows}
-        args={[trunkGeo, trunkMat, TREES.length]}
+        args={[trunkFarGeo, trunkMat, TREES.length]}
         count={0}
         frustumCulled={false}
         castShadow
@@ -1145,7 +1170,22 @@ export function Trees({
           userData={{ noAO: winter && k !== CONIFER }}
         />
       ))}
-      {crowns.map((g, k) => (
+      {crownsFar.map((g, k) => (
+        <instancedMesh
+          key={`far${k}`}
+          ref={(el) => {
+            crownFarRefs.current[k] = el;
+          }}
+          args={[undefined, undefined, byShape.out[k].length]}
+          geometry={g}
+          material={crownMat}
+          count={0}
+          frustumCulled={false}
+          receiveShadow
+          userData={{ noAO: winter && k !== CONIFER }}
+        />
+      ))}
+      {crownsFar.map((g, k) => (
         <instancedMesh
           key={`shadow${k}`}
           ref={(el) => {
@@ -1207,6 +1247,7 @@ function Grass({ count, still, season }: { count: number; still: boolean; season
     ahead.normalize();
     grass.update(still ? 0 : sim.time, camera.position.x + ahead.x * 9, camera.position.z + ahead.z * 9);
   });
+  useBeforeDrawing((camera) => grass.look(camera));
   return <primitive object={grass.mesh} />;
 }
 
@@ -1283,7 +1324,7 @@ function Snowfall({ still, light }: { still: boolean; light: React.RefObject<Lig
     if (!still) u.uTime.value = sim.time;
     u.uCentre.value.copy(camera.position);
     const fov = THREE.MathUtils.degToRad((camera as THREE.PerspectiveCamera).fov ?? 60);
-    u.uPixels.value = (size.height * gl.getPixelRatio()) / (2 * Math.tan(fov / 2));
+    u.uPixels.value = (size.height * gl.getPixelRatio() * drawnAt.scale) / (2 * Math.tan(fov / 2));
     // as bright as snow in this light: white by day, dim grey-blue at night
     u.uBright.value = THREE.MathUtils.lerp(1.25, 0.28, light.current?.night ?? 0);
   });
@@ -1295,6 +1336,9 @@ function Snowfall({ still, light }: { still: boolean; light: React.RefObject<Lig
 /** Real lights in the lamps nearest the runner, so after dark they light the
     runner and the path around them; the rest throw painted pools of light */
 const LIT = 4;
+
+/** All there is of a lamp, from its foot, whichever way it's lying */
+const LAMP_REACH = new THREE.Sphere(new THREE.Vector3(0, 1.5, 0), 5);
 
 function poolTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -1312,8 +1356,12 @@ function poolTexture(): THREE.CanvasTexture {
 }
 
 export function Lamps({ modern, light, player }: { modern: boolean; light: React.RefObject<Lighting>; player: React.RefObject<PlayerState> }) {
+  // (what's drawn of them is only those in view, and what throws a shadow only those in the shadows' box, as with the trees)
   const posts = useRef<THREE.InstancedMesh>(null);
+  const postShadows = useRef<THREE.InstancedMesh>(null);
   const glass = useRef<THREE.InstancedMesh>(null);
+  const set = useMemo(() => new CulledInstances(LAMPS.length), []);
+  const scene = useThree((s) => s.scene);
   const pools = useRef<THREE.InstancedMesh>(null);
   const bulbs = useRef<(THREE.PointLight | null)[]>([]);
   const since = useRef(1);
@@ -1361,24 +1409,36 @@ export function Lamps({ modern, light, player }: { modern: boolean; light: React
     const axis = new THREE.Vector3();
     const p = new THREE.Vector3();
     const one = new THREE.Vector3(1, 1, 1);
+    const whole = new THREE.Matrix4();
     return (i: number, k: number, fall?: Fall) => {
       const [x, z] = LAMPS[i];
       const g = groundAt(x, z);
       if (fall) m.compose(p.set(x, g, z), tipOver(q, axis, fall), one);
       else m.makeScale(k, k, k).setPosition(x, g, z);
-      posts.current!.setMatrixAt(i, m);
-      glass.current!.setMatrixAt(i, m);
+      // (as far as it'd reach lying down, whichever way it went)
+      set.setMatrix(i, m, { sphere: LAMP_REACH, matrix: whole.makeTranslation(x, g, z) });
       m.makeScale(fall ? 0 : k, fall ? 0 : k, fall ? 0 : k).setPosition(x, g + 0.32, z);
       pools.current!.setMatrixAt(i, m);
     };
-  }, []);
+  }, [set]);
   useLayoutEffect(() => {
     LAMPS.forEach((_, i) => stand(i, damage.down.lamp.has(i) ? 0 : 1));
-    for (const r of [posts, glass, pools]) {
-      r.current!.instanceMatrix.needsUpdate = true;
-      r.current!.computeBoundingSphere();
-    }
+    pools.current!.instanceMatrix.needsUpdate = true;
+    pools.current!.computeBoundingSphere();
   }, [stand]);
+
+  const looking = useMemo(() => ({ view: new THREE.Frustum(), sun: null as THREE.DirectionalLight | null, lookFor: 0 }), []);
+  useBeforeDrawing((camera) => {
+    const l = looking;
+    if (!l.sun && l.lookFor-- <= 0) {
+      l.sun = shadowLight(scene, null);
+      l.lookFor = 60;
+    } else if (l.sun) l.sun = shadowLight(scene, l.sun);
+    const inView = viewFrustum(camera, l.view);
+    if (posts.current) set.fill(posts.current, inView);
+    if (glass.current) set.fill(glass.current, inView);
+    if (postShadows.current && l.sun) set.fill(postShadows.current, shadowFrustum(l.sun));
+  });
 
   const seen = useRef(damage.version);
   const rising = useRef(new Set<number>());
@@ -1407,7 +1467,7 @@ export function Lamps({ modern, light, player }: { modern: boolean; light: React
       stand(i, 1, f);
       dirty = true;
     }
-    if (dirty) for (const r of [posts, glass, pools]) r.current!.instanceMatrix.needsUpdate = true;
+    if (dirty) pools.current!.instanceMatrix.needsUpdate = true;
 
     const night = modern ? (light.current?.night ?? 0) : 0;
     parts.glassMat.emissiveIntensity = night * 9;
@@ -1443,8 +1503,9 @@ export function Lamps({ modern, light, player }: { modern: boolean; light: React
           intensity={0}
         />
       ))}
-      <instancedMesh ref={posts} args={[parts.metal, parts.metalMat, LAMPS.length]} castShadow />
-      <instancedMesh ref={glass} args={[parts.lantern, parts.glassMat, LAMPS.length]} />
+      <instancedMesh ref={posts} args={[parts.metal, parts.metalMat, LAMPS.length]} count={0} frustumCulled={false} />
+      <instancedMesh ref={postShadows} args={[parts.metal, parts.metalMat, LAMPS.length]} count={0} frustumCulled={false} castShadow layers={SHADOW_LAYERS} userData={{ noAO: true }} />
+      <instancedMesh ref={glass} args={[parts.lantern, parts.glassMat, LAMPS.length]} count={0} frustumCulled={false} />
       <instancedMesh ref={pools} args={[parts.pool, parts.poolMat, LAMPS.length]} renderOrder={2} userData={{ noAO: true }} />
     </>
   );

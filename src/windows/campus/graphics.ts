@@ -63,6 +63,8 @@ export type CampusGraphics = {
   /** the fog that comes in through the Golden Gate */
   seaFog: boolean;
   showFps: boolean;
+  /** drawn at fewer pixels while it can't keep up, and back again when it can (keepUp.ts) */
+  adaptive: boolean;
   /** frames a second at most, 0 for as many as the screen shows */
   fpsCap: FpsCap;
   /** highlights brighter than white, where the screen has them (hdr.ts) */
@@ -235,6 +237,7 @@ function defaults(): CampusGraphics {
     water: phone ? 'simple' : 'waves',
     seaFog: true,
     showFps: false,
+    adaptive: true,
     fpsCap: 0,
     hdr: false,
     radar: true,
@@ -275,6 +278,7 @@ function load(): CampusGraphics {
       water: typeof saved.water === 'string' && Object.prototype.hasOwnProperty.call(WATER_LABEL, saved.water) ? (saved.water as WaterSetting) : base.water,
       seaFog: bool(saved.seaFog, base.seaFog),
       showFps: bool(saved.showFps, base.showFps),
+      adaptive: bool(saved.adaptive, base.adaptive),
       fpsCap: FPS_CAPS.find((n) => n === saved.fpsCap) ?? base.fpsCap,
       hdr: bool(saved.hdr, base.hdr),
       radar: bool(saved.radar, base.radar),
@@ -308,6 +312,7 @@ export function resetViewSettings() {
     water: d.water,
     seaFog: d.seaFog,
     showFps: d.showFps,
+    adaptive: d.adaptive,
     fpsCap: d.fpsCap,
     hdr: d.hdr,
     radar: d.radar,

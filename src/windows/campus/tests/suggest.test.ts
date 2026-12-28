@@ -65,7 +65,7 @@ describe('running slowly', () => {
 
   it('says nothing at a good rate, however long', () => {
     expect(run(stepWatch(), 60, 120)).toEqual([]);
-    expect(run(stepWatch(), 45, 120)).toEqual([]);
+    expect(run(stepWatch(), 52, 120)).toEqual([]);
   });
 
   it('tries a step down after two slow stretches running, not one', () => {

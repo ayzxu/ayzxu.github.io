@@ -60,7 +60,7 @@ export default function MacWindow({
   closing = false,
   children,
 }: MacWindowProps) {
-  const { pos, size, zoomed, onDragStart, onResizeStart, toggleZoom } =
+  const { pos, size, dragging, zoomed, onDragStart, onResizeStart, toggleZoom } =
     useWindowGeometry(initial, { w: width, h: height }, maxSize, viewport);
   const modern = useSettings().theme === 'modern';
 
@@ -170,7 +170,7 @@ export default function MacWindow({
   /* --- classic draggable window ------------------------------------------ */
   return (
     <div
-      className={`mac-window${zooming ? ' mac-window--zooming' : ''}`}
+      className={`mac-window${zooming ? ' mac-window--zooming' : ''}${dragging ? ' mac-window--dragging' : ''}`}
       // Non-modal dialogs: screen readers announce each window by its title.
       role="dialog"
       aria-label={title}

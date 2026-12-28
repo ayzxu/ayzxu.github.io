@@ -17,6 +17,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
+import { drawnAt } from './keepUp';
 import { bridgeGeometry, groundAt, pathGeometry } from './world';
 import { CITY_MATERIALS, cityGeometry, planChunk } from './city';
 import { makeCityLook } from './cityLook';
@@ -35,6 +36,7 @@ import { makeBayFar, standing, type BayFar } from './bayFar';
 import { hazeTurned } from './bayAir';
 import { BEACH_EAST, beachSand, makeSea, riverMaterial, type BaySea } from './baySea';
 import { makeBayLife, type BayLife } from './bayLife';
+import { useBeforeDrawing } from './beforeDrawing';
 import { barkColour, createGrass, isConifer, leafColour, patchPathMaterial, SNOW, snowPatch, type GrassField } from './materials';
 import { CORE } from './world';
 import { COVER, chunkKeyAt } from './outskirts';
@@ -235,6 +237,9 @@ function CityGrass({ count, still, season }: { count: number; still: boolean; se
     }
     grass.mesh.visible = !deep && s.any && camera.position.y - groundAt(camera.position.x, camera.position.z) < 60;
     if (grass.mesh.visible) grass.update(still ? 0 : sim.time, cx, cz);
+  });
+  useBeforeDrawing((camera) => {
+    if (made.grass.mesh.visible) made.grass.look(camera);
   });
   return <primitive object={made.grass.mesh} />;
 }
@@ -733,7 +738,7 @@ export function Outskirts({
     // (made between the chunks' own steps, a few a frame)
     const began = performance.now();
     while (now.far.steps.length && performance.now() - began < 3) now.far.steps.shift()!();
-    now.far.update(camera, light.current?.night ?? 0, size.height * gl.getPixelRatio(), reach * 5.2);
+    now.far.update(camera, light.current?.night ?? 0, size.height * gl.getPixelRatio() * drawnAt.scale, reach * 5.2);
     now.life.update({ camera, time: clock, dt: Math.max(0, Math.min(0.1, clock - now.clock)), night: light.current?.night ?? 0, fog, swell: modern && !still && water !== 'simple' });
     now.clock = clock;
     if (!modern) return;

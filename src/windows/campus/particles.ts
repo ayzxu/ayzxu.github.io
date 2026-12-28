@@ -18,6 +18,8 @@ function dotTexture(): THREE.CanvasTexture {
   return new THREE.CanvasTexture(canvas);
 }
 
+const WARM = 6;
+
 export class Particles {
   readonly points: THREE.Points;
   private readonly pos: Float32Array;
@@ -29,6 +31,8 @@ export class Particles {
   private readonly gravity: number;
   private next = 0;
   private live = 0;
+  /** frames gone by with none: after a few (time for it to have been drawn once, and be ready) there's nothing to draw */
+  private idle = 0;
 
   constructor(count: number, size: number, gravity = 12) {
     this.gravity = gravity;
@@ -65,10 +69,15 @@ export class Particles {
     this.life[i] = life;
     this.span[i] = life;
     this.live = Math.max(this.live, 1);
+    this.points.visible = true;
   }
 
   update(dt: number) {
-    if (!this.live) return;
+    if (!this.live) {
+      if (++this.idle > WARM) this.points.visible = false;
+      return;
+    }
+    this.idle = 0;
     let any = 0;
     const n = this.life.length;
     for (let i = 0; i < n; i++) {
