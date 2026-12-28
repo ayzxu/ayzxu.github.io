@@ -72,6 +72,7 @@ import { sideOf } from './dust';
 import { castOf, film, filmThem } from './film';
 import { CrowdFists } from './fists';
 import { clenched, endScraps, scrapPose } from './scrap';
+import { courtEyes, inside } from './courtEyes';
 import { CHEST, FORE, HIP, NECK, SHIN, SHOULDER, THIGH, UPPER, LYING, fallenTilt, finishPlayer, floorLimbs, limb, poseOf, rise, type Pose } from './crowdPose';
 import { sendOnly } from './sendOnly';
 
@@ -372,6 +373,8 @@ export function Crowd({ player, walkers, near, still }: Props) {
       const L = w.look;
       const model = human ? modelOf(w) : -1;
       const { sk, size } = lookOf(w);
+      // (through you, in a game from your own eyes: courtEyes.ts)
+      if (w.play && inside(courtEyes, w.x, w.y + w.hop, w.z, 1.76 * size)) continue;
       if (sk) w.neck = sk.neck[1] * size;
       if (w.busk) w.busk.sk = sk;
       if (w.aloft) w.aloft.sk = sk;

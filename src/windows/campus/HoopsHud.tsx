@@ -10,6 +10,7 @@
 import { ReplayTag } from './ReplayTag';
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { CLOCK_SHOWN, cyclePackage, match, matchVersion, nameOf, subscribeMatch, SWEET, TARGET } from './hoopsGame';
+import { courtEyes } from './courtEyes';
 import { packageOf } from './dunks';
 
 import { CursorFree } from './CursorFree';
@@ -79,7 +80,8 @@ export function HoopsHud({ touch, onRematch, onAgain, asked, onLeave, onOver }: 
   const left = Math.ceil(match.shotClock);
   const clock = together && phase === 'live' && left <= CLOCK_SHOWN;
   // a scene: a ball gone out followed, or a made basket's scorer up close
-  const out = phase === 'out' || (phase === 'scored' && !!match.celebrate?.cut);
+  // (not in your own eyes: they're still yours. courtEyes.ts)
+  const out = !courtEyes.on && (phase === 'out' || (phase === 'scored' && !!match.celebrate?.cut));
   return (
     <>
       {out && <div className="campus-hoops-cinema" aria-hidden />}

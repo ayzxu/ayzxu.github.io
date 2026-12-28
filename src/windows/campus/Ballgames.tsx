@@ -19,6 +19,7 @@ import { HOOPS } from './venues';
 import { ballTexture } from './ballSkins';
 import { balls, hoopNear, launch, makeBall, scored, shotAt, stepBalls, type Ball, type BallKind } from './ballPhysics';
 import { stepGames } from './fieldPlay';
+import { byCourt, courtEyes } from './courtEyes';
 import { arena } from './arena';
 import { placeHeldBall } from './dribble';
 import { stepTennis, tennis, tennisCourtNear, tennisInput, tennisKeep } from './tennisGame';
@@ -177,6 +178,8 @@ export function Ballgames({ player, onNearCourt }: { player: React.RefObject<Pla
     you.hitHeld = lawnOn && (s.keys.has('KeyF') || s.keys.has('Mouse0'));
     you.aimX = lawnOn ? Math.max(-1, Math.min(1, k('KeyD') + k('ArrowRight') - k('KeyA') - k('ArrowLeft') + s.joy.x)) : 0;
     you.aimY = lawnOn ? Math.max(-1, Math.min(1, k('KeyW') + k('ArrowUp') - k('KeyS') - k('ArrowDown') - s.joy.y)) : 0;
+    // (in your own eyes, the way you're holding goes by the way you're looking: courtEyes.ts)
+    if (volley.on && courtEyes.on) [you.aimX, you.aimY] = byCourt(you.aimX, you.aimY, courtEyes.yaw, arena.yaw);
     // (the one you're in gets your presses; the other plays on by itself,
     // seeing you only as someone standing there)
     const by = Object.assign(LAWN_BY, you);

@@ -46,7 +46,7 @@ import {
   CORE,
 } from './world';
 import { carAt, outOfCars } from './trafficSim';
-import { bumpPeople, outOfPeople, stopBy } from './crowdSim';
+import { bumpPeople, floored, outOfPeople, people, stopBy } from './crowdSim';
 import { comingToYou, match, replayHas, standsFirm, yourBall } from './hoopsGame';
 import { lookAround, mount } from './falls';
 import { footing, stepBody, stepFeet } from './onFoot';
@@ -185,6 +185,7 @@ import {
   windPatch,
 } from './materials';
 import { CONIFER, CROWN_KINDS, CROWN_SHAPES, TREE_DETAIL, bareCrown, barkPatch, coniferCrown, foliagePatch, leafyCrown, trunkGeometry } from './trees';
+import { ballOut, courtEyes, headBack, noteNeck, openEyes, squareTo, standEyes, turnEyes } from './courtEyes';
 import { DOWN, eyesFrom, hold, letGo, nearYou, newStance, standAstride, stepStance, WITH } from './ownBody';
 import { useBeforeDrawing } from './beforeDrawing';
 import { sendOnly } from './sendOnly';
@@ -1776,6 +1777,7 @@ function Runner({
   const fists = useMemo(() => new Fists(), []);
   // on foot in your own eyes: whether there's any of you to see, and your legs under you
   const ownEyes = useRef(false);
+  const ballRoom = useRef(0);
   const stance = useMemo(newStance, []);
   useEffect(() => () => fists.dispose(), [fists]);
   useEffect(() => fists.colour(closet.skin), [fists, closet.skin]);
@@ -1857,11 +1859,11 @@ function Runner({
     // seat being one you're seen in)
     const on = jack.car ? jack.spec!.body : body;
     const inCar = on === 'car';
-    rig.root.visible = ((view === 'behind' ? !s.camClose : s.camOut) || arena.on || s.mode === 'fly' || s.showroom || dressingNow(s) || photo.on || fieldGoal.phase !== 'off' || !!s.seat) && (boarding || (!(s.mode === 'ride' && on === 'buggy') && !inCar)) && !topple.on;
+    rig.root.visible = ((view === 'behind' ? !s.camClose : s.camOut) || (arena.on && !courtEyes.on) || s.mode === 'fly' || s.showroom || dressingNow(s) || photo.on || fieldGoal.phase !== 'off' || !!s.seat) && (boarding || (!(s.mode === 'ride' && on === 'buggy') && !inCar)) && !topple.on;
     // (posed for this: over from whatever you were doing the frame before,
     // if anyone could see it)
     ownEyes.current =
-      view === 'eyes' && !rig.root.visible && s.mode === 'walk' && !arena.on && !s.thrown && !s.swim && !s.glide.on && !topple.on && !wheel.ride && fieldGoal.phase === 'off';
+      view === 'eyes' && !rig.root.visible && s.mode === 'walk' && (!arena.on || courtEyes.on) && !s.thrown && !s.swim && !s.glide.on && !topple.on && !wheel.ride && fieldGoal.phase === 'off';
     const posed = (what: string, T?: number) => {
       if (!rig.root.visible && !ownEyes.current) doing.key = '';
       else flowBody(rig, doing, what, dt, T);
@@ -1996,7 +1998,8 @@ function Runner({
     rig.root.position.set(s.x, s.y, s.z);
     // (in your own eyes you're facing the way you're looking, whichever way you're going: your legs see to that)
     const fighting = brawl.on || brawl.hurt.t < 0.6 || fight.showing;
-    if (ownEyes.current) stepStance(stance, s.facing, s.vx, s.vz, s.airborne || (fighting && !running(s)), dt);
+    // (on the volleyball court, they've feet of their own: lawnBody.ts)
+    if (ownEyes.current && !(arena.on && arena.steps)) stepStance(stance, s.facing, s.vx, s.vz, s.airborne || (fighting && !running(s)), dt);
     else Object.assign(stance, { turn: 0, rate: 0, step: -1, back: false, fresh: true });
     anim.current.back = stance.back;
     rig.root.rotation.set(0, s.facing + Math.PI + stance.turn * WITH, 0);
@@ -2200,12 +2203,25 @@ function Runner({
         anim.current.phase = (Math.PI * 2 * (ft.phase + 0.25)) % (Math.PI * 2);
         stepped.current = ft.run;
       } else if (legsOn.on) offSteps(rig, legsOn);
+      // in your own eyes: stood under them, before your hands go to anything
+      if (courtEyes.on || view === 'eyes') sayNeck(rig, s);
+      if (ownEyes.current) hold(rig, camera.position, courtEyes.yaw, eyesFrom(courtEyes.pitch, eyesAt).ahead - ballRoom.current);
       // a hand or the racket put on what the game says you're touching
       putHands(rig, grip.current, s, dt);
       // where your hands are now, and the ball you're holding in them, them on it
       const has = yourBall() ?? (replayHas() === -2 ? match.ball : null);
       if (has) ballInYourHands(rig, has, s, dt, match.replay);
       else handsOut(rig, comingToYou(s.x, s.y, s.z), s, dt);
+      // (up in front of your own eyes, it's further out: there'd be nothing but ball)
+      {
+        let want = 0;
+        if (has && ownEyes.current) {
+          const [fx, fz] = [-Math.sin(courtEyes.yaw), -Math.cos(courtEyes.yaw)];
+          const ahead = (has.x - camera.position.x) * fx + (has.z - camera.position.z) * fz;
+          want = ballOut(ahead - ballRoom.current, has.y - camera.position.y);
+        }
+        ballRoom.current += (want - ballRoom.current) * (1 - Math.exp(-dt * (want > ballRoom.current ? 16 : 7)));
+      }
       // (a dunk: on it all the way round, wherever it's drawn, over the rim
       // with it and down through, and on the rim after)
       if (f?.dunk && !arena.lost) {
@@ -2274,7 +2290,8 @@ function Runner({
     } else if (ownEyes.current && player.current) {
       // (in your own eyes, all of you that's under them; and the shadow's of all of you)
       const s = player.current;
-      hold(rig, camera.position, s.yaw, eyesFrom(s.pitch, eyesAt).ahead);
+      // (in a game, you are already: there's a ball in your hands)
+      if (!arena.on) hold(rig, camera.position, s.yaw, eyesFrom(s.pitch, eyesAt).ahead);
       if (fight.showing) strike(rig, s.x, s.z, Math.min(delta, 0.05) * sim.rate);
       poseFigure(rig, rest, human, 0);
       human.draw(0, 2, 0);
@@ -2288,7 +2305,7 @@ function Runner({
     human.end();
     figure.human.meshes[0][0].layers.set(seen && !rig.root.visible ? SHADOW_ONLY_LAYER : 0);
     fists.draw(rig, rest.fore, seen);
-    if (seen && !rig.root.visible) letGo(rig);
+    if (seen && !rig.root.visible && !arena.on) letGo(rig);
   });
 
   return (
@@ -2329,6 +2346,13 @@ const wheelAxle = new THREE.Vector3();
 const seatCam = new THREE.Vector3();
 const camAt = { x: 0, y: 0, z: 0 };
 const eyesAt = { ahead: 0, up: 0 };
+const neckAt = new THREE.Vector3();
+/** Where your neck is, posed, from where you're stood: how far down (or out) your eyes are to go with it (courtEyes.ts) */
+function sayNeck(rig: Rig, s: PlayerState) {
+  rig.root.updateMatrixWorld(true);
+  rig.neck.getWorldPosition(neckAt);
+  noteNeck(courtEyes, neckAt.x - s.x, neckAt.y - s.y, neckAt.z - s.z, sizeOf(rig));
+}
 
 /** Fly the loose camera: WASD along the view, Space or E up, Q or C down,
     Shift for faster; never into the ground */
@@ -2480,6 +2504,46 @@ const arenaFloor = (x: number, z: number) => floorAt(x, z).y;
 let arenaLast = -1;
 /** cut to this frame: its angle of view with it, not eased to after */
 let arenaCut = false;
+/** and the same, in your own eyes */
+let eyesCut = false;
+
+/** Whether a game's being played from your own eyes, just now: it's one that can be, and it isn't showing you something */
+const fromYourEyes = (eyes: boolean) => eyes && arena.on && !!arena.look && !arena.shown && !arena.puppet;
+/** Round to what there is to look at, or wherever you've looked for yourself; before you're moved, for it's what the keys go by */
+function lookAbout(s: PlayerState, dt: number, already: boolean) {
+  const l = arena.look!;
+  if (!courtEyes.on || arena.cut) openEyes(courtEyes, s.x, s.y, s.z, l, already ? [s.yaw, s.pitch] : undefined);
+  courtEyes.on = true;
+  eyesCut = arena.cut;
+  arena.cut = false;
+  turnEyes(courtEyes, l, -s.lookDX * LOOK, -s.lookDY * LOOK, s.lookIdle, dt);
+  s.lookDX = s.lookDY = 0;
+  s.yaw = courtEyes.yaw;
+  s.pitch = courtEyes.pitch;
+}
+/** Whoever's stood near enough to be in it, and about as high off the ground */
+function* inYourFace(s: PlayerState): Iterable<readonly [number, number]> {
+  for (const w of people) if (w.far < 3 && !floored(w) && Math.abs(w.y + w.hop - s.y) < 1.4) yield [w.x, w.z];
+}
+/** and the view from there, once you have been. No shaking it, no bobbing it about: there's a ball to watch */
+function courtView(camera: THREE.Camera, s: PlayerState, dt: number) {
+  arena.aspect = (camera as THREE.PerspectiveCamera).aspect;
+  arena.shake *= Math.exp(-dt * 7);
+  const e = courtEyes;
+  e.tall = ((camera as THREE.PerspectiveCamera).fov * Math.PI) / 360;
+  e.wide = Math.atan(Math.tan(e.tall) * arena.aspect);
+  if (standEyes(e, s.x + arena.nudge.x, s.y, s.z + arena.nudge.z, dt)) openEyes(e, e.p[0], e.p[1], e.p[2], arena.look!);
+  const { ahead, up } = eyesFrom(e.pitch, eyesAt);
+  // (somebody right up against you: your head back from them)
+  const out = ahead - headBack(e, inYourFace(s), dt);
+  camera.position.set(e.p[0] + e.lean[0] - Math.sin(e.yaw) * out, e.p[1] + e.lean[1] + up, e.p[2] + e.lean[2] - Math.cos(e.yaw) * out);
+  camera.rotation.set(e.pitch, e.yaw, 0, 'YXZ');
+  camera.position.toArray(e.at);
+}
+/** How near to your eyes there may be some of you, in a game (m): your own arms go up past them. And as wide as you see: there's a good deal going on either side of you (° up and down; and on a screen that's taller than it's wide) */
+const IN_HAND = 0.05;
+const COURT_SEES = 70;
+const COURT_SEES_TALL = 90;
 const nothing = () => false;
 function arenaCamera(camera: THREE.Camera, dt: number, still: boolean) {
   arena.aspect = (camera as THREE.PerspectiveCamera).aspect;
@@ -2890,6 +2954,9 @@ function Walker({ player, graphics, spec: garageSpec, reducedMotion, onPlace, on
       return;
     }
     const eyes = graphics.view === 'eyes';
+    const fromEyes = s.mode === 'walk' && fromYourEyes(eyes);
+    if (!fromEyes) courtEyes.on = false;
+    eyesCut = false;
     const effects = reducedMotion ? 0 : graphics.fovEffects;
     const bobbing = graphics.bobbing && !reducedMotion;
     s.lookIdle = s.lookDX || s.lookDY ? 0 : s.lookIdle + dt;
@@ -3043,20 +3110,25 @@ function Walker({ player, graphics, spec: garageSpec, reducedMotion, onPlace, on
       Object.assign(s, { x, y, z, vx: 0, vz: 0, vy: 0, speed: 0, airborne: !flightDown(f), turnRate: 0 });
       s.facing += wrap(f.face - s.facing) * Math.min(1, dt * 12);
       s.jump = false;
+      if (fromEyes) lookAbout(s, real, over.current.key === 'walk eyes');
       s.lookDX = s.lookDY = 0;
       if (k >= 1) {
         arena.flight = null;
         // (a reverse lands you facing the way it turned you)
         [s.vy, s.facing] = flightOut(f);
       }
-      arenaCamera(camera, real, reducedMotion);
+      if (fromEyes) courtView(camera, s, real);
+      else arenaCamera(camera, real, reducedMotion);
       kick = 0;
     } else if (s.mode === 'walk') {
       // in a game on a court, the view's the game's and the keys go by it
       const inArena = arena.on;
       if (inArena) {
-        s.yaw = arena.yaw;
-        s.pitch = -0.3;
+        if (fromEyes) lookAbout(s, real, over.current.key === 'walk eyes');
+        else {
+          s.yaw = arena.yaw;
+          s.pitch = -0.3;
+        }
         arena.poseT += dt;
       } else {
         s.yaw -= s.lookDX * LOOK;
@@ -3251,7 +3323,9 @@ function Walker({ player, graphics, spec: garageSpec, reducedMotion, onPlace, on
       };
       // (where your feet are really put down, no quicker than they can step round)
       const [turns, gathers, most] = arena.steps ? [12, TURN_GATHER, TURN_STEPS] : [14, TURN_GATHER_GAME, Infinity];
-      if (inArena && arena.face !== null) turnTo(arena.face, turns, gathers, most);
+      if (inArena && arena.face !== null) turnTo(fromEyes && arena.pose !== 'dive' && arena.pose !== 'floored' ? squareTo(arena.face, s.yaw) : arena.face, turns, gathers, most);
+      // (in your own eyes, you're square to what you're looking at, and your legs see to the rest)
+      else if (inArena && fromEyes) turnTo(s.yaw, turns, gathers, most);
       else if (inArena) {
         if (s.speed > 0.35) turnTo(Math.atan2(-s.vx, -s.vz), turns, gathers, most);
       } else if (eyes && over.current.key === 'walk eyes' && !over.current.on) s.facing = s.yaw;
@@ -3358,7 +3432,8 @@ function Walker({ player, graphics, spec: garageSpec, reducedMotion, onPlace, on
       const dip = Math.abs(Math.cos(b.phase)) * b.amount;
       const sway = Math.sin(b.phase) * b.amount;
 
-      if (inArena) arenaCamera(camera, real, reducedMotion);
+      if (inArena && fromEyes) courtView(camera, s, real);
+      else if (inArena) arenaCamera(camera, real, reducedMotion);
       else if (eyes) {
         const right = { x: Math.cos(s.yaw), z: -Math.sin(s.yaw) };
         // (out in front of your neck, and further looking down: ownBody.ts. But never into what you're up against)
@@ -3539,12 +3614,16 @@ function Walker({ player, graphics, spec: garageSpec, reducedMotion, onPlace, on
       ? 'track'
       : s.seat
       ? 'table'
+      : courtEyes.on
+      ? 'court eyes'
       : arena.on
       ? 'court'
       : `walk ${from}`;
     const swoop = (which === 'fly') !== (over.current.key === 'fly') || (over.current.on && over.current.how === 'swoop');
+    // (into a replay and out of it is a cut, from your own eyes as much as from outside)
+    const shown = over.current.key.startsWith('court') && (which === 'court' ? !!arena.puppet : which === 'court eyes' && eyesCut);
     const easing = flowCamera(over.current, cam, which, real, {
-      cut: reducedMotion,
+      cut: reducedMotion || shown,
       swoop,
       pivot: showing && !dressing ? s.ride : s,
       fits: (x, y, z, yaw, pitch) => {
@@ -3578,14 +3657,14 @@ function Walker({ player, graphics, spec: garageSpec, reducedMotion, onPlace, on
     }
 
     // (sat at the chess table: a long lens, from overhead)
-    const fov = arena.on && arena.cam.fov ? arena.cam.fov : s.mode === 'walk' && s.seat ? SEAT_FOV : graphics.fov + kick * effects;
+    const fov = courtEyes.on ? Math.max(graphics.fov, cam.aspect < 1 ? COURT_SEES_TALL : COURT_SEES) : arena.on && arena.cam.fov ? arena.cam.fov : s.mode === 'walk' && s.seat ? SEAT_FOV : graphics.fov + kick * effects;
     // (a game's camera opening up to keep you in: quickly, or you're out of it)
-    const nextFov = arena.on && arena.cam.fov && arenaCut ? fov : cam.fov + (fov - cam.fov) * Math.min(1, real * (arena.on && arena.cam.fov && fov > cam.fov ? 12 : 4));
+    const nextFov = arena.on && !courtEyes.on && arena.cam.fov && arenaCut ? fov : cam.fov + (fov - cam.fov) * Math.min(1, real * (arena.on && arena.cam.fov && fov > cam.fov ? 12 : 4));
     // render distance: the far plane (the flyover always sees the whole campus)
     const far = farPlane(s.mode === 'fly' || swooping ? Math.max(graphics.distance, 2200) : graphics.distance, regionAt(cam.position.x, cam.position.z)?.climate);
     // and the near plane in close to a wall, so it never cuts into it
     // (nor into your own sleeve, in your own eyes with a hand to a skateboard)
-    const near = Math.min(fitNear(cam, nextFov), skateEyes.on ? nearArm(s.ride) : which === 'walk eyes' ? nearYou(s.pitch, brawl.on || brawl.since < 1.5 || brawl.hurt.t < 0.8, brawl.blow === 'rise' && (brawl.on || brawl.since < 0.5)) : Infinity);
+    const near = Math.min(fitNear(cam, nextFov), skateEyes.on ? nearArm(s.ride) : which === 'court eyes' ? IN_HAND : which === 'walk eyes' ? nearYou(s.pitch, brawl.on || brawl.since < 1.5 || brawl.hurt.t < 0.8, brawl.blow === 'rise' && (brawl.on || brawl.since < 0.5)) : Infinity);
     if (Math.abs(nextFov - cam.fov) > 0.01 || Math.abs(cam.far - far) > 0.5 || cam.near !== near) {
       cam.fov = nextFov;
       cam.far = far;
