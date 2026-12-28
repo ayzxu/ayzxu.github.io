@@ -14,6 +14,7 @@
    something simpler (`split`). */
 
 import * as THREE from 'three';
+import { sendOnly } from './sendOnly';
 
 /** Kept apart from the camera's layer (0): seen only by the sun's shadow
     camera (`shadowFrustum` switches it on there) */
@@ -208,15 +209,8 @@ export class CulledInstances {
     }
     s.n = n;
     s.dirty = false;
-    mesh.count = n;
-    mesh.instanceMatrix.clearUpdateRanges();
-    mesh.instanceMatrix.addUpdateRange(0, n * 16);
-    mesh.instanceMatrix.needsUpdate = true;
-    if (mesh.instanceColor) {
-      mesh.instanceColor.clearUpdateRanges();
-      mesh.instanceColor.addUpdateRange(0, n * 3);
-      mesh.instanceColor.needsUpdate = true;
-    }
+    // (none of them to be seen, and it isn't drawn at all)
+    sendOnly(mesh, n);
     return true;
   }
 

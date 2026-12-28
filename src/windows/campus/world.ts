@@ -185,8 +185,7 @@ function grid<T>(cell: number) {
     },
     /** Everything filed in any cell within `reach` of a point (an item can
         turn up twice; fine for `some`) */
-    around(x: number, z: number, reach: number): T[] {
-      const out: T[] = [];
+    around(x: number, z: number, reach: number, out: T[] = []): T[] {
       if (!sane(x, z, reach)) return out;
       for (let gx = Math.floor((x - reach) / cell); gx <= Math.floor((x + reach) / cell); gx++) {
         for (let gz = Math.floor((z - reach) / cell); gz <= Math.floor((z + reach) / cell); gz++) {
@@ -1265,19 +1264,20 @@ export function solidAt(x: number, y: number, z: number): boolean {
 /** Whether there's certainly nothing solid within `r` of a point (no more than a metre or so): a quick look, that saves a long one.
     It's never wrong to say so; that there isn't, only means it has to be looked into */
 export function openAt(x: number, y: number, z: number, r: number): boolean {
-  if (y - groundAt(x, z) < r * 2.4 || blocksNear(x, z, r)) return false;
+  if (y - groundAt(x, z) < r * 2.4 || blocksNear(x, z, r) || buildingsNear(x, z, r)) return false;
+  return y - r >= Math.max(groundAt(x - r, z - r), groundAt(x + r, z - r), groundAt(x - r, z + r), groundAt(x + r, z + r));
+}
+/** Whether any building's box comes within `r` of a point (which is no more than half as far as one of their squares is across) */
+function buildingsNear(x: number, z: number, r: number): boolean {
   for (let i = -1; i <= 1; i += 2)
     for (let j = -1; j <= 1; j += 2) {
-      const px = x + i * r;
-      const pz = z + j * r;
-      if (y - r < groundAt(px, pz)) return false;
-      const near = buildingGrid.at(px, pz);
+      const near = buildingGrid.at(x + i * r, z + j * r);
       for (let k = 0; k < near.length; k++) {
         const { box } = near[k];
-        if (x > box[0] - r && x < box[2] + r && z > box[1] - r && z < box[3] + r) return false;
+        if (x > box[0] - r && x < box[2] + r && z > box[1] - r && z < box[3] + r) return true;
       }
     }
-  return true;
+  return false;
 }
 
 /** Whether a point in space is in something with sides to run into: a
@@ -1730,7 +1730,10 @@ for (const a of data.areas) {
 /** Whether the map has grass here (the green of the ground mask, below):
     level open ground that isn't is paving, bare as it looks on the map */
 export function onGrass(x: number, z: number): boolean {
-  return !inPark(x, z, 0.5) && lawnGrid.at(x, z).some((ring) => inRing(x, z, ring));
+  if (inPark(x, z, 0.5)) return false;
+  const near = lawnGrid.at(x, z);
+  for (let i = 0; i < near.length; i++) if (inRing(x, z, near[i])) return true;
+  return false;
 }
 
 export function lotGeometry(palette: { parking: THREE.Color; plaza: THREE.Color }): THREE.BufferGeometry {
@@ -2011,18 +2014,28 @@ export function clearOfBuildings(x: number, z: number, r: number, y: number): bo
   if (!Number.isFinite(x + z + r + y)) return false;
   // (as far as anyone can go: the campus, and whatever regions there's ground for beyond it)
   if (!within(BOUNDS, x, z, 5) && !REGIONS.some((r) => within(r, x, z, 5))) return false;
+  // (nothing with a side to it anywhere near, which is how it is nearly always)
+  if (!blocksNear(x, z, r) && !buildingsNear(x, z, r)) return true;
   for (let a = -1; a < 8; a++) {
-    const px = a < 0 ? x : x + Math.cos((a / 8) * Math.PI * 2) * r;
-    const pz = a < 0 ? z : z + Math.sin((a / 8) * Math.PI * 2) * r;
-    if (buildingGrid.at(px, pz).some((b) => b.bottom < y + 2 && contains(b, px, pz) && topOf(b, px, pz) > y + 0.5)) return false;
+    const px = a < 0 ? x : x + RING[a][0] * r;
+    const pz = a < 0 ? z : z + RING[a][1] * r;
+    const near = buildingGrid.at(px, pz);
+    for (let i = 0; i < near.length; i++) {
+      const b = near[i];
+      if (b.bottom < y + 2 && contains(b, px, pz) && topOf(b, px, pz) > y + 0.5) return false;
+    }
     if (blockTop(px, pz) > y + 0.5) return false;
   }
   return true;
 }
 
+const AROUND: Post[] = [];
 /** The post a body of radius r with its feet at y overlaps, if any */
 export function postAt(x: number, z: number, r: number, y: number): Post | null {
-  for (const p of postGrid.around(x, z, r)) {
+  AROUND.length = 0;
+  postGrid.around(x, z, r, AROUND);
+  for (let i = 0; i < AROUND.length; i++) {
+    const p = AROUND[i];
     if (!p.broken && p.top > y + 0.15 && Math.hypot(p.x - x, p.z - z) < p.r + r) return p;
   }
   return null;

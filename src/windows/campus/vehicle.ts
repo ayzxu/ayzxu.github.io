@@ -155,6 +155,9 @@ const PLY = 0.014;
 /** The top of a skateboard's deck over the ground */
 const deckTop = (R: number) => 2 * R + 0.034 + PLY;
 
+/** Anything smaller than this across has no shadow to speak of (m, from its middle) */
+const SHOWS = 0.13;
+
 /** What's for the water: it floats rather than rolls, but it's a ride */
 const AFLOAT: Record<WaterBody, Pick<Spec, 'seat' | 'eye' | 'steerAngle' | 'view'>> = {
   jetski: { seat: [0, 0.79, -0.34], eye: [1.42, -0.02], steerAngle: 0.5, view: { aim: 1.25, back: 1.1 } },
@@ -439,7 +442,9 @@ export function buildVehicle(g: Garage): VehicleRig {
   const mesh = (geo: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0) => {
     const o = new THREE.Mesh(keep(geo), m);
     o.position.set(x, y, z);
-    o.castShadow = true;
+    // (a bolt or a lever's smaller than a dot of the shadow map: it was a draw each, and nothing to show for it)
+    geo.computeBoundingSphere();
+    o.castShadow = geo.boundingSphere!.radius > SHOWS;
     o.receiveShadow = true;
     return o;
   };

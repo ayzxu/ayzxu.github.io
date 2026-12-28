@@ -15,6 +15,7 @@ import { NET_FOOT, NET_TOP } from './goal';
 import { meshTexture } from './netTexture';
 import { GOAL, TENNIS_POST, UPRIGHTS, baseFor, pitchLocal, pitchPosts, pitchWorld, type Pitch, type Track } from './pitches';
 import { SNOW } from './materials';
+import { flecks } from './specks';
 
 /** Painted surfaces sit a hair over the ground (and are pulled toward the
     eye a little more), so feet and tyres stand on them, under the paths */
@@ -85,11 +86,9 @@ function mown(c: Paint, band: number) {
 
 /** Speckle, so a big flat colour doesn't look like plastic up close */
 function grain({ g, hu, hv }: Paint, colour: string, size: number) {
-  g.fillStyle = colour;
   const n = Math.min(40000, (hu * hv * 4) / (size * size * 6));
-  let seed = 7;
-  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  for (let i = 0; i < n; i++) g.fillRect(-hu + rnd() * 2 * hu, -hv + rnd() * 2 * hv, size, size);
+  const [, r, green, b, a] = /rgba\((\d+),(\d+),(\d+),([\d.]+)\)/.exec(colour)!;
+  flecks(g, `rgb(${r},${green},${b})`, +a, size * g.getTransform().a, (g.canvas.width * g.canvas.height) / n);
 }
 
 function football(p: Pitch, stadium: boolean, track: Track | null): THREE.CanvasTexture {

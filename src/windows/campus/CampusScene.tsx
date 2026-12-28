@@ -186,6 +186,7 @@ import {
 import { CONIFER, CROWN_KINDS, CROWN_SHAPES, TREE_DETAIL, bareCrown, barkPatch, coniferCrown, foliagePatch, leafyCrown, trunkGeometry } from './trees';
 import { DOWN, eyesFrom, hold, letGo, nearYou, newStance, standAstride, stepStance, WITH } from './ownBody';
 import { useBeforeDrawing } from './beforeDrawing';
+import { sendOnly } from './sendOnly';
 import { inSquares, CulledInstances, SHADOW_ONLY_LAYER, shadowFrustum, shadowLight, viewFrustum } from './instanceCull';
 import {
   QUALITY,
@@ -1106,15 +1107,8 @@ export function Trees({
       mesh.setColorAt(fallN[shape]++, colour.set(leafColour(i, modern, season)));
     }
     if (n || fallTrunks.current!.count) {
-      fallTrunks.current!.count = n;
-      fallTrunks.current!.instanceMatrix.needsUpdate = true;
-      fallTrunks.current!.instanceColor!.needsUpdate = true;
-      fallCrowns.current.forEach((mesh, k) => {
-        if (!mesh) return;
-        mesh.count = fallN[k];
-        mesh.instanceMatrix.needsUpdate = true;
-        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-      });
+      sendOnly(fallTrunks.current!, n);
+      fallCrowns.current.forEach((mesh, k) => mesh && sendOnly(mesh, fallN[k]));
     }
   });
 
@@ -1209,7 +1203,7 @@ export function Trees({
           userData={{ noAO: true }}
         />
       ))}
-      <instancedMesh ref={fallTrunks} args={[trunkGeo, trunkMat, FALLING]} count={0} frustumCulled={false} castShadow receiveShadow />
+      <instancedMesh ref={fallTrunks} args={[trunkGeo, trunkMat, FALLING]} count={0} visible={false} frustumCulled={false} castShadow receiveShadow />
       {crowns.map((g, k) => (
         <instancedMesh
           key={`fall${k}`}
@@ -1220,6 +1214,7 @@ export function Trees({
           geometry={g}
           material={crownMat}
           count={0}
+          visible={false}
           frustumCulled={false}
           castShadow={k === CONIFER || !winter || detail.branchShadows}
           receiveShadow

@@ -35,10 +35,12 @@ export function lawn(x: number, z: number, g: number, tilt = 0.35) {
 }
 
 function nearPitch(x: number, z: number, pad: number) {
-  return PITCHES.some((p) => {
-    const [u, v] = pitchLocal(p, x, z);
-    return Math.abs(u) < p.len / 2 + p.run[0] + pad && Math.abs(v) < p.wid / 2 + p.run[1] + pad;
-  });
+  for (const p of PITCHES) {
+    const dx = x - p.x;
+    const dz = z - p.z;
+    if (Math.abs(dx * p.ux + dz * p.uz) < p.len / 2 + p.run[0] + pad && Math.abs(dz * p.ux - dx * p.uz) < p.wid / 2 + p.run[1] + pad) return true;
+  }
+  return false;
 }
 
 /** Whether a point is inside a patch (with `pad` more round it) */
@@ -63,13 +65,13 @@ function fits(x: number, z: number, ux: number, uz: number, hu: number, hv: numb
   const nu = Math.max(2, Math.ceil((2 * fu) / 2.5));
   const nv = Math.max(2, Math.ceil((2 * fv) / 2.5));
   const p = { x, z, ux, uz };
-  for (let i = 0; i <= nu; i++)
-    for (let j = 0; j <= nv; j++) {
-      const [px, pz] = pitchWorld(p, -fu + (2 * fu * i) / nu, -fv + (2 * fv * j) / nv);
-      if (!lawn(px, pz, g, tilt)) return null;
-      if (!isFree(px, pz, 1.2, groundAt(px, pz))) return null;
-      if (onMidway(px, pz, 4) || nearPitch(px, pz, 3)) return null;
-    }
+  const good = (i: number, j: number) => {
+    const [px, pz] = pitchWorld(p, -fu + (2 * fu * i) / nu, -fv + (2 * fv * j) / nv);
+    return lawn(px, pz, g, tilt) && isFree(px, pz, 1.2, groundAt(px, pz)) && !onMidway(px, pz, 4) && !nearPitch(px, pz, 3);
+  };
+  // (the corners first: if it doesn't go there, it's one of those that's off the grass, nine times in ten)
+  if (!good(0, 0) || !good(nu, 0) || !good(0, nv) || !good(nu, nv)) return null;
+  for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) if (!good(i, j)) return null;
   // trees: no trunk near (a crown hangs over ~3 m)
   for (const [tx, tz] of TREES) {
     if (Math.abs(tx - x) > fu + fv + 6 || Math.abs(tz - z) > fu + fv + 6) continue;
