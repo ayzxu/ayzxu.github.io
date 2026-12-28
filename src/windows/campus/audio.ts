@@ -10,6 +10,9 @@
    Nothing here knows about the game: Sound.tsx reads the game each frame
    and plays this. */
 
+/** Higher than anybody hears (Hz) */
+const OPEN = 20000;
+
 export type Voice = {
   /** where it is in the world */
   at(x: number, y: number, z: number): void;
@@ -22,6 +25,9 @@ export class Synth {
   readonly master: GainNode;
   /** sounds heard everywhere alike (wind, the night's hum) */
   readonly bed: GainNode;
+  /** the last thing before it's out: everything it's open to, unless you've been hit on the head (`dull`) */
+  private readonly ears: BiquadFilterNode;
+  private dulled = 0;
   private white: AudioBuffer;
   private brown: AudioBuffer;
   private seed = 1;
@@ -38,7 +44,11 @@ export class Synth {
     limiter.connect(this.ctx.destination);
     this.master = this.ctx.createGain();
     this.master.gain.value = 0;
-    this.master.connect(limiter);
+    this.ears = this.ctx.createBiquadFilter();
+    this.ears.type = 'lowpass';
+    this.ears.Q.value = 0.3;
+    this.ears.frequency.value = OPEN;
+    this.master.connect(this.ears).connect(limiter);
     this.bed = this.ctx.createGain();
     this.bed.connect(this.master);
     this.white = this.noiseBuffer(false);
@@ -72,6 +82,13 @@ export class Synth {
       for (let i = 0; i < n; i++) d[i] -= step * i;
     }
     return b;
+  }
+
+  /** How much of the top of everything's gone (0: none … 1), as it is with your ears ringing */
+  dull(k: number) {
+    if (Math.abs(k - this.dulled) < 0.004 && (k > 0 || this.dulled === 0)) return;
+    this.dulled = k;
+    this.ears.frequency.setTargetAtTime(k <= 0 ? OPEN : 9000 * Math.pow(420 / 9000, Math.min(1, k)), this.now, 0.05);
   }
 
   /** The camera: where it is, which way it looks, which way is up */

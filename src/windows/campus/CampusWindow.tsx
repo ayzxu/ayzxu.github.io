@@ -71,6 +71,7 @@ import { endPenalties, penalty, penaltyButton, penaltyNear, rematchPenalties, st
 import { PenaltyHud } from './PenaltyHud';
 import { OctagonHud } from './OctagonHud';
 import { CAGE, toWorld } from './octagon';
+import { nextUp } from './octagonCard';
 import { againFight, nextFight } from './octagonGame';
 import { enterFight, leaveFight } from './octagonLeave';
 import type { Button } from './octagonMoves';
@@ -1343,7 +1344,7 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: Win
     setPanel(null);
     setTourAt(null);
     // (the mouse has nothing to do in there till it's over)
-    enterFight(fight.foe, isHard('fight'));
+    enterFight(nextUp(), isHard('fight'));
     focusView();
   };
   /** A dunk contest at the nearest basket (or as many as you like on your own) */

@@ -23,6 +23,9 @@ export type Kit = {
   keeper?: boolean;
   /** a basketball vest: no sleeves, edged in the socks' colour; cut for whichever build */
   vest?: 'm' | 'f';
+  /** stripped to fight (octagonStrip.ts), for whichever build: trunks in the shorts' colour, edged in the socks'; and for a woman, a top in
+      the shirt's */
+  fight?: 'm' | 'f';
 };
 
 /** The shirts' print sheet: this many cells each way */
@@ -75,6 +78,9 @@ export const FRIEND_KEEPING: Kit = { ...THEIR_KEEPER, shorts: '#1c2320', back: 1
 const yours = (vest: 'm' | 'f'): Kit => ({ top: '#c41230', shorts: '#c41230', socks: '#ffffff', boots: '#f2f2f2', back: DUNKERS, front: FRONT_US, vest });
 export const YOU_HOOPS = { m: yours('m'), f: yours('f') };
 export const theirHoops: Kit[] = RIVALS.map((r, i) => ({ top: r.look.top, shorts: r.look.shorts, socks: r.look.trim, boots: '#f2f2f2', back: DUNKERS + 1 + i, front: DUNKERS + 1 + RIVALS.length, vest: r.look.build }));
+
+/** For a fight: trunks and their trim (and hers has a top to go with them) */
+export const fightKit = (build: 'm' | 'f', trunks: string, trim: string): Kit => ({ top: trunks, shorts: trunks, socks: trim, boots: '#ffffff', back: 0, front: 0, fight: build });
 
 /** The name on the back of one, and the number, as the scoreboard has them */
 export const nameOn = (k: Kit) => {
@@ -152,7 +158,7 @@ export function paintOf(k: Kit): KitPaint {
       shorts: new THREE.Color(k.shorts),
       print: 1 + k.back + CELLS * CELLS * k.front,
       feet: packColour(new THREE.Color(k.socks)),
-      keeper: 1 + light + (k.keeper ? 8 : 0) + (k.vest === 'm' ? 16 : k.vest === 'f' ? 32 : 0),
+      keeper: 1 + light + (k.keeper ? 8 : 0) + (k.vest === 'm' ? 16 : k.vest === 'f' ? 32 : k.fight === 'm' ? 48 : k.fight === 'f' ? 64 : 0),
     };
     paints.set(k, p);
   }
