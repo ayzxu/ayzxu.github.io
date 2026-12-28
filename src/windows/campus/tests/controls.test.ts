@@ -76,6 +76,10 @@ describe('the controls page on touch', () => {
     const ids = (touch: boolean) => new Set(controlsPage('walk', touch, true).map((s) => s.id));
     const keyboard = ids(false);
     const touch = ids(true);
+    // (but for the octagon: it's a fight for two hands on a keyboard, and there's no asking for one without)
+    expect(keyboard).toContain('fight');
+    expect(touch).not.toContain('fight');
+    keyboard.delete('fight');
     for (const id of keyboard) expect(touch, id).toContain(id);
   });
 
