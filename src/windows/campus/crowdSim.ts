@@ -33,7 +33,7 @@ import { walkSign } from './cityRoads';
 import { carComing } from './cityTraffic';
 import { sim } from './sim';
 import { snowOut } from './snowy';
-import { DOOR, DUSTING, RUN_INTO, byCar, hurt, lapse } from './health';
+import { BEGINS, DOOR, DUSTING, RUN_INTO, byCar, hurt } from './health';
 
 export const SKINS = ['#f3d6c1', '#eac0a0', '#d9a57f', '#c08a62', '#9b6744', '#77492f', '#55331f'];
 export const HAIRS = ['#17120e', '#2b1d15', '#47301f', '#6a4a2c', '#a47a48', '#d3b27c', '#8c8c8c', '#7c321e'];
@@ -176,9 +176,8 @@ export type Person = {
   seat?: number;
   /** out with a dog (dogs.ts) */
   dog?: Dog;
-  /** how much more they can take (health.ts; without it, all there is), and with none left, how long since anything hit them (s) */
+  /** how much more they can take (health.ts; without it, all there is) */
   hp?: number;
-  left?: number;
   /** going to dust: how much of them has (0 … 1); or coming, out of nowhere (1 … 0) */
   dust?: number;
   comes?: number;
@@ -339,7 +338,7 @@ function placeWalker(w: Person, net: Network, route: number, d: number) {
 
 /** Somebody else, with nothing the matter with them */
 function afresh(w: Person) {
-  w.hp = w.left = w.dust = w.comes = w.away = w.driven = undefined;
+  w.hp = w.dust = w.comes = w.away = w.driven = undefined;
   outOfIt(w);
   w.limp = w.struck = w.rocked = w.head = null;
 }
@@ -402,6 +401,49 @@ function arrive(w: Person, px: number, pz: number, unseen: (x: number, z: number
   w.y = floorAt(w.x, w.z).y;
   if (!unseen(w.x, w.z)) w.comes = 1;
   return true;
+}
+
+/** Going, and still on their way to wherever they were sent: over, down and along the ground, or only back on their heels.
+    (A ragdoll's moved by falls.ts.) They've no more to do with anything else: nowhere to walk to, and nobody to get up for */
+function crumble(w: Person, dt: number) {
+  w.pace = w.gait = 0;
+  w.reactT += dt;
+  if (w.react === Act.Knocked) {
+    w.fall = Math.min(1, w.fall + dt * 2.6);
+    if (w.hop <= 0 && w.reactT > 0.15 && !w.limp) {
+      w.react = Act.Down;
+      w.reactT = w.spinRate = 0;
+    }
+  } else if (w.react === Act.Down) w.fall = Math.min(1, w.fall + dt * 6);
+  else if (w.react === Act.GetUp) {
+    // (halfway up already: the rest of the way)
+    w.fall = Math.min(1, Math.max(0, 1 - w.reactT / GET_UP));
+    if (w.reactT > GET_UP) w.react = Act.None;
+  } else if (w.react !== Act.Stagger || w.reactT > (w.rocked?.reels || 0.6)) w.react = Act.None;
+  if (w.struck && w.reactT > 0.1) w.struck = null;
+  if (w.struck || (w.limp && w.react !== Act.GetUp)) return;
+  const flat = floored(w);
+  // (what's left of a fight is only the pace back it knocked them)
+  const vx = w.vx + (w.scrap && !flat ? w.scrap.vx : 0);
+  const vz = w.vz + (w.scrap && !flat ? w.scrap.vz : 0);
+  if (vx || vz) {
+    if (clearOfBuildings(w.x + vx * dt, w.z + vz * dt, 0.25, w.y)) {
+      w.ox += vx * dt;
+      w.oz += vz * dt;
+      w.x = w.rx + w.ox;
+      w.z = w.rz + w.oz;
+      w.y += (floorAt(w.x, w.z, w.y + 0.6).y - w.y) * Math.min(1, dt * 12);
+    } else w.vx = w.vz = 0;
+    const damp = Math.exp(-dt * (w.hop > 0 ? 0.3 : flat ? 3.5 : 5));
+    w.vx *= damp;
+    w.vz *= damp;
+  }
+  if (w.vy || w.hop > 0) {
+    w.vy -= GRAVITY * dt;
+    w.hop += w.vy * dt;
+    if (w.hop <= 0) w.hop = w.vy = 0;
+  }
+  if (w.spinRate) w.spin += w.spinRate * dt;
 }
 
 /** Turn a walker round where they are */
@@ -800,18 +842,14 @@ export function stepCrowd(dt: number, s: PlayerState, unseen: (x: number, z: num
     }
     /* going to dust, and gone (health.ts) */
     // (nobody goes in the middle of a game of yours)
-    if (w.hp !== undefined && taken && playing.has(w)) w.hp = undefined;
-    if (w.hp === 0 && w.dust === undefined && lapse(w, dt)) {
-      w.pace = w.gait = w.vx = w.vz = w.spinRate = 0;
-      outOfIt(w);
-      w.rocked = null;
-      if (!floored(w)) w.react = Act.None;
-    }
+    if (w.hp !== undefined && taken && playing.has(w)) w.hp = w.dust = undefined;
     if (w.dust !== undefined || w.away !== undefined) {
       // (nothing there to hit, or to walk round)
       w.far = Infinity;
       if (w.dust !== undefined) {
+        if (w.dust === BEGINS) sfx('dust', w.x, w.y + w.hop + 0.8, w.z, 1);
         if ((w.dust += dt / DUSTING) >= 1) depart(w);
+        else crumble(w, dt);
       } else if ((w.away! -= dt) <= 0 && !arrive(w, px, pz, unseen)) w.away = 0.5;
       continue;
     }
@@ -905,8 +943,6 @@ export function stepCrowd(dt: number, s: PlayerState, unseen: (x: number, z: num
           if (w.reactT > 0.9) w.react = Act.None;
           break;
         case Act.Stagger:
-          // (out on their feet: they'll be going nowhere)
-          if (w.hp === 0) break;
           // (they're not having that)
           if (w.scrap?.angry) {
             if (w.reactT > (w.rocked?.reels || 0.42)) {

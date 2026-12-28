@@ -26,7 +26,7 @@ import { Act, cryOut, floored, knockPerson, people, punchPerson, type Person } f
 import { carry, shove } from './falls';
 import { J } from './fightBody';
 import type { PlayerState } from './runner';
-import { finished, hurt } from './health';
+import { healthOf, hurt } from './health';
 import { forgetWave, hado, letGo, stepHado, watchWave, waved, waving } from './hado';
 import { HOLDS, FILLS, endKame, fadeKame, firing, gather, gathering, kame, release, standing } from './kame';
 import { SKY, climb, endLadder, height, isRung, kickOff, ladder, overhead, sendOn, stepLadder, type Rung } from './ladder';
@@ -634,8 +634,8 @@ function land(s: PlayerState, w: Person) {
   dz /= l;
   const y = m.air || aloft ? Math.max(w.y + w.hop + 0.2, Math.min(w.y + w.hop + 1.6 * w.look.size, s.y + m.high)) : w.y + w.hop + (w.kind === 'sit' ? 0.75 : m.high * w.look.size);
   if (big && m.third && w.kind !== 'sit') {
-    // (nor are they, with nothing left)
-    big = enough(w, blow) || finished(w);
+    // (nor are they, with nothing left after it)
+    big = enough(w, blow) || healthOf(w) <= TAKES_OUT[blow] * through(w);
     reeling = !big;
   }
   const hit: Hit = { x: w.x - dx * 0.2, y, z: w.z - dz * 0.2, dx, dz, power: big ? 1 : reeling ? 0.75 : blow === 'cross' || blow === 'spun' ? 0.5 : rush ? 0.22 : 0.3, dull: false, first: struck.size === 1, small: rush && blow !== 'spun' };
@@ -657,7 +657,7 @@ function land(s: PlayerState, w: Person) {
     return;
   }
   const wide = isOpen(w);
-  const done = hurt(w, TAKES_OUT[blow] * through(w));
+  const done = hurt(w, TAKES_OUT[blow] * through(w), rush);
   // (they left themselves open to it)
   tally(wide && fist && !rush ? { ...m, name: 'Counter' } : m);
   // (the flurry's for as long as you like: it isn't what puts them down)
@@ -730,7 +730,8 @@ function goThrough(w: Person, last: boolean) {
   tally(m);
   // (up the way you're going, or down it; and nothing to see for the ones in the middle of it, there's so many)
   const [dx, dz] = [-Math.sin(brawl.face), -Math.cos(brawl.face)];
-  hurt(w, TAKES_OUT[blow] * through(w));
+  // (it's the heel that ends it, or the ground)
+  hurt(w, TAKES_OUT[blow] * through(w), !heel);
   if (last) brawl.hits.push({ x: w.x, y: heel ? y + 0.3 : y, z: w.z, dx, dz, power: heel ? 0.8 : 0.3, dull: false, first: true, small: !heel });
   if (last) {
     slowFor(m.slow);
@@ -774,8 +775,7 @@ function blasted(w: Person, dx: number, dz: number, k: number, power: number) {
 
 /** Somebody in the beam (kame.ts): `much` more of it */
 function burnt(w: Person, much: number, first: boolean) {
-  // (as soon as there's nothing left of them, that's it: they come apart in it)
-  hurt(w, much, true);
+  hurt(w, much);
   const { dx, dy, dz } = kame;
   if (first) {
     taken.delete(w);

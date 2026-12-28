@@ -12,6 +12,7 @@
 
 import { people, type Person } from './crowdSim';
 import { carry, shove } from './falls';
+import { going } from './health';
 import type { PlayerState } from './runner';
 import { groundAt, solidAt } from './world';
 
@@ -77,7 +78,7 @@ export function overhead(s: PlayerState, least: number, had: Person | null): Per
   let best: Person | null = null;
   let score = Infinity;
   for (const w of people) {
-    if (!w.limp || w.aloft || w.hop < 0.5) continue;
+    if (!w.limp || w.aloft || w.hop < 0.5 || going(w)) continue;
     const up = middle(w) - s.y;
     const d = Math.hypot(w.x - s.x, w.z - s.z);
     if (up < least || up > HIGHER || d > ALONG) continue;

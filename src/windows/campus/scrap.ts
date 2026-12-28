@@ -29,6 +29,7 @@ import type { Pose } from './crowdPose';
 import type { Legs } from './contact';
 import { FightBody, J, type Drawing, type Place } from './fightBody';
 import { gotAway, missed, type Way } from './dodge';
+import { going } from './health';
 import type { PlayerState } from './runner';
 import { fighting, handy, outOfIt, scraps, setSquared } from './scrapList';
 import { sfx } from './sfx';
@@ -154,6 +155,8 @@ export function hitScrap(w: Person, down: boolean) {
   sc.pz = w.vz;
   sc.pt = 0;
   w.vx = w.vz = 0;
+  // (that was the end of them: it's nothing to them any more)
+  if (going(w)) return;
   if (fresh && (handy(w) || (fighting() < MOST && Math.random() < SPIRIT))) {
     rile(w);
     // and whoever's with them
@@ -311,6 +314,7 @@ export function stepScraps(s: PlayerState, dt: number, able: boolean) {
     // (a pace back, from what hit them)
     const back = sc.pt < 0.42 ? stride(sc.pt / 0.42) * 0.42 : 0;
     if (!sc.angry) {
+      if (turn === w) turn = null;
       sc.vx = sc.px * back;
       sc.vz = sc.pz * back;
       if (w.react !== Act.Stagger && sc.left <= 0 && sc.pt > 1.5) drop(w);

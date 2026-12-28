@@ -21,7 +21,7 @@ import { Part, letGo, lyingOf, push, stance, stanceOf, stepRagdoll, tumble, upri
 import type { PlayerState } from './runner';
 import { sfx } from './sfx';
 import { crater } from './craters';
-import { byCar, byFall, hurt } from './health';
+import { byCar, byFall, going as leaving, hurt } from './health';
 import { CAR_BODIES, isCarBody } from './sportsCars';
 import { CAR_TYPES, SPORTS, cars, type CarType } from './trafficSim';
 import type { Spec } from './vehicle';
@@ -304,7 +304,8 @@ export function stepFalls(dt: number, t: number, s: PlayerState, lookOf: (w: Per
   for (const w of people) if (w.limp) going++;
   for (const w of people) {
     if (w.struck && !w.limp) {
-      if (w.far < NEAR && going < MOST) {
+      // (somebody going to dust counts for nothing to anybody, as far as being near goes; but they still fall)
+      if ((leaving(w) ? Math.hypot(w.x - s.x, w.z - s.z) : w.far) < NEAR && going < MOST) {
         const { sk, size } = lookOf(w);
         w.limp = begin(w, s, t, sk, size);
         w.vx = w.vz = w.vy = w.spinRate = 0;
