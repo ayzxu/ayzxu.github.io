@@ -35,7 +35,7 @@ import { GAIN, HdrScreen } from './hdr';
 import { drawnAt, keepScale, keeper, keptScale } from './keepUp';
 import { hold, release, rising, risingBut } from './rising';
 import { settle } from './settled';
-import { byKind, warmer } from './warmUp';
+import { byKind, forgetShades, warmer } from './warmUp';
 
 /** A photo asked for: the frame just drawn, read before the browser shows
     (and clears) it */
@@ -345,6 +345,7 @@ export function ModernEffects({ quality, light, finish, hdr = false, fog = null,
   // whatever's not been drawn yet, got ready for when it is
   const warm = useMemo(() => warmer(gl, scene, camera, chain.composer.drawn), [gl, scene, camera, chain]);
 
+  useEffect(() => forgetShades, [gl]);
   /** since when it's been getting ready for its first frame (null: it's had it) */
   const first = useRef<number | null>(0);
   useEffect(() => {

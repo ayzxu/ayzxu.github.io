@@ -35,6 +35,10 @@ export const byKind = (a: { object: THREE.Object3D; z: number }, b: { object: TH
 /** What instances are drawn into the shadows with, without a colour each and with. three.js has the one for everything there is,
     instances or not, and went from one program of it to the other a dozen times a frame */
 const SHADES = [new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }), new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking })];
+/** Whatever's drawn with them holds on to them, and they to it: let go of when it's done with, or every campus there's ever been
+    open would still be in memory (they're made afresh, for the next) */
+export const forgetShades = () => SHADES.forEach((m) => m.dispose());
+
 function shade(o: THREE.InstancedMesh) {
   const m = o.material as THREE.MeshStandardMaterial;
   const { customDepthMaterial: has } = o;
