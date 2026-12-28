@@ -37,7 +37,7 @@ import {
   postAt,
   smash,
   regionAt,
-  solidAt,
+  openAt, solidAt,
   standAt,
   terrainGeometry,
   STYLES,
@@ -80,7 +80,7 @@ import { pondering } from './chessNet';
 import { bodyOf, HumanCrowd, limbsOf, loadHumans, withHair, type HumanSet } from './humans';
 import { FITS, HAIRS, type Baked, type Closet } from './closet';
 import { airSteer, HOP_WINDOW, strafeGain } from './hop';
-import { ballClear, cameraFits, cameraRoom, CAM_CLEAR, nearFor, shoulder, viewSides } from './camera';
+import { ballClear, cameraFits, cameraRoom, CAM_CLEAR, NEAR, NEAR_MIN, nearFor, nearReach, shoulder, viewSides } from './camera';
 import { feetOn } from './terrain';
 import { flightPitch, foldWings, GLIDE_MIN_HEIGHT, openWings, stepGlide } from './glide';
 import { WingTrail } from './wingTrail';
@@ -2280,6 +2280,7 @@ function fitNear(cam: THREE.PerspectiveCamera, fov: number): number {
   // (the water's surface is as good as a wall to it, from either side)
   const top = surfaceAt(cam.position.x, cam.position.z);
   const under = top !== null && cam.position.y < top;
+  if (top === null && openAt(cam.position.x, cam.position.y, cam.position.z, nearReach(NEAR, fov, cam.aspect) + 0.02)) return NEAR;
   return nearFor(cam.position, camSide.forward, camSide.right, camSide.up, fov, cam.aspect, top === null ? solidAt : (x, y, z) => solidAt(x, y, z) || (y < (surfaceAt(x, z) ?? -1e6)) !== under);
 }
 const hipsAt = new THREE.Vector3();
@@ -2494,11 +2495,13 @@ function chase(camera: THREE.Camera, s: PlayerState, aimY: number, want: number,
   const { x: dx, y: dy, z: dz } = sides.forward;
   const cam = camera as THREE.PerspectiveCamera;
   const at = { x: 0, y: 0, z: 0 };
+  const clear = Math.max(CAM_CLEAR, nearReach(NEAR_MIN, cam.fov, cam.aspect)) + 0.02;
   const fits = (x: number, y: number, z: number) => {
     at.x = x;
     at.y = y;
     at.z = z;
-    return cameraFits(at, sides, cam.fov, cam.aspect, solidAt);
+    // (out in the open, which is nearly always, there's no need to go over it inch by inch)
+    return openAt(x, y, z, clear) || cameraFits(at, sides, cam.fov, cam.aspect, solidAt);
   };
   // (out to the side first, as far as there's room there; then back from that)
   const { x: rx, z: rz } = sides.right;
@@ -3488,7 +3491,7 @@ function Walker({ player, graphics, spec: garageSpec, reducedMotion, onPlace, on
         camAt.x = x;
         camAt.y = y;
         camAt.z = z;
-        return cameraFits(camAt, viewSides(yaw, pitch), cam.fov, cam.aspect, solidAt);
+        return openAt(x, y, z, CAM_CLEAR + 0.1) || cameraFits(camAt, viewSides(yaw, pitch), cam.fov, cam.aspect, solidAt);
       },
     });
     if (easing) {

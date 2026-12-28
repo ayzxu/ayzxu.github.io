@@ -742,6 +742,9 @@ export function cryOut(w: Person, speed: number) {
 const WAVE_NEAR = 7;
 /** frames, for what's done turn about */
 let tick = 0;
+/** Nobody's drawn from this far off (m, and a bit over: Crowd.tsx's DRAW); and how many frames they take between them to be moved along */
+const UNSEEN = 245;
+const TURNS = 4;
 /** Walkers further than this from you are brought back nearer, out of sight */
 const RECYCLE = 270;
 /** Seconds someone lies on the ground before getting up, and takes to get up */
@@ -752,15 +755,18 @@ const GET_UP = 1.1;
 const bins = new Map<number, Person[]>();
 const binKey = (x: number, z: number) => (Math.floor(x) + 4096) * 8192 + (Math.floor(z) + 4096);
 
+/** (Math.hypot's a good deal slower than what it stands for, and there's a lot of it here) */
+const far = (x: number, z: number) => Math.sqrt(x * x + z * z);
+
 /** How far a stride goes (both feet, m), at a pace (m/s), for someone of size 1 */
 export const strideLength = (pace: number) => 0.75 + 0.55 * pace;
 
 /** One frame for everyone: walking, reacting to the player, the ride and
     snowballs, and bumping into each other and the traffic. `unseen` says
     whether a spot is out of the camera's sight. */
-export function stepCrowd(dt: number, s: PlayerState, unseen: (x: number, z: number) => boolean, /** whoever's looking, if it isn't you: a photo's being taken, from here */ from?: { x: number; y: number; z: number }) {
-  if (dt <= 0) return;
-  tickCollisionSounds(dt);
+export function stepCrowd(frame: number, s: PlayerState, unseen: (x: number, z: number) => boolean, /** whoever's looking, if it isn't you: a photo's being taken, from here */ from?: { x: number; y: number; z: number }) {
+  if (frame <= 0) return;
+  tickCollisionSounds(frame);
   const r = s.ride;
   const px = from ? from.x : s.mode === 'ride' ? r.x : s.x;
   const pz = from ? from.z : s.mode === 'ride' ? r.z : s.z;
@@ -777,14 +783,20 @@ export function stepCrowd(dt: number, s: PlayerState, unseen: (x: number, z: num
   if (taken) playersOnAreas(playing);
 
   // out in a city, as many of them as belong there
-  stepTown(dt, px, pz, from ? 0 : Math.hypot(s.vx, s.vz), (from ? from.y : s.y) - groundAt(px, pz));
+  stepTown(frame, px, pz, from ? 0 : far(s.vx, s.vz), (from ? from.y : s.y) - groundAt(px, pz));
   let out = 0;
   for (const w of people) if (w.city) out++;
   if (town.here && out < town.want * 0.7) respawns = misses = town.arriving ? 12 : 5;
   tick++;
   let nth = 0;
+  let who = 0;
 
   for (const w of people) {
+    // (somebody only walking along, too far off to be drawn: a few of them a frame, each of them that much further on)
+    who++;
+    const idle = w.far > UNSEEN && w.far < Infinity && w.kind === 'walk' && w.react === Act.None && !w.scrap && !w.dog && !w.vx && !w.vz && !w.hop && !w.limp && !w.struck && w.hp === undefined;
+    if (idle && (tick + who) % TURNS) continue;
+    const dt = idle ? frame * TURNS : frame;
     // (the street they were on has gone, or there's nobody much about where you are now: back to campus)
     if (w.kind === 'walk' && w.city && (!cityWalks.routes[w.route] || (out > town.want * 1.2 + 4 && w.far > 60 && unseen(w.x, w.z)))) {
       const home = network(false);
@@ -812,7 +824,7 @@ export function stepCrowd(dt: number, s: PlayerState, unseen: (x: number, z: num
     }
     if (w.comes !== undefined && (w.comes -= dt / 0.9) <= 0) w.comes = undefined;
     const net = netOf(w);
-    w.far = Math.hypot(w.x - px, w.z - pz);
+    w.far = far(w.x - px, w.z - pz);
     const close = w.far < 90;
     const down = floored(w);
 
@@ -836,7 +848,7 @@ export function stepCrowd(dt: number, s: PlayerState, unseen: (x: number, z: num
       // ride itself knocks over anyone it reaches: drive.ts)
       const qx = w.x - r.x;
       const qz = w.z - r.z;
-      const qd = Math.hypot(qx, qz);
+      const qd = far(qx, qz);
       if (qd > seen + 6) w.notice = -1;
       else if (rideFast && w.notice < 0) w.notice = Math.random() < 0.7 ? 1 : 0;
       if (rideFast && qd < seen && w.notice === 1 && w.react !== Act.Stagger && w.react !== Act.Dodge) {
@@ -844,7 +856,7 @@ export function stepCrowd(dt: number, s: PlayerState, unseen: (x: number, z: num
         const tt = Math.max(0, Math.min(1.4, (qx * rideV.x + qz * rideV.z) / v2));
         const mx = qx - rideV.x * tt;
         const mz = qz - rideV.z * tt;
-        const miss = Math.hypot(mx, mz);
+        const miss = far(mx, mz);
         // it takes a moment to react: too close and too late, they're hit
         if (tt > 0.3 && miss < 1.6) {
           // out of its path, sideways
@@ -854,7 +866,7 @@ export function stepCrowd(dt: number, s: PlayerState, unseen: (x: number, z: num
             ax = -rideV.z;
             az = rideV.x;
           }
-          const al = Math.hypot(ax, az) || 1;
+          const al = far(ax, az) || 1;
           w.vx += (ax / al) * 4.6;
           w.vz += (az / al) * 4.6;
           w.vy = Math.max(w.vy, 2.4);
@@ -867,7 +879,7 @@ export function stepCrowd(dt: number, s: PlayerState, unseen: (x: number, z: num
       if (s.mode === 'walk') {
         const dx = w.x - s.x;
         const dz = w.z - s.z;
-        const d = Math.hypot(dx, dz);
+        const d = far(dx, dz);
         if (w.kind === 'walk' && w.pace > 0.3 && d < 2.6) {
           const fx = Math.sin(w.yaw);
           const fz = Math.cos(w.yaw);
@@ -972,7 +984,7 @@ export function stepCrowd(dt: number, s: PlayerState, unseen: (x: number, z: num
             const hy = w.y + 1.7 * k;
             const tx = px - hx;
             const tz = pz - hz;
-            const flat = Math.hypot(tx, tz) || 1;
+            const flat = far(tx, tz) || 1;
             const ty = (s.mode === 'ride' ? r.y + 1 : s.y + 1.2) - hy;
             // a lob that lands about where you are (if you stand still)
             const speed = Math.min(20, 8 + flat * 0.55);
@@ -1032,7 +1044,7 @@ export function stepCrowd(dt: number, s: PlayerState, unseen: (x: number, z: num
     } else {
       w.rx = w.home[0];
       w.rz = w.home[1];
-      if (!facePlayer && w.react === Act.None && Math.hypot(w.ox, w.oz) < 0.4) w.yaw += wrap(w.home[2] - w.yaw) * Math.min(1, dt * (w.play ? 7 : 2));
+      if (!facePlayer && w.react === Act.None && far(w.ox, w.oz) < 0.4) w.yaw += wrap(w.home[2] - w.yaw) * Math.min(1, dt * (w.play ? 7 : 2));
       w.pace = w.play?.pace ?? 0;
     }
     if (facePlayer) w.yaw += wrap(Math.atan2(px - w.x, pz - w.z) - w.yaw) * Math.min(1, dt * 8);
@@ -1068,7 +1080,7 @@ export function stepCrowd(dt: number, s: PlayerState, unseen: (x: number, z: num
     }
     // back to their path (or their spot), at a walk: not while sprawled
     w.gait = w.pace;
-    const off = Math.hypot(w.ox, w.oz);
+    const off = far(w.ox, w.oz);
     // (not while their spot's on ground a game has taken: they wait off it)
     const held = taken && !playing.has(w) && onTaken(w.rx, w.rz, OFF_EDGE);
     const scrapping = !!w.scrap && (w.react === Act.Fight || w.react === Act.Stagger);
@@ -1082,7 +1094,7 @@ export function stepCrowd(dt: number, s: PlayerState, unseen: (x: number, z: num
         w.oz += vz * dt;
       }
       // (a step into a punch, or back from one, isn't walking: that's fightBody.ts's)
-      w.gait = w.scrap!.mode === 'throw' || w.react === Act.Stagger ? 0 : Math.hypot(vx, vz);
+      w.gait = w.scrap!.mode === 'throw' || w.react === Act.Stagger ? 0 : far(vx, vz);
     } else if (!flat && off > 1e-3 && !held) {
       // (at a proper walk, easing up as they get there. A game's player
       // jogs back from far enough off that their game has stopped moving
@@ -1106,7 +1118,7 @@ export function stepCrowd(dt: number, s: PlayerState, unseen: (x: number, z: num
     if (taken && !playing.has(w) && offTaken(w.x, w.z, OFF_EDGE, offPt)) {
       const dx = offPt[0] - w.x;
       const dz = offPt[1] - w.z;
-      const d = Math.hypot(dx, dz);
+      const d = far(dx, dz);
       const k = Math.min(1, ((flat ? 0.6 : WALK_OFF) * dt) / d);
       w.x += dx * k;
       w.z += dz * k;
@@ -1134,7 +1146,9 @@ export function stepCrowd(dt: number, s: PlayerState, unseen: (x: number, z: num
 
     /* feet on the floor, near the player (far ones keep the height they had) */
     // (nobody can see a far one's feet: theirs are put right now and then, turn about)
-    const turn = w.city && w.far > 55 ? 8 : 1;
+    // (and somebody who isn't going anywhere's where they were)
+    const still = w.kind !== 'walk' && !w.play && !w.ox && !w.oz && !w.fall;
+    const turn = idle ? 1 : w.far > 25 && (still || (w.city && w.far > 55)) ? 8 : w.far > 70 ? 4 : 1;
     if (w.far < 260 && (turn === 1 || (tick + nth++) % turn === 0)) w.y += ((w.city ? underfoot(w.x, w.z, w.y, cityWalks.routes[w.route]) : floorAt(w.x, w.z, w.y + 0.6).y) - w.y) * Math.min(1, dt * 12 * turn);
 
     /* the stride: steps as long as the legs and the pace allow */
@@ -1162,7 +1176,7 @@ export function stepCrowd(dt: number, s: PlayerState, unseen: (x: number, z: num
           if (o === w || o.seed < w.seed || Math.abs(o.y - w.y) > 1.2 || (w.limp && o.limp)) continue;
           const dx = o.x - w.x;
           const dz = o.z - w.z;
-          const d = Math.hypot(dx, dz);
+          const d = far(dx, dz);
           const need = 0.25 * (w.look.size * w.look.girth + o.look.size * o.look.girth) * (floored(w) || floored(o) ? 0.6 : 1) - d;
           if (need <= 0 || d < 1e-4) continue;
           // each gives half (a sprawled one is shoved aside by a walker, not the other way)
@@ -1193,7 +1207,7 @@ export function stepCrowd(dt: number, s: PlayerState, unseen: (x: number, z: num
         const side = dx * fz - dz * fx;
         const vx = fx * c.speed + c.kx;
         const vz = fz * c.speed + c.kz;
-        if (Math.hypot(vx, vz) > 3 && !floored(w)) knockPerson(w, vx, vz, true, true, 'car');
+        if (far(vx, vz) > 3 && !floored(w)) knockPerson(w, vx, vz, true, true, 'car');
         // (a ragdoll finds its own way off it)
         if (w.limp || w.struck) continue;
         // out through the nearer side, or the nearer end
@@ -1226,7 +1240,7 @@ export function personAt(x: number, y: number, z: number, r: number, skip?: Pers
     const foot = w.y + w.hop;
     const top = foot + (w.fall > 0.5 ? 0.35 : w.kind === 'sit' ? 1.0 : 1.82) * k;
     if (y < foot || y > top) continue;
-    if (Math.hypot(dx, dz) < 0.27 * k * w.look.girth + r) return w;
+    if (far(dx, dz) < 0.27 * k * w.look.girth + r) return w;
   }
   return null;
 }
@@ -1241,7 +1255,7 @@ export function outOfPeople(x: number, z: number, r: number, y: number): [number
     if (w.far > 6 || Math.abs(w.y - y) > 1.5 || w.fall > 0.5) continue;
     const dx = x - w.x;
     const dz = z - w.z;
-    const d = Math.hypot(dx, dz);
+    const d = far(dx, dz);
     const need = r + 0.26 * w.look.size * w.look.girth - d;
     if (need <= 0 || d < 1e-4) continue;
     hit = true;

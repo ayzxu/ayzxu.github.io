@@ -34,6 +34,7 @@ import type { PlayerState } from './runner';
 import { yourBall } from './contact';
 import { sfx } from './sfx';
 import { sim, stepOf } from './sim';
+import { sendOnly } from './sendOnly';
 
 /** By a court you could start a game on: which kind */
 export type NearCourt = 'hoops' | 'tennis' | 'volley' | 'spike' | 'penalty' | null;
@@ -536,9 +537,7 @@ export function Ballgames({ player, onNearCourt }: { player: React.RefObject<Pla
       m.setMatrixAt(i, tmp.m);
     }
     for (const k of KINDS) {
-      const m = parts.meshes[k];
-      m.count = Math.min(MAX, n[k]);
-      m.instanceMatrix.needsUpdate = true;
+      sendOnly(parts.meshes[k], Math.min(MAX, n[k]));
     }
   });
 

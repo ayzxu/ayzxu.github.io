@@ -69,14 +69,24 @@ const G = 9.8;
 
 /** How far over the ground the ankle is, and how far it's gone forward,
     with the foot tipped by `f` about its toe (+) or its heel (−) */
-function rolled(leg: LegSize, f: number): { up: number; on: number } {
+function rolled(leg: LegSize, f: number, out: Rolled): Rolled {
   const c = Math.cos(f);
   const s = Math.sin(f);
-  return f >= 0 ? { up: leg.toe * s + leg.foot * c, on: leg.toe * (1 - c) + leg.foot * s } : { up: -leg.heel * s + leg.foot * c, on: -leg.heel * (1 - c) + leg.foot * s };
+  if (f >= 0) {
+    out.up = leg.toe * s + leg.foot * c;
+    out.on = leg.toe * (1 - c) + leg.foot * s;
+  } else {
+    out.up = -leg.heel * s + leg.foot * c;
+    out.on = -leg.heel * (1 - c) + leg.foot * s;
+  }
+  return out;
 }
+type Rolled = { up: number; on: number };
+const R0: Rolled = { up: 0, on: 0 };
+const R1: Rolled = { up: 0, on: 0 };
 
-/** The stride for a speed (m/s), at so many strides a second */
-export function strideAt(speed: number, leg: LegSize, steps = cadenceAt(speed)): Stride {
+/** The stride for a speed (m/s), at so many strides a second (into `out`, for somebody who's only after it for a moment: there's one of these a frame for everybody who's walking) */
+export function strideAt(speed: number, leg: LegSize, steps = cadenceAt(speed), out = {} as Stride): Stride {
   const v = Math.max(0.05, speed);
   const run = smooth(2, 5.2, v);
   const sprint = smooth(7.5, 11.5, v);
@@ -95,8 +105,8 @@ export function strideAt(speed: number, leg: LegSize, steps = cadenceAt(speed)):
   const strike = -mix(0.26, 0.06, run) * step;
   const push = mix(0.72, 0.95, run) * step;
   const reach = mix(STRAIGHT, LANDING, run) * (leg.thigh + leg.shin);
-  const down = rolled(leg, strike);
-  const off = rolled(leg, push);
+  const down = rolled(leg, strike, R0);
+  const off = rolled(leg, push, R1);
   const over1 = down.up + Math.sqrt(Math.max(0, reach * reach - (ahead + down.on) ** 2));
   const over2 = off.up + Math.sqrt(Math.max(0, reach * reach - (behind - off.on) ** 2));
   const T = 1 / cadence;
@@ -110,24 +120,23 @@ export function strideAt(speed: number, leg: LegSize, steps = cadenceAt(speed)):
   const tall = leg.foot + reach - vault - 0.03 * run;
   // (a jog has the feet clear the ground as a run does)
   const jog = smooth(0.56, 0.36, duty);
-  return {
-    leg,
-    cadence,
-    duty,
-    ahead,
-    behind,
-    strike,
-    push,
-    height: Math.min(over1, over2, tall),
-    vault,
-    sink,
-    flight,
-    fold: (mix(1.1, 1.65, jog) + 0.12 * run + 0.3 * sprint) * mix(0.6, 1, step),
-    foldAt: mix(0.36, 0.42, run),
-    pass: mix(-0.24, -0.2, run) * mix(0.6, 1, step),
-    high: (mix(-0.58, -0.74, jog) - 0.3 * sprint) * mix(0.5, 1, step),
-    cocked: mix(-0.14, 0.04, run),
-  };
+  out.leg = leg;
+  out.cadence = cadence;
+  out.duty = duty;
+  out.ahead = ahead;
+  out.behind = behind;
+  out.strike = strike;
+  out.push = push;
+  out.height = Math.min(over1, over2, tall);
+  out.vault = vault;
+  out.sink = sink;
+  out.flight = flight;
+  out.fold = (mix(1.1, 1.65, jog) + 0.12 * run + 0.3 * sprint) * mix(0.6, 1, step);
+  out.foldAt = mix(0.36, 0.42, run);
+  out.pass = mix(-0.24, -0.2, run) * mix(0.6, 1, step);
+  out.high = (mix(-0.58, -0.74, jog) - 0.3 * sprint) * mix(0.5, 1, step);
+  out.cocked = mix(-0.14, 0.04, run);
+  return out;
 }
 
 /** How high the hip joints are over the ground, `c` (0 … 1) of the way
@@ -143,7 +152,7 @@ export function hipHeight(s: Stride, c: number): number {
 /** The leg that puts the ankle `back` behind the hip joint and `down` below it, into `out` */
 function solve(leg: LegSize, back: number, down: number, out: Leg, most = STRAIGHT + 0.002) {
   const { thigh: T, shin: S } = leg;
-  const L = Math.min(most * (T + S), Math.max(Math.abs(T - S) + 0.02, Math.hypot(back, down)));
+  const L = Math.min(most * (T + S), Math.max(Math.abs(T - S) + 0.02, Math.sqrt(back * back + down * down)));
   const bend = Math.PI - Math.acos(Math.max(-1, Math.min(1, (T * T + S * S - L * L) / (2 * T * S))));
   const atHip = Math.acos(Math.max(-1, Math.min(1, (T * T + L * L - S * S) / (2 * T * L))));
   out.hip = Math.atan2(back, down) - atHip;
@@ -156,7 +165,7 @@ function solve(leg: LegSize, back: number, down: number, out: Leg, most = STRAIG
 function planted(s: Stride, k: number, ground: number, lift: number, out: Leg) {
   // (heel first, flat by a sixth of the way, the heel up over the second half)
   const f = s.strike * (1 - smooth(0, 0.17, k)) + s.push * smooth(0.5, 1.02, k);
-  const r = rolled(s.leg, f);
+  const r = rolled(s.leg, f, R0);
   const back = mix(-s.ahead, s.behind, k) - r.on;
   solve(s.leg, back, hipHeight(s, k * s.duty) + lift - ground - r.up, out);
   out.ankle = f - (out.hip + out.knee);

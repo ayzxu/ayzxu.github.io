@@ -11,7 +11,7 @@
 import * as THREE from 'three';
 import raw from '../../data/campus.json';
 import { sfx } from './sfx';
-import { addBlock, blockTop } from './blocks';
+import { addBlock, blockTop, blocksNear } from './blocks';
 import { BOOTHS, WHEEL, WHEEL_DECK, boothCorners, wheelPoint } from './carnival';
 import { smoothTerrain } from './terrain';
 import { clearRoadways, dressRoads, settleBridges } from './pathsTidy';
@@ -103,11 +103,21 @@ function points(flat: number[]): [number, number][] {
 }
 
 function inRing(x: number, z: number, ring: [number, number][]): boolean {
+  // (asked thousands of times a frame: taken apart by hand, with nothing made on the way, it's most of a megabyte
+  // a frame less to clear up after)
   let inside = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [xi, zi] = ring[i];
-    const [xj, zj] = ring[j];
+  const n = ring.length;
+  if (!n) return false;
+  let p = ring[n - 1];
+  let xj = p[0];
+  let zj = p[1];
+  for (let i = 0; i < n; i++) {
+    p = ring[i];
+    const xi = p[0];
+    const zi = p[1];
     if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+    xj = xi;
+    zj = zi;
   }
   return inside;
 }
@@ -119,7 +129,9 @@ function toSegment(x: number, z: number, ax: number, az: number, bx: number, bz:
   const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
   // one shared answer, read straight away by every caller: this runs for
   // every person and car every frame, and a new object each time added up
-  SEGMENT.d = Math.hypot(ax + dx * t - x, az + dz * t - z);
+  const ox = ax + dx * t - x;
+  const oz = az + dz * t - z;
+  SEGMENT.d = Math.sqrt(ox * ox + oz * oz);
   SEGMENT.t = t;
   return SEGMENT;
 }
@@ -129,8 +141,11 @@ const SEGMENT = { d: 0, t: 0 };
 const NONE: readonly never[] = Object.freeze([]);
 
 /** A cell's key as a number (strings made for every lookup were most of
-    the cost of the ground-height checks run for everyone each frame) */
-const cellKey = (gx: number, gz: number) => (gx + 0x400000) * 0x800000 + (gz + 0x400000);
+    the cost of the ground-height checks run for everyone each frame), and
+    a small one: past thirty bits, a number's a thing of its own to be made
+    for every lookup. It comes round again after 32768 cells, which even
+    of the smallest is a couple of hundred kilometres */
+const cellKey = (gx: number, gz: number) => ((gx & 0x7fff) << 15) | (gz & 0x7fff);
 
 /** A spatial hash: things listed under every cell their box touches */
 function grid<T>(cell: number) {
@@ -1219,23 +1234,56 @@ export function buildingGeometry(list: Building[] = BUILDINGS, origin?: [number,
 const buildingGrid = grid<Building>(40);
 for (const b of BUILDINGS) buildingGrid.add(b, ...b.box);
 
-const contains = (b: Building, x: number, z: number) =>
-  x >= b.box[0] && x <= b.box[2] && z >= b.box[1] && z <= b.box[3] && inRing(x, z, b.ring) && !b.holes.some((h) => inRing(x, z, h));
+function contains(b: Building, x: number, z: number): boolean {
+  const { box, holes } = b;
+  if (x < box[0] || x > box[2] || z < box[1] || z > box[3] || !inRing(x, z, b.ring)) return false;
+  for (let i = 0; i < holes.length; i++) if (inRing(x, z, holes[i])) return false;
+  return true;
+}
+/** Whether there's a building there, at that height */
+function inBuilding(x: number, y: number, z: number): boolean {
+  const near = buildingGrid.at(x, z);
+  for (let i = 0; i < near.length; i++) {
+    const b = near[i];
+    if (y >= b.bottom && contains(b, x, z) && y <= topOf(b, x, z)) return true;
+  }
+  return false;
+}
 
 /** The building a point stands in, if any (a courtyard doesn't count) */
 export function buildingAt(x: number, z: number): Building | null {
-  return buildingGrid.at(x, z).find((b) => contains(b, x, z)) ?? null;
+  const near = buildingGrid.at(x, z);
+  for (let i = 0; i < near.length; i++) if (contains(near[i], x, z)) return near[i];
+  return null;
 }
 
 /** Whether a point in space is inside any building, or underground */
 export function solidAt(x: number, y: number, z: number): boolean {
-  return y < groundAt(x, z) || y < blockTop(x, z) || buildingGrid.at(x, z).some((b) => y >= b.bottom && y <= topOf(b, x, z) && contains(b, x, z));
+  return y < groundAt(x, z) || y < blockTop(x, z) || inBuilding(x, y, z);
+}
+
+/** Whether there's certainly nothing solid within `r` of a point (no more than a metre or so): a quick look, that saves a long one.
+    It's never wrong to say so; that there isn't, only means it has to be looked into */
+export function openAt(x: number, y: number, z: number, r: number): boolean {
+  if (y - groundAt(x, z) < r * 2.4 || blocksNear(x, z, r)) return false;
+  for (let i = -1; i <= 1; i += 2)
+    for (let j = -1; j <= 1; j += 2) {
+      const px = x + i * r;
+      const pz = z + j * r;
+      if (y - r < groundAt(px, pz)) return false;
+      const near = buildingGrid.at(px, pz);
+      for (let k = 0; k < near.length; k++) {
+        const { box } = near[k];
+        if (x > box[0] - r && x < box[2] + r && z > box[1] - r && z < box[3] + r) return false;
+      }
+    }
+  return true;
 }
 
 /** Whether a point in space is in something with sides to run into: a
     building, or a tier or a ramp too far over it to be floor (ragdoll.ts) */
 export function wallAt(x: number, y: number, z: number): boolean {
-  return blockTop(x, z) > y + 0.2 || buildingGrid.at(x, z).some((b) => y >= b.bottom && y <= topOf(b, x, z) && contains(b, x, z));
+  return blockTop(x, z) > y + 0.2 || inBuilding(x, y, z);
 }
 
 /* --- Roads, paths and bridges ------------------------------------------------- */
@@ -1780,42 +1828,61 @@ export function bareFloorAt(x: number, z: number, y = Infinity): { y: number; de
   // keep them: everything on it is set down on the floor as it is.) On the
   // ground, on a bridge, and on the pavement:
   const hills = x < CORE.minX || x > CORE.maxX || z < CORE.minZ || z > CORE.maxZ;
-  const ends = [-Infinity, -Infinity, -Infinity];
-  const beside = [false, false, false];
-  for (const s of stripGrid.at(x, z)) {
-    const { d, t } = toSegment(x, z, s.ax, s.az, s.bx, s.bz);
+  // (three of each, one after another and not in a list: this is asked for everybody and every car, every frame)
+  let end0 = -Infinity;
+  let end1 = -Infinity;
+  let end2 = -Infinity;
+  let beside0 = false;
+  let beside1 = false;
+  let beside2 = false;
+  const strips = stripGrid.at(x, z);
+  for (let i = 0; i < strips.length; i++) {
+    const s = strips[i];
+    const seg = toSegment(x, z, s.ax, s.az, s.bx, s.bz);
+    const { d, t } = seg;
     const top = s.ya + (s.yb - s.ya) * t;
     const end = hills && (t <= 0 || t >= 1);
     if (d > s.half) {
       if (!s.kerb || d >= s.half + s.kerb) continue;
       const up = pavementTop(top, ground, (d - s.half) / s.kerb);
-      if (end) ends[2] = Math.max(ends[2], up);
+      if (end) end2 = Math.max(end2, up);
       else {
         paved = Math.max(paved, up);
-        beside[2] = true;
+        beside2 = true;
       }
       continue;
     }
     if (s.road && !s.bridge) inRoad = true;
     if (s.bridge && top > y + STEP) continue;
-    const k = s.bridge ? 1 : 0;
     if (end) {
-      ends[k] = Math.max(ends[k], top);
+      if (s.bridge) end1 = Math.max(end1, top);
+      else end0 = Math.max(end0, top);
       continue;
     }
-    beside[k] = true;
+    if (s.bridge) beside1 = true;
+    else beside0 = true;
     if (top <= floor) continue;
     floor = top;
     deck = s.bridge && top > ground + 1;
   }
-  for (const k of [0, 1])
-    if (!beside[k] && ends[k] > floor) {
-      floor = ends[k];
-      deck = k === 1 && floor > ground + 1;
-    }
-  if (!beside[2]) paved = ends[2];
+  if (!beside0 && end0 > floor) {
+    floor = end0;
+    deck = false;
+  }
+  if (!beside1 && end1 > floor) {
+    floor = end1;
+    deck = floor > ground + 1;
+  }
+  if (!beside2) paved = end2;
   if (!inRoad && paved > floor) floor = paved;
-  if (floor < ground + LOT_LIFT && lotGrid.at(x, z).some((ring) => inRing(x, z, ring))) floor = ground + LOT_LIFT;
+  if (floor < ground + LOT_LIFT) {
+    const lots = lotGrid.at(x, z);
+    for (let i = 0; i < lots.length; i++)
+      if (inRing(x, z, lots[i])) {
+        floor = ground + LOT_LIFT;
+        break;
+      }
+  }
   // a stand's tier, if it's no more than a step up (blocks.ts)
   const tier = blockTop(x, z);
   if (tier > floor && tier <= y + STEP) {

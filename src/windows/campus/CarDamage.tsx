@@ -21,6 +21,7 @@ import { sim } from './sim';
 import type { PlayerState } from './runner';
 import type { Lighting } from './graphics';
 import type { Spec } from './vehicle';
+import { sendOnly } from './sendOnly';
 
 /** How far off smoke's worth drawing (m) */
 const SEEN = 320;
@@ -351,12 +352,7 @@ export function CarDamage({ player, light, spec, modern }: Props) {
       k++;
     }
     list.length = k;
-    kit.bits.count = k;
-    kit.bits.visible = k > 0;
-    if (k) {
-      kit.bits.instanceMatrix.needsUpdate = true;
-      kit.bits.instanceColor!.needsUpdate = true;
-    }
+    sendOnly(kit.bits, k);
     sparks.update(dt);
     const L = light.current;
     if (L) {

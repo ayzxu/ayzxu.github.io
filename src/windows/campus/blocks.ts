@@ -6,7 +6,7 @@
    the way (a tier more than a step up). No Three.js and no world imports,
    so world.ts can use it without a cycle. */
 
-import { parkTop } from './skatepark';
+import { nearPark, parkTop } from './skatepark';
 
 export type Block = {
   /** the middle of its front edge, its unit length axis, and the unit
@@ -55,6 +55,18 @@ export function addBlock(b: Omit<Block, 'box'>): Block {
       else cells.set(k, [full]);
     }
   return full;
+}
+
+/** Whether there are any within `r` of a point (their boxes, so there may be when there aren't, but never the other way about) */
+export function blocksNear(x: number, z: number, r: number): boolean {
+  if (nearPark(x, z, r)) return true;
+  for (let i = -1; i <= 1; i += 2)
+    for (let j = -1; j <= 1; j += 2) {
+      const list = cells.get(key(Math.floor((x + i * r) / CELL), Math.floor((z + j * r) / CELL)));
+      if (!list) continue;
+      for (const b of list) if (x > b.box[0] - r && x < b.box[2] + r && z > b.box[1] - r && z < b.box[3] + r) return true;
+    }
+  return false;
 }
 
 /** The top of the blocks at a point, or −∞ where there are none */

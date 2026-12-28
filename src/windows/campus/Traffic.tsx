@@ -27,6 +27,7 @@ import { SignalLamps } from './citySignals';
 import { photo } from './photo';
 import { PAINTED, drivenCars } from './bayProps';
 import { groundAt } from './world';
+import { sendOnly } from './sendOnly';
 
 /** Cars this far away aren't drawn; this far, they're brought back nearer */
 const DRAW = 520;
@@ -521,27 +522,24 @@ export function Traffic({ player, light, count, modern }: Props) {
       n++;
     }
     fleet.end();
-    const done = (mesh: THREE.InstancedMesh, k: number) => {
-      mesh.count = k;
-      mesh.instanceMatrix.needsUpdate = true;
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    };
-    for (const mesh of [M.head, M.tail, M.left, M.right]) done(mesh, n);
-    parts.bodies.forEach((b, i) =>
-      [b.whole, b.dent, b.burnt].forEach((mesh, k) => {
-        mesh.visible = many[i][k] > 0;
-        if (mesh.visible) done(mesh, many[i][k]);
-      }),
-    );
+    const done = sendOnly;
+    done(M.head, n);
+    done(M.tail, n);
+    done(M.left, n);
+    done(M.right, n);
+    for (let i = 0; i < parts.bodies.length; i++) {
+      const b = parts.bodies[i];
+      done(b.whole, many[i][0]);
+      done(b.dent, many[i][1]);
+      done(b.burnt, many[i][2]);
+    }
     done(M.tyres, n * 4);
     done(M.rims, n * 4);
     done(M.beams, nBeam);
     done(M.stripes, nStripe);
     done(M.signs, nSign);
     done(M.domes, nDome);
-    for (const mesh of [M.stripes, M.signs, M.domes]) mesh.visible = mesh.count > 0;
     for (const b of [...Object.values(parts.bends), ...parts.bodies.flatMap((q) => [q.bends.dent, q.bends.burnt])]) bent(b);
-    M.beams.visible = nBeam > 0;
   });
 
   return (

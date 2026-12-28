@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Rig } from './runner';
+import { sendOnly } from './sendOnly';
 
 /** How far apart the fingers are across the knuckles, how thick each is, and how far the knuckles are down from the wrist (m) */
 const APART = 0.0205;
@@ -72,7 +73,10 @@ export class CrowdFists {
   }
 
   begin() {
-    for (const m of this.sides) m.count = 0;
+    for (const m of this.sides) {
+      m.count = 0;
+      m.visible = false;
+    }
   }
 
   /** The left (0) or the right, where the hand is */
@@ -82,8 +86,7 @@ export class CrowdFists {
     m.setMatrixAt(m.count, hand);
     m.setColorAt(m.count, skin);
     m.count++;
-    m.instanceMatrix.needsUpdate = true;
-    if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    sendOnly(m, m.count);
   }
 
   dispose() {

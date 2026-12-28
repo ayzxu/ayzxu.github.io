@@ -14,6 +14,7 @@ import type { Lighting } from './graphics';
 import { SNOW } from './materials';
 import { sim } from './sim';
 import { bareFloorAt, floorAt } from './world';
+import { sendOnly } from './sendOnly';
 
 /** Its mesh: rings, so many of its own widths out, and how many sides they've got */
 const RINGS = [0, 0.16, 0.32, 0.47, 0.6, 0.72, 0.83, 0.92, 1, 1.08, 1.17, 1.28, 1.42, 1.6, 1.85, 2.1, CRACKS];
@@ -270,11 +271,7 @@ export function CraterFx({ light, still }: { light: React.RefObject<Lighting>; s
         n++;
       }
     }
-    if (n || fx.rocks.count) {
-      fx.rocks.instanceMatrix.needsUpdate = true;
-      fx.rocks.instanceColor!.needsUpdate = true;
-    }
-    fx.rocks.count = n;
+    sendOnly(fx.rocks, n);
     const L = light.current;
     fx.clods.frame(now, litBy(L));
     fx.dust.frame(now, camera, L.light, fx.lit.copy(L.lightColor).multiplyScalar(L.lightIntensity * 0.3).multiply(fx.c.set('#d9b48c')), fx.shade.copy(L.hemiSky).multiplyScalar(L.hemiIntensity * 0.55).multiply(fx.c), 0);

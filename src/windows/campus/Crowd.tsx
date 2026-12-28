@@ -73,6 +73,7 @@ import { castOf, film, filmThem } from './film';
 import { CrowdFists } from './fists';
 import { clenched, endScraps, scrapPose } from './scrap';
 import { CHEST, FORE, HIP, NECK, SHIN, SHOULDER, THIGH, UPPER, LYING, fallenTilt, finishPlayer, floorLimbs, limb, poseOf, rise, type Pose } from './crowdPose';
+import { sendOnly } from './sendOnly';
 
 function parts() {
   const hairCap = () => new THREE.SphereGeometry(0.113, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.53).translate(0, 0.148, -0.008);
@@ -598,11 +599,7 @@ export function Crowd({ player, walkers, near, still }: Props) {
       }
       n++;
     }
-    const done = (m: THREE.InstancedMesh, count: number) => {
-      m.count = count;
-      m.instanceMatrix.needsUpdate = true;
-      if (m.instanceColor) m.instanceColor.needsUpdate = true;
-    };
+    const done = sendOnly;
     pack.draw(people, camX, camZ, t, from);
     done(kit.pack, packs);
     done(kit.racket, held);

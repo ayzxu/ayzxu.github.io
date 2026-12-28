@@ -166,6 +166,7 @@ export function Snowballs({ player }: { player: React.RefObject<PlayerState> }) 
     /* the balls in flight */
     const o = tmp.o;
     const handNow = performance.now() - yourHand.at < 200;
+    let flying = false;
     for (let i = 0; i < BALLS; i++) {
       const b = parts.ball[i];
       if (b.age === HELD) {
@@ -180,10 +181,12 @@ export function Snowballs({ player }: { player: React.RefObject<PlayerState> }) 
           o.scale.setScalar(1);
           o.updateMatrix();
           parts.balls.setMatrixAt(i, o.matrix);
+          flying = true;
           continue;
         }
       }
       if (b.age < 0) continue;
+      flying = true;
       b.age += dt;
       // a wall or a trunk takes a splat; leaves, people and cars just a puff
       let hit: 'ground' | 'wall' | 'puff' | null = null;
@@ -272,12 +275,16 @@ export function Snowballs({ player }: { player: React.RefObject<PlayerState> }) 
       o.updateMatrix();
       parts.balls.setMatrixAt(i, o.matrix);
     }
-    parts.balls.instanceMatrix.needsUpdate = true;
+    // (none in the air, nor just landed: they're as they were)
+    if (flying) parts.balls.instanceMatrix.needsUpdate = true;
+    parts.balls.visible = flying;
 
     /* the splats, melting */
+    let stuck = false;
     for (let i = 0; i < SPLATS; i++) {
       const sp = parts.splat[i];
       if (sp.age < 0) continue;
+      stuck = true;
       sp.age += dt;
       const melt = sp.age < MELT_AT ? 1 : Math.max(0, 1 - (sp.age - MELT_AT) / MELT);
       if (melt <= 0) {
@@ -294,7 +301,8 @@ export function Snowballs({ player }: { player: React.RefObject<PlayerState> }) 
       o.updateMatrix();
       parts.splats.setMatrixAt(i, o.matrix);
     }
-    parts.splats.instanceMatrix.needsUpdate = true;
+    if (stuck) parts.splats.instanceMatrix.needsUpdate = true;
+    parts.splats.visible = stuck;
     parts.puffs.update(dt);
   });
 

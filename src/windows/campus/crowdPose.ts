@@ -5,7 +5,7 @@
    pose someone exactly as they're drawn. */
 
 import { Act, strideLength, type Person } from './crowdSim';
-import { hipHeight, legAt, strideAt, type Leg, type LegSize } from './gait';
+import { hipHeight, legAt, strideAt, type Leg, type LegSize, type Stride } from './gait';
 import { easePose } from './poseEase';
 import { sportPose } from './fieldPlay';
 import { buskPose } from './busking';
@@ -95,6 +95,7 @@ function restFeet(out: Pose, hipY: number, thigh: number, shin: number) {
 /** the walking leg: its size (the shoe's is anyone's), and where it is */
 const legsOf: LegSize = { thigh: THIGH, shin: SHIN, foot: 0.065, toe: 0.16, heel: 0.07 };
 const stepping: Leg = { hip: 0, knee: 0, ankle: 0 };
+const strideOf = {} as Stride;
 
 /** How someone stands (or sits, or walks) this frame, for a figure whose
     hips are `hipY` up, on legs this long */
@@ -168,13 +169,13 @@ export function poseOf(w: Person, t: number, out: Pose, hipY = HIP[1], legs?: { 
     legsOf.shin = legs?.shin ?? SHIN;
     legsOf.foot = hipY - legsOf.thigh - legsOf.shin;
     const v = w.gait / w.look.size;
-    const stride = strideAt(v, legsOf, v / strideLength(w.gait));
+    const stride = strideAt(v, legsOf, v / strideLength(w.gait), strideOf);
     out.lean = 0.035 + 0.02 * Math.min(w.gait, 2) + 0.12 * run;
     const amp = Math.min(0.32, 0.12 + 0.13 * w.gait) * (1 - run) + Math.min(0.74, 0.3 + 0.11 * w.gait) * run;
-    for (const [leg, arm, ph] of [
-      [legL, armL, w.phase],
-      [legR, armR, w.phase + Math.PI],
-    ] as const) {
+    for (let i = 0; i < 2; i++) {
+      const leg = i ? legR : legL;
+      const arm = i ? armR : armL;
+      const ph = i ? w.phase + Math.PI : w.phase;
       // (the heel comes down with the leg furthest forward, a quarter of the way round)
       legAt(stride, ph / (Math.PI * 2) - 0.25, stepping);
       // (the body's tip goes for the legs too: they're under it, not with it)

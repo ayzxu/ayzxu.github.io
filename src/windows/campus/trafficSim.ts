@@ -390,11 +390,14 @@ export function forPeople(c: Car, i: number, type: CarType, fx: number, fz: numb
   let held = false;
   let you = false;
   let shy = false;
-  for (const b of blockers) {
+  const [cx, cz] = [c.x, c.z];
+  for (let k = 0; k < blockers.length; k++) {
+    const b = blockers[k];
     if (b.vx !== undefined && !shy && bearingDown(c, b)) shy = true;
-    const dx = b.x - c.x;
-    const dz = b.z - c.z;
-    if (Math.abs(dx) > 24 || Math.abs(dz) > 24) continue;
+    const dx = b.x - cx;
+    if (dx > 24 || dx < -24) continue;
+    const dz = b.z - cz;
+    if (dz > 24 || dz < -24) continue;
     const ahead = dx * fx + dz * fz;
     if (ahead <= 0 || ahead > 18) continue;
     const side = Math.abs(dx * fz - dz * fx);
@@ -420,6 +423,7 @@ export function forPeople(c: Car, i: number, type: CarType, fx: number, fz: numb
 export function driveCars(dt: number, blockers: Hazard[]) {
   if (dt <= 0) return;
   hornClock += dt;
+  round++;
   const net = network(true);
   lookRound();
   for (let i = 0; i < cars.length; i++) {
@@ -444,7 +448,7 @@ export function driveCars(dt: number, blockers: Hazard[]) {
         c.speed = Math.max(0, c.speed + Math.max(-7 * dt, Math.min(2.6 * dt, want - c.speed)));
         c.rolled += c.speed * dt;
         rejoin(net, c, type, dt);
-        if (c.far < 450) sit(c, type, fx, fz, dt);
+        if (c.far < 450) sit(c, type, fx, fz, dt, i);
         c.hazard = Math.max(0, c.hazard - dt);
       }
       continue;
@@ -510,7 +514,7 @@ export function driveCars(dt: number, blockers: Hazard[]) {
     c.rolled += c.speed * dt;
     if (c.back < 1) {
       rejoin(net, c, type, dt);
-      if (c.far < 450) sit(c, type, fx, fz, dt);
+      if (c.far < 450) sit(c, type, fx, fz, dt, i);
       c.hazard = Math.max(0, c.hazard - dt);
       continue;
     }
@@ -537,7 +541,7 @@ export function driveCars(dt: number, blockers: Hazard[]) {
     c.hazard = Math.max(0, c.hazard - dt);
 
     /* on the road surface, nose up or down with the hill (close by only) */
-    if (c.far < 450) sit(c, type, fx, fz, dt);
+    if (c.far < 450) sit(c, type, fx, fz, dt, i);
   }
 }
 
@@ -594,8 +598,14 @@ function rejoin(net: Network, c: Car, t: CarType, dt: number) {
   }
 }
 
-/** On whatever's under it, nose up or down with it */
-export function sit(c: Car, type: CarType, fx: number, fz: number, dt: number) {
+/** a frame of the traffic's gone by */
+let round = 0;
+/** On whatever's under it, nose up or down with it (`i`: which it is. A long way off they take it in turns: it's three looks at the road for each) */
+export function sit(c: Car, type: CarType, fx: number, fz: number, dt: number, i = -1) {
+  if (i >= 0 && c.far > 110 && !c.hop) {
+    if ((round + i) % 4) return;
+    dt *= 4;
+  }
   const at = c.y - c.hop;
   const f = floorAt(c.x, c.z, at + 0.9).y;
   let y = at + (f - at) * Math.min(1, dt * 10);

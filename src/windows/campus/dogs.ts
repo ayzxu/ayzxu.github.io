@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { Parts } from './bayParts';
 import { cityWalks, underfoot } from './cityWalks';
 import type { Person } from './crowdSim';
+import { sendOnly } from './sendOnly';
 
 type P3 = readonly [number, number, number];
 
@@ -256,13 +257,7 @@ export class DogPack {
           this.at[bits++] = hand.z + (collar.z - hand.z) * at;
         }
     }
-    const done = (m: THREE.InstancedMesh, count: number) => {
-      m.count = count;
-      m.visible = count > 0;
-      if (!count) return;
-      m.instanceMatrix.needsUpdate = true;
-      m.instanceColor!.needsUpdate = true;
-    };
+    const done = sendOnly;
     this.bodies.forEach((m, i) => done(m, n[i]));
     done(this.legs, legs);
     done(this.tails, tails);

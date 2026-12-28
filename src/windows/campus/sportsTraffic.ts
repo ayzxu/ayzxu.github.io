@@ -16,6 +16,7 @@ import { roadCar } from './sportsCarModel';
 import { CAR_BODIES, CAR_SIZE, type CarBody } from './sportsCars';
 import { LAMP } from './sportsCarRig';
 import { LOUD_PAINTS, sportsBody, type Car } from './trafficSim';
+import { sendOnly } from './sendOnly';
 
 /** Metres off at which a car's drawn the plain way */
 const NEAR = 48;
@@ -164,13 +165,7 @@ export class SportsFleet {
 
   end() {
     for (const m of this.models.values()) {
-      const done = (o: THREE.InstancedMesh, n: number) => {
-        o.visible = n > 0;
-        o.count = n;
-        if (!n) return;
-        o.instanceMatrix.needsUpdate = true;
-        if (o.instanceColor) o.instanceColor.needsUpdate = true;
-      };
+      const done = sendOnly;
       done(m.near, m.n);
       done(m.glass, m.panes);
       m.bends.forEach(bent);

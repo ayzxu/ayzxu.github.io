@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { laid, type Stand } from './bayProps';
 import { cityRoads, junctionOf, lightAt, placesNear, type Junction } from './cityRoads';
+import { sendOnly } from './sendOnly';
 
 /** Seen this far (m), and at most so many */
 const SEEN = 190;
@@ -79,13 +80,8 @@ export class SignalLamps {
         n++;
       }
     }
-    for (const m of [this.discs, this.signs]) {
-      m.count = n;
-      m.visible = n > 0;
-      if (!n) continue;
-      m.instanceMatrix.needsUpdate = true;
-      m.instanceColor!.needsUpdate = true;
-    }
+    sendOnly(this.discs, n);
+    sendOnly(this.signs, n);
   }
 
   dispose() {
