@@ -393,6 +393,30 @@
   animation: phone-app-open 320ms cubic-bezier(0.2, 0.85, 0.25, 1) both;
 }
 
+/* (no room for the album: it's the song that's wanted, all of it) */
+.mac-window--full .music-row {
+  grid-template-columns: 26px 1.7fr 1fr 44px;
+}
+
+.mac-window--full .music-row > span:nth-child(4) {
+  display: none;
+}
+
+/* (what's along the bottom of an app is clear of the bar) */
+.mac-window--full :is(.music-statusbar, .write-statusbar),
+:root[data-theme="modern"] .mac-window--full :is(.music-statusbar, .write-statusbar) {
+  padding-bottom: 26px;
+}
+
+.mac-window--full .paint-bar {
+  padding-bottom: 28px;
+}
+
+:root[data-theme="modern"] .mac-window--full .paint-bar {
+  margin-bottom: 26px;
+  padding-bottom: 10px;
+}
+
 .mac-window--full.mac-window--closing {
   pointer-events: none;
   animation: phone-app-close 240ms cubic-bezier(0.4, 0, 0.8, 0.5) both;

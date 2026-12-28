@@ -742,9 +742,6 @@ export function cryOut(w: Person, speed: number) {
 const WAVE_NEAR = 7;
 /** frames, for what's done turn about */
 let tick = 0;
-/** Nobody's drawn from this far off (m, and a bit over: Crowd.tsx's DRAW); and how many frames they take between them to be moved along */
-const UNSEEN = 245;
-const TURNS = 4;
 /** Walkers further than this from you are brought back nearer, out of sight */
 const RECYCLE = 270;
 /** Seconds someone lies on the ground before getting up, and takes to get up */
@@ -764,9 +761,9 @@ export const strideLength = (pace: number) => 0.75 + 0.55 * pace;
 /** One frame for everyone: walking, reacting to the player, the ride and
     snowballs, and bumping into each other and the traffic. `unseen` says
     whether a spot is out of the camera's sight. */
-export function stepCrowd(frame: number, s: PlayerState, unseen: (x: number, z: number) => boolean, /** whoever's looking, if it isn't you: a photo's being taken, from here */ from?: { x: number; y: number; z: number }) {
-  if (frame <= 0) return;
-  tickCollisionSounds(frame);
+export function stepCrowd(dt: number, s: PlayerState, unseen: (x: number, z: number) => boolean, /** whoever's looking, if it isn't you: a photo's being taken, from here */ from?: { x: number; y: number; z: number }) {
+  if (dt <= 0) return;
+  tickCollisionSounds(dt);
   const r = s.ride;
   const px = from ? from.x : s.mode === 'ride' ? r.x : s.x;
   const pz = from ? from.z : s.mode === 'ride' ? r.z : s.z;
@@ -783,7 +780,7 @@ export function stepCrowd(frame: number, s: PlayerState, unseen: (x: number, z: 
   if (taken) playersOnAreas(playing);
 
   // out in a city, as many of them as belong there
-  stepTown(frame, px, pz, from ? 0 : far(s.vx, s.vz), (from ? from.y : s.y) - groundAt(px, pz));
+  stepTown(dt, px, pz, from ? 0 : far(s.vx, s.vz), (from ? from.y : s.y) - groundAt(px, pz));
   let out = 0;
   for (const w of people) if (w.city) out++;
   if (town.here && out < town.want * 0.7) respawns = misses = town.arriving ? 12 : 5;
@@ -792,11 +789,7 @@ export function stepCrowd(frame: number, s: PlayerState, unseen: (x: number, z: 
   let who = 0;
 
   for (const w of people) {
-    // (somebody only walking along, too far off to be drawn: a few of them a frame, each of them that much further on)
     who++;
-    const idle = w.far > UNSEEN && w.far < Infinity && w.kind === 'walk' && w.react === Act.None && !w.scrap && !w.dog && !w.vx && !w.vz && !w.hop && !w.limp && !w.struck && w.hp === undefined;
-    if (idle && (tick + who) % TURNS) continue;
-    const dt = idle ? frame * TURNS : frame;
     // (the street they were on has gone, or there's nobody much about where you are now: back to campus)
     if (w.kind === 'walk' && w.city && (!cityWalks.routes[w.route] || (out > town.want * 1.2 + 4 && w.far > 60 && unseen(w.x, w.z)))) {
       const home = network(false);
@@ -1148,8 +1141,9 @@ export function stepCrowd(frame: number, s: PlayerState, unseen: (x: number, z: 
     // (nobody can see a far one's feet: theirs are put right now and then, turn about)
     // (and somebody who isn't going anywhere's where they were)
     const still = w.kind !== 'walk' && !w.play && !w.ox && !w.oz && !w.fall;
-    const turn = idle ? 1 : w.far > 25 && (still || (w.city && w.far > 55)) ? 8 : w.far > 70 ? 4 : 1;
-    if (w.far < 260 && (turn === 1 || (tick + nth++) % turn === 0)) w.y += ((w.city ? underfoot(w.x, w.z, w.y, cityWalks.routes[w.route]) : floorAt(w.x, w.z, w.y + 0.6).y) - w.y) * Math.min(1, dt * 12 * turn);
+    const afar = w.city && w.far > 55;
+    const turn = afar || (still && w.far > 25) ? 8 : w.far > 70 ? 4 : 1;
+    if (w.far < 260 && (turn === 1 || (tick + (afar ? nth++ : who)) % turn === 0)) w.y += ((w.city ? underfoot(w.x, w.z, w.y, cityWalks.routes[w.route]) : floorAt(w.x, w.z, w.y + 0.6).y) - w.y) * Math.min(1, dt * 12 * turn);
 
     /* the stride: steps as long as the legs and the pace allow */
     w.phase = (w.phase + ((Math.PI * 2 * w.gait) / (strideLength(w.gait) * w.look.size)) * dt) % (Math.PI * 200);

@@ -7,6 +7,8 @@ import { useEffect, useRef, useState } from 'react';
 import { findPreview } from '../lib/itunesPreview';
 import { FALLBACK_TRACKS, loadTopTracks, type TopTrack } from '../lib/topTracks';
 import { deskMusic } from '../lib/nowPlaying';
+import { isCompactIcons } from '../lib/windowBounds';
+import { useViewport } from '../hooks/useViewport';
 
 type Track = TopTrack;
 
@@ -25,7 +27,11 @@ function fmt(sec: number): string {
 
 type PlayState = 'idle' | 'loading' | 'playing' | 'paused' | 'error';
 
+/** A click that was a finger's */
+const byFinger = (e: React.MouseEvent) => (e.nativeEvent as PointerEvent).pointerType === 'touch';
+
 export default function MusicWindow() {
+  const phone = isCompactIcons(useViewport());
   /* The live top-10 (with a built-in fallback). A ref mirrors it so the async
      playback closures below always read the latest list, never a stale one. */
   const [tracks, setTracks] = useState<Track[]>(FALLBACK_TRACKS);
@@ -376,8 +382,14 @@ export default function MusicWindow() {
             className={`music-row${selected === i ? ' selected' : ''}${
               current === i ? ' playing' : ''
             }`}
-            onClick={() => setSelected(i)}
-            onDoubleClick={() => void play(i)}
+            onClick={(e) => {
+              setSelected(i);
+              // (a finger: the once is enough. A phone may never send a double click)
+              if (byFinger(e)) void play(i);
+            }}
+            onDoubleClick={(e) => {
+              if (!byFinger(e)) void play(i);
+            }}
             onKeyDown={(e) => {
               if (e.key === 'Enter') void play(i);
             }}
@@ -409,7 +421,7 @@ export default function MusicWindow() {
               Full song on Spotify ↗
             </a>
           ) : (
-            'Double-click a song · 30s previews via iTunes'
+            `${phone ? 'Tap' : 'Double-click'} a song · 30s previews via iTunes`
           )}
         </span>
       </div>
