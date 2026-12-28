@@ -1495,6 +1495,86 @@ const CAP = 8;
 /** Kinds of surface in a ribbon's `aPath` attribute */
 export const PATH_KIND = { walk: 0, road: 1, deck: 2 } as const;
 
+/** How long the bits are that a stretch is cut into to lie on the ground (m), and how far over it they are at the least */
+const BIT = 0.9;
+const CLEAR = 0.05;
+/**
+ * A stretch of path that the ground comes up through somewhere along it, cut
+ * into short ones that go up over it. Its corners are over the ground, but it's straight from one end to
+ * the other and the ground isn't, so on a bank the lawn came up through the edge of it in ragged
+ * bites. (Most of them are clear of it, and are left whole.)
+ */
+function laid(s: Strip): Strip[] {
+  const len = Math.hypot(s.bx - s.ax, s.bz - s.az);
+  if (s.bridge || len < BIT * 1.5) return [s];
+  const [ux, uz] = [(s.bx - s.ax) / len, (s.bz - s.az) / len];
+  const [nx, nz] = [-uz, ux];
+  // (as it's drawn: each corner over the ground, and flat between them)
+  const corner = (x: number, z: number, y: number) => Math.max(y, groundAt(x, z) + 0.1);
+  const [max, maz] = s.ma ?? [nx, nz];
+  const [mbx, mbz] = s.mb ?? [nx, nz];
+  const h = s.half;
+  const [a1, a0] = [corner(s.ax + max * h, s.az + maz * h, s.ya), corner(s.ax - max * h, s.az - maz * h, s.ya)];
+  const [b1, b0] = [corner(s.bx + mbx * h, s.bz + mbz * h, s.yb), corner(s.bx - mbx * h, s.bz - mbz * h, s.yb)];
+  let through = false;
+  const looks = Math.ceil(len / 1.4);
+  for (let i = 0; i <= looks && !through; i++) {
+    const t = i / looks;
+    const [e0, e1] = [a0 + (b0 - a0) * t, a1 + (b1 - a1) * t];
+    for (let j = -2; j <= 2; j++) {
+      const across = (j / 2) * h;
+      const y = e0 + ((e1 - e0) * (j + 2)) / 4;
+      if (groundAt(s.ax + ux * len * t + nx * across, s.az + uz * len * t + nz * across) > y - 0.01) {
+        through = true;
+        break;
+      }
+    }
+  }
+  if (!through) return [s];
+  // (not so near an end that's mitred that one side of the bit would be turned inside out)
+  const lean = (m?: [number, number]) => (m ? Math.abs(m[0] * ux + m[1] * uz) * h : 0) + 0.15;
+  const [from, to] = [lean(s.ma), len - lean(s.mb)];
+  const cuts = [0];
+  const n = Math.ceil(len / BIT);
+  for (let i = 1; i < n; i++) {
+    const d = (i / n) * len;
+    if (d > from && d < to) cuts.push(d);
+  }
+  cuts.push(len);
+  const [ja, jb] = [s.ja ?? 99, s.jb ?? 99];
+  /** the ribbon's height at a cut: its own, or over the highest there is across it */
+  const top = (d: number) => {
+    const [x, z] = [s.ax + ux * d, s.az + uz * d];
+    let y = s.ya + ((s.yb - s.ya) * d) / len;
+    // (its edges see to themselves: it's the middle of it that has to be told)
+    for (const j of [-0.5, 0, 0.5]) y = Math.max(y, groundAt(x + nx * h * j, z + nz * h * j) + CLEAR);
+    return y;
+  };
+  const out: Strip[] = [];
+  for (let i = 1; i < cuts.length; i++) {
+    const [p, q] = [cuts[i - 1], cuts[i]];
+    const [first, last] = [i === 1, i === cuts.length - 1];
+    out.push({
+      ...s,
+      ax: s.ax + ux * p,
+      az: s.az + uz * p,
+      bx: s.ax + ux * q,
+      bz: s.az + uz * q,
+      ya: first ? s.ya : top(p),
+      yb: last ? s.yb : top(q),
+      at: s.at + p,
+      ma: first ? s.ma : undefined,
+      mb: last ? s.mb : undefined,
+      ends: (first ? (s.ends ?? 0) & 1 : 0) | (last ? (s.ends ?? 0) & 2 : 0),
+      cap: (first ? (s.cap ?? 0) & 1 : 0) | (last ? (s.cap ?? 0) & 2 : 0),
+      ja: ja + ((jb - ja) * p) / len,
+      jb: ja + ((jb - ja) * q) / len,
+    });
+  }
+  return out;
+}
+
+
 /** The surfaces of roads, paths and bridge decks, as ribbons, with a kerb
     down each side of the ones on the ground. Each vertex carries `aPath`:
     metres across from the middle (signed), metres along its path, the
@@ -1512,7 +1592,7 @@ export function pathGeometry(palette: PathPalette, strips: Strip[] = STRIPS, ori
   const idx: number[] = [];
   let n = 0;
   // roads first, then walks on top of them where they cross
-  const ordered = [...strips].sort((a, b) => Number(b.road) - Number(a.road));
+  const ordered = (strips === STRIPS ? strips.flatMap(laid) : [...strips]).sort((a, b) => Number(b.road) - Number(a.road));
   const kerbs: { s: Strip; side: number; c: THREE.Color; kind: number; nx: number; nz: number; len: number }[] = [];
   for (const s of ordered) {
     // (a road's bridge is a road: asphalt and paint, as the street either side of it)
@@ -1562,7 +1642,8 @@ export function pathGeometry(palette: PathPalette, strips: Strip[] = STRIPS, ori
         const [ux, uz] = e === 1 ? [-(s.bx - s.ax) / len, -(s.bz - s.az) / len] : [(s.bx - s.ax) / len, (s.bz - s.az) / len];
         const turn = e === 1 ? 1 : -1;
         const centre = n++;
-        pos.push(x, y, z);
+        // (over the ground as it is there, as the rest of it is)
+        pos.push(x, Math.max(y, groundAt(x, z) + CLEAR), z);
         att.push(0, along, h, kind);
         road.push(-1, one);
         col.push(c.r, c.g, c.b);
@@ -1571,7 +1652,7 @@ export function pathGeometry(palette: PathPalette, strips: Strip[] = STRIPS, ori
           const t = (k / CAP) * Math.PI;
           // (cos along the +side's way across, sin out past the end)
           const [dx, dz] = [nx * Math.cos(t) + ux * Math.sin(t), nz * Math.cos(t) + uz * Math.sin(t)];
-          pos.push(x + dx * h, y, z + dz * h);
+          pos.push(x + dx * h, Math.max(y, groundAt(x + dx * h, z + dz * h) + CLEAR), z + dz * h);
           att.push(0, along, h, kind);
           road.push(-1, one);
           col.push(c.r, c.g, c.b);

@@ -121,6 +121,9 @@ function groundMaterial(u: Uniforms): THREE.MeshStandardMaterial {
         float there = smoothstep(0.0, 0.3, uOpen);
         float thrown = uDug * (1.0 - smoothstep(1.02, 1.62, far + (lump - 0.5) * 0.75)) + (1.0 - uDug) * (1.0 - smoothstep(0.15, 0.75, far + (lump - 0.5) * 0.7)) * 0.62;
         thrown *= there;
+        // (what's raised is all there: through a gap in it, low down, there was nothing to see but out under the bowl of it,
+        // and through the bottom of the world. Its own edge, that is: the next one's sees to that one's)
+        thrown = max(thrown, 1.1 * smoothstep(0.012, 0.04, vDip + (lump - 0.5) * 0.02) * (1.0 - step(1.36, far)));
         float inside = uDug * (1.0 - step(min(1.0, uOpen / 0.1), far));
         if (inside < 0.5 && fine * 0.85 + 0.1 > thrown && crack * there < 0.5) discard;
         vec3 earth = mix(uEarth, uDry, smoothstep(0.35, 0.8, lump) * 0.75 + 0.25 * smoothstep(0.7, 1.2, far));
