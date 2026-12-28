@@ -11,6 +11,12 @@ export const FPS_CAPS = [0, 30, 60, 90, 120] as const;
 export type FpsCap = (typeof FPS_CAPS)[number];
 export const FPS_CAP_LABEL: Record<`${FpsCap}`, string> = { 0: 'Off', 30: '30', 60: '60', 90: '90', 120: '120' };
 
+/** Frames a second while there's another window in front of it: it still goes on, and it's still there to be seen round the
+    edges, but it's not what anybody's looking at, and what they are has the use of the machine */
+export const BEHIND = 24;
+/** What it's held to: what's been asked for, and no more than that with something in front (0: as many as the screen shows) */
+export const capFor = (asked: number, behind: boolean) => (!behind ? asked : asked > 0 ? Math.min(asked, BEHIND) : BEHIND);
+
 /** Told the time (ms) at each frame that's offered, whether to draw it */
 export function pacer(cap: number): (now: number) => boolean {
   const every = 1000 / cap;

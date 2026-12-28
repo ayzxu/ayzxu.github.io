@@ -5,6 +5,7 @@
    CarFx.tsx says when and how much. */
 
 import * as THREE from 'three';
+import { sendOnly } from './sendOnly';
 
 /* --- Flames ------------------------------------------------------------------------- */
 
@@ -84,11 +85,7 @@ export class Flames {
   }
 
   end() {
-    this.mesh.count = this.n;
-    this.mesh.visible = this.n > 0;
-    if (!this.n) return;
-    this.mesh.instanceMatrix.needsUpdate = true;
-    this.heat.needsUpdate = true;
+    sendOnly(this.mesh, this.n, this.heat);
   }
 
   dispose() {

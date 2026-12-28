@@ -12,12 +12,14 @@ import { forQuality, getCampusGraphics, setCampusGraphics, type Quality } from '
 import { drawnAt } from './keepUp';
 import { SLOW_FPS, lower, stepWatch } from './suggest';
 
-export default function QualityWatch({ boot }: { boot: Boot }) {
+export default function QualityWatch({ boot, behind = false }: { boot: Boot; behind?: boolean }) {
   const watch = useMemo(() => stepWatch(), []);
   /** the quality it came down from, while the lower one's on trial */
   const from = useRef<Quality | null>(null);
   useFrame((_, delta) => {
     const g = getCampusGraphics();
+    // (another window's in front of it, and it's being held back on purpose)
+    if (behind) return;
     // (a cap on the frames that's below what counts as slow would look like slowness)
     if (!g.qualityAuto || boot.get().stage !== 'ready' || document.hidden || (g.fpsCap > 0 && g.fpsCap <= SLOW_FPS)) return;
     // (while there's more to be had by drawing it smaller, that's what's tried first: keepUp.ts)

@@ -32,7 +32,7 @@ afterEach(() => {
 });
 
 /** A touch: whose, what with, how far the ball was off it (m) as it was made */
-type Hit = { you: boolean; how: 'forearms' | 'fingers' | 'palm' | 'wall'; gap: number; said: string };
+type Hit = { spike: boolean; you: boolean; how: 'forearms' | 'fingers' | 'palm' | 'wall'; gap: number; said: string };
 /** What a match came to: the touches; how much anything's speed changed from one frame to the next (m/s); your swings shown again */
 type Seen = { hits: Hit[]; hips: number[]; /** the fastest your body went anywhere, on your feet and flat out (m/s); how far over the net it got (m), and how near your partner (m) */ fast: number; flung: number; over: number; near: number; replays: number[]; /** the least your other hand was off it, going up to hit it (m) */ other: number };
 
@@ -118,7 +118,7 @@ function play(seed: number, secs: number, fps: number, uneven = false, masher = 
     const how: Hit['how'] = w ? ((strikeOf(w)?.kind as Hit['how']) ?? 'palm') : arena.pose === 'bump' || arena.pose === 'dive' ? 'forearms' : arena.pose === 'set' ? 'fingers' : arena.pose === 'block' ? 'wall' : 'palm';
     // (a fault's no touch: called as it's made)
     if (volley.phase !== 'rally') continue;
-    seen.hits.push({ you: !w, how, gap: gapOf(how, b3, b.r, w ? theirs[i] : null, fig), said: `${w ? 'theirs' : 'yours'}: ${how}, seed ${seed} at ${t.toFixed(2)}` });
+    seen.hits.push({ you: !w, how, spike: how === 'palm' && (w ? w.hop > 0.2 : me.up > 0.2), gap: gapOf(how, b3, b.r, w ? theirs[i] : null, fig), said: `${w ? 'theirs' : 'yours'}: ${how}, seed ${seed} at ${t.toFixed(2)}` });
   }
   fig.dispose();
   endVolley();
@@ -155,6 +155,9 @@ describe('the ball and the hands', () => {
         // (and never a ball played off thin air)
         const worst = mine.filter((h) => h.gap > (h.how === 'wall' ? 0.3 : 0.25));
         expect(worst.length, say(worst)).toBe(0);
+        // (a spike most of all: it's the palm that hits it, with the forearm rolled over into it)
+        const spikes = mine.filter((h) => h.spike);
+        if (spikes.length > 2) expect(Math.max(...spikes.map((h) => h.gap)), say(spikes)).toBeLessThan(0.06);
       }
       // (and only the hand that's hitting it: the other one points, and keeps out of its way)
       expect(Math.min(...all.map((s) => s.other))).toBeGreaterThan(0.05);

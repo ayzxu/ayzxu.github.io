@@ -1,13 +1,14 @@
 /* FrameCap — the scene's frames, held to the FPS cap (frameCap.ts). With one
    set the canvas stops drawing of its own accord and is told when to. Under
-   the screensaver it isn't told at all, as nobody would see them. */
+   the screensaver it isn't told at all, as nobody would see them. (And with
+   another window in front of it, it's held to fewer: capFor.) */
 
 import { useLayoutEffect, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
-import { pacer, type FpsCap } from './frameCap';
+import { pacer } from './frameCap';
 import { useScreensaverUp } from '../../lib/screensaverState';
 
-export function FrameCap({ cap }: { cap: FpsCap }) {
+export function FrameCap({ cap }: { cap: number }) {
   const get = useThree((s) => s.get);
   /** the scene's clock, which starts again from 0 whenever who drives it
       changes: put back to where it was, as things are timed by it */

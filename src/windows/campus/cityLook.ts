@@ -13,6 +13,7 @@
 import * as THREE from 'three';
 import { CITY_MATERIALS, KIT, KIT_SIZE, type CityMaterial, type KitPart } from './city';
 import { snowPatch } from './materials';
+import { speckle } from './specks';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -35,20 +36,11 @@ function canvasOf(size: number, fill: string): [HTMLCanvasElement, Ctx] {
   return [canvas, c];
 }
 
-/** Fine speckle over a whole canvas, so nothing is a flat fill */
-function speckle(c: Ctx, size: number, seed: number, amount: number, grain = 2) {
-  const r = rng(seed);
-  for (let i = 0; i < (size * size) / 14; i++) {
-    c.fillStyle = r() < 0.5 ? `rgba(0,0,0,${amount * r()})` : `rgba(255,255,255,${amount * r()})`;
-    c.fillRect(r() * size, r() * size, 1 + r() * grain, 1 + r() * grain);
-  }
-}
-
 /* --- Plain walls -------------------------------------------------------------------- */
 
 function plaster(size: number) {
   const [canvas, c] = canvasOf(size, '#f1eee8');
-  speckle(c, size, 11, 0.035, 3);
+  speckle(c, 11, 0.035, 3);
   // the trowel's sweep, faintly
   const r = rng(12);
   for (let i = 0; i < 26; i++) {
@@ -71,7 +63,7 @@ function brick(size: number) {
       c.fillStyle = grey(0.8 + 0.16 * r() - (r() < 0.07 ? 0.1 : 0));
       c.fillRect(x + 1, row * course + 1, unit - 2, course - 1.6);
     }
-  speckle(c, size, 22, 0.05);
+  speckle(c, 22, 0.05);
   return canvas;
 }
 
@@ -89,7 +81,7 @@ function siding(size: number) {
     c.fillStyle = g;
     c.fillRect(0, y, size, board);
   }
-  speckle(c, size, 31, 0.04);
+  speckle(c, 31, 0.04);
   return canvas;
 }
 
@@ -108,7 +100,7 @@ function metal(size: number) {
   }
   c.fillStyle = 'rgba(0,0,0,0.16)';
   c.fillRect(0, size * 0.5, size, 2);
-  speckle(c, size, 41, 0.03);
+  speckle(c, 41, 0.03);
   return canvas;
 }
 
@@ -129,7 +121,7 @@ function shingle(size: number) {
     c.fillStyle = 'rgba(0,0,0,0.2)';
     c.fillRect(0, (row + 1) * course - 2, size, 2);
   }
-  speckle(c, size, 52, 0.05);
+  speckle(c, 52, 0.05);
   return canvas;
 }
 
@@ -137,7 +129,7 @@ function shingle(size: number) {
 function flat(size: number) {
   const [canvas, c] = canvasOf(size, '#e9e7e2');
   const r = rng(61);
-  speckle(c, size, 62, 0.06, 3);
+  speckle(c, 62, 0.06, 3);
   for (let i = 0; i < 9; i++) {
     const x = r() * size;
     const y = r() * size;
@@ -465,7 +457,7 @@ export function makeCityLook(aniso: number, modern: boolean, detail: boolean): C
   const module = (name: keyof typeof MODULES) => {
     const draw = (isLit: boolean) => {
       const [canvas, c] = canvasOf(size, isLit ? '#000000' : '#f1eee8');
-      if (!isLit && name !== 'curtain') speckle(c, size, 70 + name.length, 0.05);
+      if (!isLit && name !== 'curtain') speckle(c, 70 + name.length, 0.05);
       MODULES[name](c, size, isLit);
       return canvas;
     };

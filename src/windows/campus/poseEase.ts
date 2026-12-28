@@ -12,7 +12,7 @@
    Anyone who wasn't drawn last frame just is how they are. */
 
 import { Act, type Person } from './crowdSim';
-import { motionClock, type PoseLike } from './npcMotion';
+import { motionClock, type Limb, type PoseLike } from './npcMotion';
 
 type State = {
   frame: number;
@@ -32,18 +32,28 @@ const N = 20;
 const states = new WeakMap<Person, State>();
 const now = new Float64Array(N);
 
-function each(o: PoseLike, f: (v: number, i: number) => number) {
-  let i = 0;
-  for (const l of [o.legL, o.legR, o.armL, o.armR]) {
-    l.rx = f(l.rx, i++);
-    l.rz = f(l.rz, i++);
-    l.bend = f(l.bend, i++);
-    l.end = f(l.end, i++);
-  }
-  o.nod = f(o.nod, i++);
-  o.turn = f(o.turn, i++);
-  o.lean = f(o.lean, i++);
-  o.lift = f(o.lift, i++);
+function readLimb(l: Limb, i: number) {
+  now[i] = l.rx;
+  now[i + 1] = l.rz;
+  now[i + 2] = l.bend;
+  now[i + 3] = l.end;
+}
+/** A pose, into `now` */
+function read(o: PoseLike) {
+  readLimb(o.legL, 0);
+  readLimb(o.legR, 4);
+  readLimb(o.armL, 8);
+  readLimb(o.armR, 12);
+  now[16] = o.nod;
+  now[17] = o.turn;
+  now[18] = o.lean;
+  now[19] = o.lift;
+}
+function addLimb(l: Limb, off: Float64Array, i: number, k: number) {
+  l.rx += off[i] * k;
+  l.rz += off[i + 1] * k;
+  l.bend += off[i + 2] * k;
+  l.end += off[i + 3] * k;
 }
 
 /** How long the going over takes (s) */
@@ -72,7 +82,7 @@ export function easePose(w: Person, o: PoseLike, dt: number, down = 0) {
   const gait = w.gait > 0.15 && !w.fall ? 1 : 0;
   const phone = w.kind === 'walk' && w.pause > 0;
   const move = w.play?.move ?? '';
-  each(o, (v, i) => (now[i] = v));
+  read(o);
   let st = states.get(w);
   if (!st) states.set(w, (st = { frame: -10, gait, react: w.react, move, phone, was: new Float64Array(N), off: new Float64Array(N), k: 1, T: 0.26 }));
   if (st.frame < motionClock.frame - 1) {
@@ -101,5 +111,13 @@ export function easePose(w: Person, o: PoseLike, dt: number, down = 0) {
   const left = 1 - st.k * st.k * (3 - 2 * st.k);
   const off = st.off;
   // (the last two are the body's tip and height)
-  each(o, (v, i) => v + off[i] * left * (i >= N - 2 ? 1 - Math.min(1, down * 4) : 1));
+  const whole = left * (1 - Math.min(1, down * 4));
+  addLimb(o.legL, off, 0, left);
+  addLimb(o.legR, off, 4, left);
+  addLimb(o.armL, off, 8, left);
+  addLimb(o.armR, off, 12, left);
+  o.nod += off[16] * left;
+  o.turn += off[17] * left;
+  o.lean += off[18] * whole;
+  o.lift += off[19] * whole;
 }

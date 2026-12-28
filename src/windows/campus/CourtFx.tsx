@@ -16,6 +16,7 @@ import { tennis, tennisAim, tennisToWorld } from './tennisGame';
 import { floorAt } from './world';
 import { Contrail } from './contrail';
 import type { PlayerState } from './runner';
+import { sendOnly } from './sendOnly';
 
 const RED = '#e8253b';
 const BLUE = '#3d7bd8';
@@ -305,9 +306,7 @@ export function CourtFx({ player }: { player: React.RefObject<PlayerState> }) {
     }
 
     if (!match.on && !tennis.on) k.trail.push(0, -1000, 0, 0);
-    k.rings.count = n;
-    k.rings.instanceMatrix.needsUpdate = true;
-    if (k.rings.instanceColor) k.rings.instanceColor.needsUpdate = true;
+    sendOnly(k.rings, n);
     for (const [key, sp] of k.tags) if (!seen.has(key)) sp.visible = false;
     (k.trail.mesh.material as THREE.MeshBasicMaterial).color.set(trailColour || '#ffffff');
     // (twice as wide, a spiked ball's)

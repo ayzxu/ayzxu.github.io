@@ -1,9 +1,10 @@
-/* Up through somebody, and up through them again (ladder.ts): for as long as you like, and all the way down after. */
+/* Up through somebody, and up through them again (ladder.ts): each in time for the next, and all the way down after. */
 import { afterEach, describe, expect, it } from 'vitest';
 import { askBlow, brawl } from '../brawl';
 import type { Blow } from '../brawlPose';
-import type { Person } from '../crowdSim';
-import { SKY, isRung, ladder } from '../ladder';
+import { knockPerson } from '../crowdSim';
+import { kame } from '../kame';
+import { isRung, ladder } from '../ladder';
 import type { PlayerState } from '../runner';
 import { groundAt, solidAt } from '../world';
 import { DT, clearRing, frame, ring, stand } from './fightRing';
@@ -17,7 +18,6 @@ const press = (s: PlayerState) => {
   askBlow();
 };
 const up = (s: PlayerState) => s.y - groundAt(s.x, s.z);
-const middle = (w: Person) => w.y + w.hop + 0.2;
 type Thrown = { blow: Blow; at: number };
 /** On for `t` (s), and what was thrown in it */
 function on(s: PlayerState, t: number, each?: (f: number) => void): Thrown[] {
@@ -32,78 +32,82 @@ function on(s: PlayerState, t: number, each?: (f: number) => void): Thrown[] {
   }
   return out;
 }
-/** A punch, and then Jump, with the button down all the while: up you both go */
-function start(seed: number) {
-  const { s, them } = ring(seed);
+/** A press, and let go of */
+const tap = (s: PlayerState) => {
   press(s);
-  on(s, 0.5);
+  on(s, 0.05);
+  s.keys.delete('Mouse0');
+};
+/** A punch, then Jump, kept held: up you both go, and up through them the first time */
+function start(seed: number, x?: { x: number; z: number; y: number }) {
+  const { s, them } = ring(seed);
+  if (x) {
+    Object.assign(s, x);
+    stand(s, them[0], 1);
+  }
+  tap(s);
+  on(s, 0.16);
+  s.keys.add('Space');
   s.jump = true;
+  on(s, 0.02);
+  until(s, () => brawl.blow === 'rise' && brawl.t > 0.3);
   return { s, w: them[0] };
 }
+function until(s: PlayerState, is: () => boolean, most = 2) {
+  for (let t = 0; t < most && !is(); t += DT) frame(s);
+}
+/** And up through them, so many times, each pressed this far into the one before (s) */
+function climb(s: PlayerState, times: number, at = 0.3, each?: () => void) {
+  const thrown: Thrown[] = [];
+  for (let i = 0; i < times; i++) {
+    if (isRung(brawl.blow)) until(s, () => !isRung(brawl.blow) || !brawl.on || brawl.t >= at);
+    const { n } = ladder;
+    tap(s);
+    until(s, () => ladder.n > n || ladder.bumped || !s.airborne, 1);
+    if (ladder.n > n) thrown.push({ blow: brawl.blow, at: i });
+    each?.();
+  }
+  return thrown;
+}
 
-describe('held', () => {
-  it('goes up, and up: out over the top of them every time, and never down again on the way', () => {
+describe('in time', () => {
+  it('goes up, and up: out over the top of them every time', () => {
     for (const seed of [1, 2, 3]) {
       const { s, w } = start(seed);
-      let [most, dips, apart, under, over] = [0, 0, 0, 0, 0];
-      let { n } = ladder;
-      const thrown = on(s, 14, () => {
-        if (!ladder.n) return;
-        most = Math.max(most, up(s));
-        dips = Math.max(dips, most - up(s));
+      let [apart, most] = [0, 0];
+      const thrown = climb(s, 14, 0.3, () => {
         apart = Math.max(apart, Math.hypot(w.x - s.x, w.z - s.z));
-        // (from under them …)
-        if (ladder.n !== n && middle(w) - s.y > 0.4) under++;
-        n = ladder.n;
-        // (… to over them)
-        if (brawl.on && isRung(brawl.blow) && brawl.t > 0.27 && brawl.t < 0.29 && s.y > middle(w)) over++;
+        most = Math.max(most, up(s));
       });
-      const rungs = thrown.filter((b) => isRung(b.blow));
-      expect(rungs.length).toBeGreaterThan(24);
+      expect(ladder.n, `seed ${seed}`).toBe(14);
       // (one and then the other)
-      rungs.forEach((b, i) => expect(b.blow).toBe(i % 2 ? 'burner' : 'twist'));
-      expect(under).toBe(rungs.length);
-      expect(over).toBeGreaterThanOrEqual(rungs.length - 1);
-      expect(most).toBeGreaterThan(70);
-      expect(dips).toBeLessThan(0.15);
+      thrown.forEach((b, i) => expect(b.blow).toBe(i % 2 ? 'burner' : 'twist'));
+      expect(most).toBeGreaterThan(30);
       expect(apart).toBeLessThan(1.8);
-      expect(brawl.count).toBeGreaterThan(55);
-      expect(brawl.called).toBe('Leaving orbit');
+      expect(brawl.called).toBe('Is that a plane?');
       clearRing();
     }
   });
 
-  it('as high as it goes, and that’s the end of it: a heel, and back down', () => {
-    const { s } = start(4);
-    let top = 0;
-    const thrown = on(s, 40, () => (top = Math.max(top, up(s))));
-    expect(top).toBeGreaterThan(SKY);
-    expect(top).toBeLessThan(SKY + 15);
-    expect(thrown.filter((b) => b.blow === 'meteor').length).toBeGreaterThan(0);
-    expect(s.airborne).toBe(false);
-  });
-
   it('it goes the way you’re holding, if you’re holding one along with Jump', () => {
     const { s, w } = start(5);
-    on(s, 1.5);
-    const [x, z] = [s.x, s.z];
-    s.keys.add('Space');
     s.keys.add('KeyW');
-    on(s, 3);
-    expect(ladder.n).toBeGreaterThan(6);
+    const [x, z] = [s.x, s.z];
+    climb(s, 8);
+    expect(ladder.n).toBe(8);
     const along = -Math.sin(s.yaw) * (s.x - x) - Math.cos(s.yaw) * (s.z - z);
     expect(along).toBeGreaterThan(3);
     expect(Math.hypot(w.x - s.x, w.z - s.z)).toBeLessThan(2.2);
   });
-});
 
-describe('let go of', () => {
-  it('there’s a heel, and it brings them all the way down; and you, on one knee', () => {
+  it('away and punch is a heel, and it brings them all the way down; and you, on one knee', () => {
     const { s, w } = start(6);
-    on(s, 3);
-    const high = up(s);
-    expect(high).toBeGreaterThan(9);
-    s.keys.clear();
+    climb(s, 6);
+    expect(up(s)).toBeGreaterThan(9);
+    until(s, () => brawl.t >= 0.3);
+    s.keys.delete('Space');
+    s.keys.add('KeyS');
+    tap(s);
     let fast = 0;
     let you = Infinity;
     let they = Infinity;
@@ -120,52 +124,60 @@ describe('let go of', () => {
     expect(ladder.fell).toBeGreaterThan(9);
     expect(ladder.n).toBe(0);
   });
-  it('after only one or two, there isn’t', () => {
-    const { s } = start(7);
-    on(s, 0.7);
-    expect(ladder.n).toBe(1);
-    s.keys.clear();
-    expect(on(s, 3).some((b) => b.blow === 'meteor')).toBe(false);
-    expect(s.airborne).toBe(false);
-  });
 });
 
-describe('a press at a time', () => {
-  const tap = (s: PlayerState) => {
+describe('it’s to be earned', () => {
+  it('held on to, nothing comes of it', () => {
+    const { s } = start(1);
     press(s);
-    on(s, 0.05);
-    s.keys.delete('Mouse0');
-  };
-  it('goes on just the same, and there’s time to be late', () => {
-    for (const [gap, seed] of [[0.18, 1], [0.4, 2], [0.75, 3]] as const) {
-      const { s, them } = ring(seed);
-      tap(s);
-      on(s, 0.16);
-      s.jump = true;
-      on(s, 0.35);
-      for (let i = 0; i < Math.round(6 / (gap + 0.05)); i++) {
-        tap(s);
-        on(s, gap);
-      }
-      expect(ladder.n, `${gap} s apart`).toBeGreaterThan(5);
-      expect(up(s), `${gap} s apart`).toBeGreaterThan(14);
-      expect(them[0].limp).not.toBeNull();
+    on(s, 4);
+    expect(ladder.n).toBeLessThan(2);
+    expect(s.airborne && kame.phase === 'off').toBe(false);
+  });
+  it('too soon, or too late, and that’s all there is of it', () => {
+    for (const at of [0.12, 0.52]) {
+      const { s } = start(2);
+      climb(s, 3);
+      expect(ladder.n).toBe(3);
+      climb(s, 5, at);
+      expect(ladder.n, `${at}`).toBeLessThan(5);
+      on(s, 6);
+      expect(s.airborne).toBe(false);
       clearRing();
     }
   });
-  it('and away and punch is the heel', () => {
-    const { s } = ring(8);
-    tap(s);
-    on(s, 0.16);
-    s.jump = true;
-    on(s, 0.35);
-    for (let i = 0; i < 6; i++) {
-      tap(s);
-      on(s, 0.2);
+  it('nor by pressing as fast as you can', () => {
+    let best = 0;
+    for (const seed of [1, 2, 3, 4]) {
+      const { s } = start(seed);
+      for (let i = 0; i < 40; i++) {
+        tap(s);
+        on(s, 0.05);
+        best = Math.max(best, ladder.n);
+      }
+      clearRing();
     }
-    s.keys.add('KeyS');
-    askBlow();
-    expect(on(s, 0.6).map((b) => b.blow)).toEqual(['meteor']);
+    expect(best).toBeLessThan(2);
+  });
+  it('and there’s less time for it, the more it’s been', () => {
+    const { s } = start(3);
+    climb(s, 2, 0.4);
+    expect(ladder.n).toBe(2);
+    climb(s, 12, 0.28);
+    const { n } = ladder;
+    expect(n).toBeGreaterThan(10);
+    climb(s, 2, 0.4);
+    expect(ladder.n).toBeLessThan(n + 2);
+  });
+  it('and it’s only out of the uppercut: a neutral air’s a neutral air', () => {
+    const { s, them } = ring(6);
+    knockPerson(them[0], 0.1, 0.1, true, false, 'kick', 9);
+    on(s, 0.25);
+    s.jump = true;
+    on(s, 0.12);
+    tap(s);
+    expect(on(s, 1).some((b) => isRung(b.blow))).toBe(false);
+    expect(ladder.n).toBe(0);
   });
 });
 
@@ -173,14 +185,13 @@ describe('not', () => {
   it('in your own eyes, or with the jetpack on, or at somebody who’s stood there', () => {
     const real = start(9);
     brawl.real = true;
-    expect(on(real.s, 4).some((b) => isRung(b.blow))).toBe(false);
+    expect(climb(real.s, 3).some((b) => isRung(b.blow))).toBe(false);
     clearRing();
     brawl.real = false;
 
     const jet = start(9);
-    on(jet.s, 0.2);
     jet.s.jet.equipped = true;
-    expect(on(jet.s, 3).some((b) => isRung(b.blow))).toBe(false);
+    expect(climb(jet.s, 3).some((b) => isRung(b.blow))).toBe(false);
     jet.s.jet.equipped = false;
     clearRing();
 
@@ -189,7 +200,7 @@ describe('not', () => {
     s.jump = true;
     on(s, 0.17);
     s.keys.add('Space');
-    askBlow();
+    tap(s);
     on(s, 0.05);
     expect(brawl.blow).toBe('uair');
   });
@@ -201,18 +212,15 @@ describe('not', () => {
     while (!solidAt(x, g + ceiling, z)) ceiling += 0.1;
     expect(ceiling).toBeGreaterThan(5);
     expect(ceiling).toBeLessThan(9);
-    const { s, them } = ring(10);
-    Object.assign(s, { x, z, y: g });
-    stand(s, them[0], 1);
-    press(s);
-    on(s, 0.5);
-    s.jump = true;
+    const { s } = start(10, { x, z, y: g });
     let head = 0;
     let rungs = 0;
-    on(s, 3, () => {
-      head = Math.max(head, s.y - g + 1.8);
+    const look = () => {
+      if (brawl.on && isRung(brawl.blow)) head = Math.max(head, s.y - g + 1.8);
       rungs = Math.max(rungs, ladder.n);
-    });
+    };
+    climb(s, 6, 0.3, look);
+    on(s, 3, look);
     expect(rungs).toBeGreaterThan(0);
     // (not over and over, against it)
     expect(rungs).toBeLessThan(4);

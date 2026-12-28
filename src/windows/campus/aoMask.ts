@@ -18,6 +18,7 @@ export function leftOutOfAO(o: THREE.Object3D): boolean {
   if (((o as THREE.Mesh).geometry as THREE.InstancedBufferGeometry | undefined)?.isInstancedBufferGeometry) return true;
   const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
   if (!m) return false;
-  const all = Array.isArray(m) ? m : [m];
-  return all.length > 0 && all.every((x) => (x.transparent && !x.depthWrite) || (x as THREE.ShaderMaterial).isShaderMaterial);
+  if (!Array.isArray(m)) return seeThrough(m);
+  return m.length > 0 && m.every(seeThrough);
 }
+const seeThrough = (x: THREE.Material) => (x.transparent && !x.depthWrite) || !!(x as THREE.ShaderMaterial).isShaderMaterial;

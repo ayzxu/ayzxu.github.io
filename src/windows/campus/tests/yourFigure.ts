@@ -3,6 +3,7 @@
    tests that ask where your hands really were. */
 import * as THREE from 'three';
 import { arena } from '../arena';
+import { filmYou } from '../film';
 import { makeYourBody, yourLegsTo } from '../lawnBody';
 import { flowPose, gaitSpeed, makeFlow, resetFlow } from '../poseFlow';
 import { animateRunner, buildRunner, freshPose, poseArena, type RunnerAnim } from '../runner';
@@ -49,6 +50,7 @@ export function yourFigure() {
       anim.phase = (Math.PI * 2 * (body.feet.phase + 0.25)) % (Math.PI * 2);
       run = body.feet.run;
       putHands(rig, grip, you, dt);
+      filmYou(rig);
       rig.root.updateMatrixWorld(true);
       for (let i = 0; i < 2; i++) {
         rig.hands[i].getWorldPosition(palm[i]);
@@ -108,6 +110,8 @@ export function yourHooper() {
         graspFlight(rig, f, arena.dunk, you.x, you.y, you.z, you.facing, arena.size, null, match.replay ? undefined : has?.shift);
         sayHands(rig);
       }
+      filmYou(rig);
+      rig.root.updateMatrixWorld(true);
       for (let i = 0; i < 2; i++) rig.hands[i].getWorldPosition(palm[i]);
       rig.body.getWorldPosition(hips);
     },

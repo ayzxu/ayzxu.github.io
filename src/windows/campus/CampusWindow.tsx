@@ -16,7 +16,7 @@
    filtering), the view (field of view, bobbing, brightness, vignette,
    sharpness) and the controls (mouse sensitivity, inverted look). */
 
-import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useId, useRef, useState, useSyncExternalStore } from 'react';
+import { Fragment, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { Canvas } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useSettings } from '../../lib/settings';
@@ -164,6 +164,7 @@ import { GuideCard } from './GuideCard';
 import { CAR_BLURB, isCarBody } from './sportsCars';
 import { carSpot, fits } from './carPark';
 import { CarDash } from './CarHud';
+import { WindowFront } from '../../lib/windowFront';
 
 /** A field of view as the lens that gives it on a full-frame camera */
 const lens = (fov: number) => `${Math.round(12 / Math.tan((fov * Math.PI) / 360))} mm`;
@@ -539,6 +540,17 @@ function KickHud({ touch, onChange }: { touch: boolean; onChange: () => void }) 
 
 export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: WindowId) => void } = {}) {
   const { theme } = useSettings();
+  // (once something's been in front of it for a moment, and not for a click on its way past)
+  const front = useContext(WindowFront);
+  const [behind, setBehind] = useState(false);
+  useEffect(() => {
+    if (front) return;
+    const t = window.setTimeout(() => setBehind(true), 1200);
+    return () => {
+      window.clearTimeout(t);
+      setBehind(false);
+    };
+  }, [front]);
   const graphics = useCampusGraphics();
   const reducedMotion = useMedia('(prefers-reduced-motion: reduce)');
   // the phone layout (stick, pad, the actions in a menu): for a finger, and
@@ -2694,11 +2706,16 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: Win
         shadows="percentage"
         dpr={dpr}
         gl={{ antialias: false, powerPreference: 'high-performance', stencil: false }}
+        onCreated={({ gl }) => {
+          // (asking the card how each shader went has everything wait for it to be made: that's for us, not for whoever's playing)
+          gl.debug.checkShaderErrors = import.meta.env.DEV;
+        }}
         camera={{ fov: graphics.fov, near: 0.25, far: 3200, position: [0, 30, 0] }}
       >
         <BootWatch boot={boot} ground={standing} />
-        <QualityWatch boot={boot} />
+        <QualityWatch boot={boot} behind={behind} />
         <CampusScene
+          behind={behind}
           theme={theme}
           graphics={graphics}
           reducedMotion={reducedMotion}

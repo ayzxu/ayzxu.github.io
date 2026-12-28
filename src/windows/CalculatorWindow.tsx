@@ -2,6 +2,8 @@
    calculator with %, ± and full keyboard support. Styled 1-bit to match. */
 
 import { useEffect, useRef, useState } from 'react';
+import { isCompactIcons } from '../lib/windowBounds';
+import { useViewport } from '../hooks/useViewport';
 
 type Op = '+' | '-' | '*' | '/';
 
@@ -47,6 +49,7 @@ function Key({
 }
 
 export default function CalculatorWindow() {
+  const phone = isCompactIcons(useViewport());
   const rootRef = useRef<HTMLDivElement>(null);
   const [display, setDisplay] = useState('0');
 
@@ -177,7 +180,7 @@ export default function CalculatorWindow() {
         <Key label="." onPress={() => inputDigit('.')} />
         <Key label="=" onPress={equals} />
       </div>
-      <p className="win-meta calc-hint">Keyboard works too.</p>
+      {!phone && <p className="win-meta calc-hint">Keyboard works too.</p>}
     </div>
   );
 }

@@ -9,6 +9,7 @@
    you hold a ball is a shot, and before Crowd, so the players' spots are
    set before the crowd moves. */
 
+import { filmBall } from './film';
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
@@ -33,6 +34,7 @@ import type { PlayerState } from './runner';
 import { yourBall } from './contact';
 import { sfx } from './sfx';
 import { sim, stepOf } from './sim';
+import { sendOnly } from './sendOnly';
 
 /** By a court you could start a game on: which kind */
 export type NearCourt = 'hoops' | 'tennis' | 'volley' | 'spike' | 'penalty' | null;
@@ -529,14 +531,13 @@ export function Ballgames({ player, onNearCourt }: { player: React.RefObject<Pla
       // (the little spikeball drawn a size up, so it can be followed in flight)
       tmp.p.set(b.x, b.y, b.z);
       if (b.shift) tmp.p.set(b.x + b.shift[0], b.y + b.shift[1], b.z + b.shift[2]);
+      filmBall(b, tmp.p.x, tmp.p.y, tmp.p.z);
       tmp.m.compose(tmp.p, b.q, tmp.s.setScalar(b.kind === 'spike' ? b.r * SPIKE_SHOWN : b.r));
       if (b.squash && Math.abs(b.squash.k) > 0.003) flatten(tmp.m, b.squash);
       m.setMatrixAt(i, tmp.m);
     }
     for (const k of KINDS) {
-      const m = parts.meshes[k];
-      m.count = Math.min(MAX, n[k]);
-      m.instanceMatrix.needsUpdate = true;
+      sendOnly(parts.meshes[k], Math.min(MAX, n[k]));
     }
   });
 

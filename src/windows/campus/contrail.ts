@@ -13,6 +13,8 @@ export class Contrail {
   private readonly col: Float32Array;
   private head = 0;
   private count = 0;
+  /** how many have been laid since the last with anything to see in it */
+  private dark = 0;
   private readonly n: number;
   private readonly geometry: THREE.BufferGeometry;
   private readonly material: THREE.MeshBasicMaterial;
@@ -55,6 +57,7 @@ export class Contrail {
     this.pts[i * 3 + 1] = y;
     this.pts[i * 3 + 2] = z;
     this.lit[i] = bright;
+    this.dark = bright > 0 ? 0 : this.dark + 1;
     this.head = (i + 1) % this.n;
     this.count = Math.min(this.n, this.count + 1);
   }
@@ -62,6 +65,11 @@ export class Contrail {
   /** Rebuild the ribbon, `width` across, flat to the camera at `eye` */
   update(eye: THREE.Vector3, width: number) {
     const { n, pts, lit, pos, col } = this;
+    // (as many dark ones laid as it's long: there's nothing of it left)
+    if (this.dark >= n || this.count < 2) {
+      this.mesh.visible = false;
+      return;
+    }
     let any = false;
     for (let k = 0; k < n; k++) {
       // k = 0 is the newest

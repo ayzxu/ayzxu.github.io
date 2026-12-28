@@ -19,6 +19,7 @@ import { arena, type ArenaFlight, type ArenaPose } from './arena';
 import type { Ball } from './ballPhysics';
 import type { Person } from './crowdSim';
 import { setMove, type Move } from './fieldPlay';
+import { endFilm, film, filmLast, newFilm, wipe, type Film } from './film';
 import { heldBy } from './npcMotion';
 import { sim } from './sim';
 
@@ -64,6 +65,8 @@ type Frame = {
   moves: (Move | null)[];
   styles: (typeof arena.dunk | undefined)[];
   extra: Float64Array;
+  /** and how they all came out, as they were drawn (film.ts) */
+  film: Film;
 };
 
 export type ReplayOpts = {
@@ -123,6 +126,7 @@ export function makeReplay(o: ReplayOpts) {
     moves: Array.from({ length: o.cast }, () => null),
     styles: Array.from({ length: o.cast }, () => undefined),
     extra: new Float64Array(o.extra ?? 0),
+    film: newFilm(o.cast),
   });
 
   /** the frame just played: kept or not, it's the one a replay cuts in at and ends on */
@@ -132,6 +136,8 @@ export function makeReplay(o: ReplayOpts) {
       game's clock, and you (where, which way, how fast over the ground, off it) */
   function record(clock: number, x: number, y: number, z: number, facing: number, speed: number, air: boolean) {
     if (st.on) return;
+    // (this one isn't, unless it is)
+    film.taking = null;
     Object.assign(now, { clock, x, y, z, facing, speed, air });
     const n = tape.length;
     if (n && clock - tape[n - 1].t < GAP) return;
@@ -200,6 +206,13 @@ export function makeReplay(o: ReplayOpts) {
       s.styles[j] = p.style;
     }
     o.keep?.(s.extra);
+    // (for them to be drawn, and put on it as they are)
+    wipe(s.film);
+    if (!arena.early) filmLast(s.film);
+    film.taking = s.film;
+    film.cast = o.cast;
+    film.who = o.who;
+    film.ball = b;
     tape.push(s);
   }
 
@@ -207,9 +220,12 @@ export function makeReplay(o: ReplayOpts) {
   function show(a: Frame, b: Frame, k: number, last = false) {
     const ball = o.ball();
     if (ball) {
-      ball.x = mix(a.ball[0], b.ball[0], k);
-      ball.y = mix(a.ball[1], b.ball[1], k);
-      ball.z = mix(a.ball[2], b.ball[2], k);
+      // (where it was drawn, if that's known)
+      const [fa, fb] = [a.film.ball, b.film.ball];
+      const at = (i: number) => mix(fa[0] ? fa[i + 1] : a.ball[i], fb[0] ? fb[i + 1] : b.ball[i], k);
+      ball.x = at(0);
+      ball.y = at(1);
+      ball.z = at(2);
       ball.wx = a.ball[6];
       ball.wy = a.ball[7];
       ball.wz = a.ball[8];
@@ -298,11 +314,19 @@ export function makeReplay(o: ReplayOpts) {
       if (a.styles[j] !== undefined) p.style = a.styles[j];
     }
     o.put?.(a.extra, b.extra, last ? 0 : k);
+    film.from = last ? null : a.film;
+    film.to = last ? null : b.film;
+    film.k = k;
+    Object.assign(film.mine, { from: film.from, to: film.to, k });
   }
 
-  /** From `from` on the game's clock (or as far back as there is) to now. False: not enough kept to be worth showing */
-  function start(from: number, least = 0.8): boolean {
+  /** From `from` on the game's clock (or as far back as there is) to now; `you`: with you as you were, and not only what you were doing. False: not enough kept to be worth showing */
+  function start(from: number, least = 0.8, you = true): boolean {
     if (st.on) return false;
+    film.taking = null;
+    film.you = you;
+    film.cast = o.cast;
+    film.who = o.who;
     // (the frame just played is the one it ends on, exactly: kept now if it wasn't)
     if (tape.length && now.clock > tape[tape.length - 1].t) keep(now.clock, now.x, now.y, now.z, now.facing, now.speed, now.air);
     const n = tape.length;
@@ -342,6 +366,7 @@ export function makeReplay(o: ReplayOpts) {
     liveFlight = null;
     shown = null;
     tape.length = 0;
+    endFilm();
     sim.rate = 1;
   }
 
@@ -360,6 +385,14 @@ export function makeReplay(o: ReplayOpts) {
     const a = tape[st.i];
     const b = tape[st.i + 1];
     show(a, b, Math.max(0, Math.min(1, (st.t - a.t) / Math.max(1e-6, b.t - a.t))));
+    if (!arena.early && dt > 1e-4) {
+      // (you've been posed already, this frame: what you're to be is for the next, so it's as you'll be by then)
+      const t = Math.min(st.end, st.t + dt);
+      let i = st.i;
+      while (i + 2 < n && tape[i + 1].t <= t) i++;
+      const [c, d] = [tape[i], tape[i + 1]];
+      Object.assign(film.mine, { from: c.film, to: d.film, k: Math.max(0, Math.min(1, (t - c.t) / Math.max(1e-6, d.t - c.t))) });
+    }
     return true;
   }
 
@@ -374,6 +407,7 @@ export function makeReplay(o: ReplayOpts) {
     shown = null;
     tape.length = 0;
     now.clock = -1;
+    endFilm();
   }
 
   return { st, record, start, step, stop, repose, drop, frames: () => tape.length };

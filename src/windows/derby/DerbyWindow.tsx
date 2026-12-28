@@ -273,6 +273,10 @@ export default function DerbyWindow() {
         shadows="percentage"
         dpr={dpr}
         gl={{ antialias: false, powerPreference: 'high-performance', stencil: false }}
+        onCreated={({ gl }) => {
+          // (asking the card how each shader went has everything wait for it to be made: that's for us, not for whoever's playing)
+          gl.debug.checkShaderErrors = import.meta.env.DEV;
+        }}
         camera={{ fov: graphics.fov, near: 0.2, far: 1500, position: [0, 80, 0] }}
       >
         <DerbyScene race={race} theme={theme} graphics={graphics} still={still} volume={volume} hud={hud} onCue={onCue} assist={assist} />

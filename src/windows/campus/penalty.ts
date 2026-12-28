@@ -2095,4 +2095,4 @@ function placeCamera(dt: number) {
 }
 
 /** (for the tests, and PenaltyFx) the kick as it stands */
-export const penaltyNow = () => ({ ...now, ball: fly, real: cast.ball, keeper: cast.keeper, takers: cast.takers, you, replay: tape.st });
+export const penaltyNow = () => ({ ...now, tape: clock, ball: fly, real: cast.ball, keeper: cast.keeper, takers: cast.takers, you, replay: tape.st });

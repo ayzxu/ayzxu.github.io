@@ -150,6 +150,12 @@ export function nearClear(p: V3, forward: V3, right: V3, up: V3, near: number, f
   return true;
 }
 
+/** How far off the furthest corner of its near plane is */
+export const nearReach = (near: number, fov: number, aspect: number) => {
+  const hh = Math.tan((fov * Math.PI) / 360);
+  return near * Math.sqrt(1 + hh * hh * (1 + aspect * aspect));
+};
+
 const NEARS = [NEAR, 0.18, 0.13, 0.09, NEAR_MIN];
 
 /**

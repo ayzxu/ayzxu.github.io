@@ -33,6 +33,8 @@ import { gradeNow, photo } from './photo';
 import { leftOutOfAO } from './aoMask';
 import { GAIN, HdrScreen } from './hdr';
 import { drawnAt, keepScale, keeper, keptScale } from './keepUp';
+import { settle } from './settled';
+import { byKind, warmer } from './warmUp';
 
 /** A photo asked for: the frame just drawn, read before the browser shows
     (and clears) it */
@@ -48,8 +50,37 @@ export type Finish = { vignette: number; sharpness: number };
 
 /* --- Modern --------------------------------------------------------------------- */
 
+const HIDDEN: THREE.Object3D[] = [];
+/** Everything that's left out, put out of sight and noted (whatever's in something that's left out goes with it) */
+function look(o: THREE.Object3D, hidden: THREE.Object3D[], eye: THREE.Vector3) {
+  if (!o.visible) return;
+  if (leftOutOfAO(o) || (o as THREE.Line).isLine || outOfReach(o as THREE.Mesh, eye)) {
+    o.visible = false;
+    hidden.push(o);
+    return;
+  }
+  const { children } = o;
+  for (let i = 0; i < children.length; i++) look(children[i], hidden, eye);
+}
+/** Creases are so fine from this far off (m) that they're let go of, till by here there are none; and what's all of it further off
+    than that isn't drawn for them. (It was all drawn over again, a city's worth of it to the horizon) */
+const CREASED = 130;
+const PLAIN = 210;
+const middle = new THREE.Vector3();
+/** Whether all there is of it's too far away for that. (Only what's the one thing in the one place: there's no telling with instances) */
+function outOfReach(o: THREE.Mesh, eye: THREE.Vector3): boolean {
+  if (!o.isMesh || (o as unknown as THREE.InstancedMesh).isInstancedMesh || o.children.length) return false;
+  const round = o.geometry.boundingSphere;
+  if (!round || !(round.radius >= 0)) return false;
+  const e = o.matrixWorld.elements;
+  middle.copy(round.center).applyMatrix4(o.matrixWorld);
+  const size = Math.sqrt(Math.max(e[0] * e[0] + e[1] * e[1] + e[2] * e[2], e[4] * e[4] + e[5] * e[5] + e[6] * e[6], e[8] * e[8] + e[9] * e[9] + e[10] * e[10]));
+  return middle.distanceTo(eye) - round.radius * size > PLAIN;
+}
+
 /** GTAO, minus whatever leftOutOfAO says has no solid surface to shade with */
 class CampusAO extends GTAOPass {
+  private readonly eye = new THREE.Vector3();
   /** (its own going over of the whole scene, for the points and the lines in it: they've been left out by then) */
   _overrideVisibility() {}
   render(
@@ -59,26 +90,22 @@ class CampusAO extends GTAOPass {
     deltaTime: number,
     maskActive: boolean,
   ) {
-    const hidden: THREE.Object3D[] = [];
-    // (whatever's in something that's left out goes with it)
-    const look = (o: THREE.Object3D) => {
-      if (!o.visible) return;
-      if (leftOutOfAO(o) || (o as THREE.Line).isLine) {
-        o.visible = false;
-        hidden.push(o);
-      } else for (const c of o.children) look(c);
-    };
-    look(this.scene);
+    const hidden = HIDDEN;
+    look(this.scene, hidden, this.eye.setFromMatrixPosition(this.camera.matrixWorld));
     // (where everything is, and what there is of it to see, was worked out a moment ago for the picture itself)
     const was = this.scene.matrixWorldAutoUpdate;
     this.scene.matrixWorldAutoUpdate = false;
     drawing.again = true;
+    // (it's all the one material here: what's of a kind together, or it's another program from one thing to the next)
+    renderer.setOpaqueSort(byKind);
     try {
       super.render(renderer, writeBuffer, readBuffer, deltaTime, maskActive);
     } finally {
       drawing.again = false;
+      renderer.setOpaqueSort(null as unknown as Parameters<typeof renderer.setOpaqueSort>[0]);
       this.scene.matrixWorldAutoUpdate = was;
-      hidden.forEach((o) => (o.visible = true));
+      for (const o of hidden) o.visible = true;
+      hidden.length = 0;
     }
   }
 }
@@ -261,7 +288,7 @@ export function ModernEffects({ quality, light, finish, hdr = false, fog = null,
       // them in: from San Francisco's hills it came out as stripes across the bay)
       ao.gtaoMaterial.fragmentShader = ao.gtaoMaterial.fragmentShader.replace(
         'ao = pow(ao, scale);',
-        'ao = mix(pow(ao, scale), 1.0, smoothstep(250.0, 1100.0, -viewPos.z));',
+        `ao = mix(pow(ao, scale), 1.0, smoothstep(${CREASED.toFixed(1)}, ${PLAIN.toFixed(1)}, -viewPos.z));`,
       );
       composer.addPass(ao);
     }
@@ -306,6 +333,12 @@ export function ModernEffects({ quality, light, finish, hdr = false, fog = null,
     const ao = Math.min(quality.ao * dpr, 1);
     chain.ao?.setSize(Math.round(size.width * ao), Math.round(size.height * ao));
   }, [chain, size, gl, quality]);
+
+  // only what's moved is worked out, where it is
+  useEffect(() => settle(scene), [scene]);
+
+  // whatever's not been drawn yet, got ready for when it is
+  const warm = useMemo(() => warmer(gl, scene, camera, chain.composer.drawn), [gl, scene, camera, chain]);
 
   // as sharp as it can be and still keep up (and no fewer than half the page's own pixels, however it struggles)
   const keep = useMemo(() => {
@@ -392,6 +425,7 @@ export function ModernEffects({ quality, light, finish, hdr = false, fog = null,
     u.uFade.value = grade.fade;
     u.uGrain.value = grade.grain;
     u.uSeed.value = (u.uSeed.value + 17.13) % 1000;
+    warm.step();
     gl.shadowMap.needsUpdate = true;
     chain.composer.render(delta);
     on?.show();
@@ -485,6 +519,8 @@ export function OneBitEffects({ finish }: { finish: Finish }) {
     pass.material.uniforms.uRes.value.set(w, h);
     pass.material.uniforms.uCell.value = Math.max(2, Math.round(2 * dpr));
   }, [gl, size, pass]);
+
+  useEffect(() => settle(scene), [scene]);
 
   useFrame(() => {
     const cam = camera as THREE.PerspectiveCamera;

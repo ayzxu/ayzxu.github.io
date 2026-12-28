@@ -11,7 +11,7 @@
 import * as THREE from 'three';
 import raw from '../../data/campus.json';
 import { sfx } from './sfx';
-import { addBlock, blockTop } from './blocks';
+import { addBlock, blockTop, blocksNear } from './blocks';
 import { BOOTHS, WHEEL, WHEEL_DECK, boothCorners, wheelPoint } from './carnival';
 import { smoothTerrain } from './terrain';
 import { clearRoadways, dressRoads, settleBridges } from './pathsTidy';
@@ -103,11 +103,21 @@ function points(flat: number[]): [number, number][] {
 }
 
 function inRing(x: number, z: number, ring: [number, number][]): boolean {
+  // (asked thousands of times a frame: taken apart by hand, with nothing made on the way, it's most of a megabyte
+  // a frame less to clear up after)
   let inside = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [xi, zi] = ring[i];
-    const [xj, zj] = ring[j];
+  const n = ring.length;
+  if (!n) return false;
+  let p = ring[n - 1];
+  let xj = p[0];
+  let zj = p[1];
+  for (let i = 0; i < n; i++) {
+    p = ring[i];
+    const xi = p[0];
+    const zi = p[1];
     if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+    xj = xi;
+    zj = zi;
   }
   return inside;
 }
@@ -119,7 +129,9 @@ function toSegment(x: number, z: number, ax: number, az: number, bx: number, bz:
   const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
   // one shared answer, read straight away by every caller: this runs for
   // every person and car every frame, and a new object each time added up
-  SEGMENT.d = Math.hypot(ax + dx * t - x, az + dz * t - z);
+  const ox = ax + dx * t - x;
+  const oz = az + dz * t - z;
+  SEGMENT.d = Math.sqrt(ox * ox + oz * oz);
   SEGMENT.t = t;
   return SEGMENT;
 }
@@ -129,8 +141,11 @@ const SEGMENT = { d: 0, t: 0 };
 const NONE: readonly never[] = Object.freeze([]);
 
 /** A cell's key as a number (strings made for every lookup were most of
-    the cost of the ground-height checks run for everyone each frame) */
-const cellKey = (gx: number, gz: number) => (gx + 0x400000) * 0x800000 + (gz + 0x400000);
+    the cost of the ground-height checks run for everyone each frame), and
+    a small one: past thirty bits, a number's a thing of its own to be made
+    for every lookup. It comes round again after 32768 cells, which even
+    of the smallest is a couple of hundred kilometres */
+const cellKey = (gx: number, gz: number) => ((gx & 0x7fff) << 15) | (gz & 0x7fff);
 
 /** A spatial hash: things listed under every cell their box touches */
 function grid<T>(cell: number) {
@@ -170,8 +185,7 @@ function grid<T>(cell: number) {
     },
     /** Everything filed in any cell within `reach` of a point (an item can
         turn up twice; fine for `some`) */
-    around(x: number, z: number, reach: number): T[] {
-      const out: T[] = [];
+    around(x: number, z: number, reach: number, out: T[] = []): T[] {
       if (!sane(x, z, reach)) return out;
       for (let gx = Math.floor((x - reach) / cell); gx <= Math.floor((x + reach) / cell); gx++) {
         for (let gz = Math.floor((z - reach) / cell); gz <= Math.floor((z + reach) / cell); gz++) {
@@ -1219,23 +1233,57 @@ export function buildingGeometry(list: Building[] = BUILDINGS, origin?: [number,
 const buildingGrid = grid<Building>(40);
 for (const b of BUILDINGS) buildingGrid.add(b, ...b.box);
 
-const contains = (b: Building, x: number, z: number) =>
-  x >= b.box[0] && x <= b.box[2] && z >= b.box[1] && z <= b.box[3] && inRing(x, z, b.ring) && !b.holes.some((h) => inRing(x, z, h));
+function contains(b: Building, x: number, z: number): boolean {
+  const { box, holes } = b;
+  if (x < box[0] || x > box[2] || z < box[1] || z > box[3] || !inRing(x, z, b.ring)) return false;
+  for (let i = 0; i < holes.length; i++) if (inRing(x, z, holes[i])) return false;
+  return true;
+}
+/** Whether there's a building there, at that height */
+function inBuilding(x: number, y: number, z: number): boolean {
+  const near = buildingGrid.at(x, z);
+  for (let i = 0; i < near.length; i++) {
+    const b = near[i];
+    if (y >= b.bottom && contains(b, x, z) && y <= topOf(b, x, z)) return true;
+  }
+  return false;
+}
 
 /** The building a point stands in, if any (a courtyard doesn't count) */
 export function buildingAt(x: number, z: number): Building | null {
-  return buildingGrid.at(x, z).find((b) => contains(b, x, z)) ?? null;
+  const near = buildingGrid.at(x, z);
+  for (let i = 0; i < near.length; i++) if (contains(near[i], x, z)) return near[i];
+  return null;
 }
 
 /** Whether a point in space is inside any building, or underground */
 export function solidAt(x: number, y: number, z: number): boolean {
-  return y < groundAt(x, z) || y < blockTop(x, z) || buildingGrid.at(x, z).some((b) => y >= b.bottom && y <= topOf(b, x, z) && contains(b, x, z));
+  return y < groundAt(x, z) || y < blockTop(x, z) || inBuilding(x, y, z);
+}
+
+/** Whether there's certainly nothing solid within `r` of a point (no more than a metre or so): a quick look, that saves a long one.
+    It's never wrong to say so; that there isn't, only means it has to be looked into */
+export function openAt(x: number, y: number, z: number, r: number): boolean {
+  if (y - groundAt(x, z) < r * 2.4 || blocksNear(x, z, r) || buildingsNear(x, z, r)) return false;
+  return y - r >= Math.max(groundAt(x - r, z - r), groundAt(x + r, z - r), groundAt(x - r, z + r), groundAt(x + r, z + r));
+}
+/** Whether any building's box comes within `r` of a point (which is no more than half as far as one of their squares is across) */
+function buildingsNear(x: number, z: number, r: number): boolean {
+  for (let i = -1; i <= 1; i += 2)
+    for (let j = -1; j <= 1; j += 2) {
+      const near = buildingGrid.at(x + i * r, z + j * r);
+      for (let k = 0; k < near.length; k++) {
+        const { box } = near[k];
+        if (x > box[0] - r && x < box[2] + r && z > box[1] - r && z < box[3] + r) return true;
+      }
+    }
+  return false;
 }
 
 /** Whether a point in space is in something with sides to run into: a
     building, or a tier or a ramp too far over it to be floor (ragdoll.ts) */
 export function wallAt(x: number, y: number, z: number): boolean {
-  return blockTop(x, z) > y + 0.2 || buildingGrid.at(x, z).some((b) => y >= b.bottom && y <= topOf(b, x, z) && contains(b, x, z));
+  return blockTop(x, z) > y + 0.2 || inBuilding(x, y, z);
 }
 
 /* --- Roads, paths and bridges ------------------------------------------------- */
@@ -1447,6 +1495,86 @@ const CAP = 8;
 /** Kinds of surface in a ribbon's `aPath` attribute */
 export const PATH_KIND = { walk: 0, road: 1, deck: 2 } as const;
 
+/** How long the bits are that a stretch is cut into to lie on the ground (m), and how far over it they are at the least */
+const BIT = 0.9;
+const CLEAR = 0.05;
+/**
+ * A stretch of path that the ground comes up through somewhere along it, cut
+ * into short ones that go up over it. Its corners are over the ground, but it's straight from one end to
+ * the other and the ground isn't, so on a bank the lawn came up through the edge of it in ragged
+ * bites. (Most of them are clear of it, and are left whole.)
+ */
+function laid(s: Strip): Strip[] {
+  const len = Math.hypot(s.bx - s.ax, s.bz - s.az);
+  if (s.bridge || len < BIT * 1.5) return [s];
+  const [ux, uz] = [(s.bx - s.ax) / len, (s.bz - s.az) / len];
+  const [nx, nz] = [-uz, ux];
+  // (as it's drawn: each corner over the ground, and flat between them)
+  const corner = (x: number, z: number, y: number) => Math.max(y, groundAt(x, z) + 0.1);
+  const [max, maz] = s.ma ?? [nx, nz];
+  const [mbx, mbz] = s.mb ?? [nx, nz];
+  const h = s.half;
+  const [a1, a0] = [corner(s.ax + max * h, s.az + maz * h, s.ya), corner(s.ax - max * h, s.az - maz * h, s.ya)];
+  const [b1, b0] = [corner(s.bx + mbx * h, s.bz + mbz * h, s.yb), corner(s.bx - mbx * h, s.bz - mbz * h, s.yb)];
+  let through = false;
+  const looks = Math.ceil(len / 1.4);
+  for (let i = 0; i <= looks && !through; i++) {
+    const t = i / looks;
+    const [e0, e1] = [a0 + (b0 - a0) * t, a1 + (b1 - a1) * t];
+    for (let j = -2; j <= 2; j++) {
+      const across = (j / 2) * h;
+      const y = e0 + ((e1 - e0) * (j + 2)) / 4;
+      if (groundAt(s.ax + ux * len * t + nx * across, s.az + uz * len * t + nz * across) > y - 0.01) {
+        through = true;
+        break;
+      }
+    }
+  }
+  if (!through) return [s];
+  // (not so near an end that's mitred that one side of the bit would be turned inside out)
+  const lean = (m?: [number, number]) => (m ? Math.abs(m[0] * ux + m[1] * uz) * h : 0) + 0.15;
+  const [from, to] = [lean(s.ma), len - lean(s.mb)];
+  const cuts = [0];
+  const n = Math.ceil(len / BIT);
+  for (let i = 1; i < n; i++) {
+    const d = (i / n) * len;
+    if (d > from && d < to) cuts.push(d);
+  }
+  cuts.push(len);
+  const [ja, jb] = [s.ja ?? 99, s.jb ?? 99];
+  /** the ribbon's height at a cut: its own, or over the highest there is across it */
+  const top = (d: number) => {
+    const [x, z] = [s.ax + ux * d, s.az + uz * d];
+    let y = s.ya + ((s.yb - s.ya) * d) / len;
+    // (its edges see to themselves: it's the middle of it that has to be told)
+    for (const j of [-0.5, 0, 0.5]) y = Math.max(y, groundAt(x + nx * h * j, z + nz * h * j) + CLEAR);
+    return y;
+  };
+  const out: Strip[] = [];
+  for (let i = 1; i < cuts.length; i++) {
+    const [p, q] = [cuts[i - 1], cuts[i]];
+    const [first, last] = [i === 1, i === cuts.length - 1];
+    out.push({
+      ...s,
+      ax: s.ax + ux * p,
+      az: s.az + uz * p,
+      bx: s.ax + ux * q,
+      bz: s.az + uz * q,
+      ya: first ? s.ya : top(p),
+      yb: last ? s.yb : top(q),
+      at: s.at + p,
+      ma: first ? s.ma : undefined,
+      mb: last ? s.mb : undefined,
+      ends: (first ? (s.ends ?? 0) & 1 : 0) | (last ? (s.ends ?? 0) & 2 : 0),
+      cap: (first ? (s.cap ?? 0) & 1 : 0) | (last ? (s.cap ?? 0) & 2 : 0),
+      ja: ja + ((jb - ja) * p) / len,
+      jb: ja + ((jb - ja) * q) / len,
+    });
+  }
+  return out;
+}
+
+
 /** The surfaces of roads, paths and bridge decks, as ribbons, with a kerb
     down each side of the ones on the ground. Each vertex carries `aPath`:
     metres across from the middle (signed), metres along its path, the
@@ -1464,7 +1592,7 @@ export function pathGeometry(palette: PathPalette, strips: Strip[] = STRIPS, ori
   const idx: number[] = [];
   let n = 0;
   // roads first, then walks on top of them where they cross
-  const ordered = [...strips].sort((a, b) => Number(b.road) - Number(a.road));
+  const ordered = (strips === STRIPS ? strips.flatMap(laid) : [...strips]).sort((a, b) => Number(b.road) - Number(a.road));
   const kerbs: { s: Strip; side: number; c: THREE.Color; kind: number; nx: number; nz: number; len: number }[] = [];
   for (const s of ordered) {
     // (a road's bridge is a road: asphalt and paint, as the street either side of it)
@@ -1514,7 +1642,8 @@ export function pathGeometry(palette: PathPalette, strips: Strip[] = STRIPS, ori
         const [ux, uz] = e === 1 ? [-(s.bx - s.ax) / len, -(s.bz - s.az) / len] : [(s.bx - s.ax) / len, (s.bz - s.az) / len];
         const turn = e === 1 ? 1 : -1;
         const centre = n++;
-        pos.push(x, y, z);
+        // (over the ground as it is there, as the rest of it is)
+        pos.push(x, Math.max(y, groundAt(x, z) + CLEAR), z);
         att.push(0, along, h, kind);
         road.push(-1, one);
         col.push(c.r, c.g, c.b);
@@ -1523,7 +1652,7 @@ export function pathGeometry(palette: PathPalette, strips: Strip[] = STRIPS, ori
           const t = (k / CAP) * Math.PI;
           // (cos along the +side's way across, sin out past the end)
           const [dx, dz] = [nx * Math.cos(t) + ux * Math.sin(t), nz * Math.cos(t) + uz * Math.sin(t)];
-          pos.push(x + dx * h, y, z + dz * h);
+          pos.push(x + dx * h, Math.max(y, groundAt(x + dx * h, z + dz * h) + CLEAR), z + dz * h);
           att.push(0, along, h, kind);
           road.push(-1, one);
           col.push(c.r, c.g, c.b);
@@ -1682,7 +1811,10 @@ for (const a of data.areas) {
 /** Whether the map has grass here (the green of the ground mask, below):
     level open ground that isn't is paving, bare as it looks on the map */
 export function onGrass(x: number, z: number): boolean {
-  return !inPark(x, z, 0.5) && lawnGrid.at(x, z).some((ring) => inRing(x, z, ring));
+  if (inPark(x, z, 0.5)) return false;
+  const near = lawnGrid.at(x, z);
+  for (let i = 0; i < near.length; i++) if (inRing(x, z, near[i])) return true;
+  return false;
 }
 
 export function lotGeometry(palette: { parking: THREE.Color; plaza: THREE.Color }): THREE.BufferGeometry {
@@ -1780,42 +1912,61 @@ export function bareFloorAt(x: number, z: number, y = Infinity): { y: number; de
   // keep them: everything on it is set down on the floor as it is.) On the
   // ground, on a bridge, and on the pavement:
   const hills = x < CORE.minX || x > CORE.maxX || z < CORE.minZ || z > CORE.maxZ;
-  const ends = [-Infinity, -Infinity, -Infinity];
-  const beside = [false, false, false];
-  for (const s of stripGrid.at(x, z)) {
-    const { d, t } = toSegment(x, z, s.ax, s.az, s.bx, s.bz);
+  // (three of each, one after another and not in a list: this is asked for everybody and every car, every frame)
+  let end0 = -Infinity;
+  let end1 = -Infinity;
+  let end2 = -Infinity;
+  let beside0 = false;
+  let beside1 = false;
+  let beside2 = false;
+  const strips = stripGrid.at(x, z);
+  for (let i = 0; i < strips.length; i++) {
+    const s = strips[i];
+    const seg = toSegment(x, z, s.ax, s.az, s.bx, s.bz);
+    const { d, t } = seg;
     const top = s.ya + (s.yb - s.ya) * t;
     const end = hills && (t <= 0 || t >= 1);
     if (d > s.half) {
       if (!s.kerb || d >= s.half + s.kerb) continue;
       const up = pavementTop(top, ground, (d - s.half) / s.kerb);
-      if (end) ends[2] = Math.max(ends[2], up);
+      if (end) end2 = Math.max(end2, up);
       else {
         paved = Math.max(paved, up);
-        beside[2] = true;
+        beside2 = true;
       }
       continue;
     }
     if (s.road && !s.bridge) inRoad = true;
     if (s.bridge && top > y + STEP) continue;
-    const k = s.bridge ? 1 : 0;
     if (end) {
-      ends[k] = Math.max(ends[k], top);
+      if (s.bridge) end1 = Math.max(end1, top);
+      else end0 = Math.max(end0, top);
       continue;
     }
-    beside[k] = true;
+    if (s.bridge) beside1 = true;
+    else beside0 = true;
     if (top <= floor) continue;
     floor = top;
     deck = s.bridge && top > ground + 1;
   }
-  for (const k of [0, 1])
-    if (!beside[k] && ends[k] > floor) {
-      floor = ends[k];
-      deck = k === 1 && floor > ground + 1;
-    }
-  if (!beside[2]) paved = ends[2];
+  if (!beside0 && end0 > floor) {
+    floor = end0;
+    deck = false;
+  }
+  if (!beside1 && end1 > floor) {
+    floor = end1;
+    deck = floor > ground + 1;
+  }
+  if (!beside2) paved = end2;
   if (!inRoad && paved > floor) floor = paved;
-  if (floor < ground + LOT_LIFT && lotGrid.at(x, z).some((ring) => inRing(x, z, ring))) floor = ground + LOT_LIFT;
+  if (floor < ground + LOT_LIFT) {
+    const lots = lotGrid.at(x, z);
+    for (let i = 0; i < lots.length; i++)
+      if (inRing(x, z, lots[i])) {
+        floor = ground + LOT_LIFT;
+        break;
+      }
+  }
   // a stand's tier, if it's no more than a step up (blocks.ts)
   const tier = blockTop(x, z);
   if (tier > floor && tier <= y + STEP) {
@@ -1944,18 +2095,28 @@ export function clearOfBuildings(x: number, z: number, r: number, y: number): bo
   if (!Number.isFinite(x + z + r + y)) return false;
   // (as far as anyone can go: the campus, and whatever regions there's ground for beyond it)
   if (!within(BOUNDS, x, z, 5) && !REGIONS.some((r) => within(r, x, z, 5))) return false;
+  // (nothing with a side to it anywhere near, which is how it is nearly always)
+  if (!blocksNear(x, z, r) && !buildingsNear(x, z, r)) return true;
   for (let a = -1; a < 8; a++) {
-    const px = a < 0 ? x : x + Math.cos((a / 8) * Math.PI * 2) * r;
-    const pz = a < 0 ? z : z + Math.sin((a / 8) * Math.PI * 2) * r;
-    if (buildingGrid.at(px, pz).some((b) => b.bottom < y + 2 && contains(b, px, pz) && topOf(b, px, pz) > y + 0.5)) return false;
+    const px = a < 0 ? x : x + RING[a][0] * r;
+    const pz = a < 0 ? z : z + RING[a][1] * r;
+    const near = buildingGrid.at(px, pz);
+    for (let i = 0; i < near.length; i++) {
+      const b = near[i];
+      if (b.bottom < y + 2 && contains(b, px, pz) && topOf(b, px, pz) > y + 0.5) return false;
+    }
     if (blockTop(px, pz) > y + 0.5) return false;
   }
   return true;
 }
 
+const AROUND: Post[] = [];
 /** The post a body of radius r with its feet at y overlaps, if any */
 export function postAt(x: number, z: number, r: number, y: number): Post | null {
-  for (const p of postGrid.around(x, z, r)) {
+  AROUND.length = 0;
+  postGrid.around(x, z, r, AROUND);
+  for (let i = 0; i < AROUND.length; i++) {
+    const p = AROUND[i];
     if (!p.broken && p.top > y + 0.15 && Math.hypot(p.x - x, p.z - z) < p.r + r) return p;
   }
   return null;

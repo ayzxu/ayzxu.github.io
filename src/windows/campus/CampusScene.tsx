@@ -37,7 +37,7 @@ import {
   postAt,
   smash,
   regionAt,
-  solidAt,
+  openAt, solidAt,
   standAt,
   terrainGeometry,
   STYLES,
@@ -80,7 +80,7 @@ import { pondering } from './chessNet';
 import { bodyOf, HumanCrowd, limbsOf, loadHumans, withHair, type HumanSet } from './humans';
 import { FITS, HAIRS, type Baked, type Closet } from './closet';
 import { airSteer, HOP_WINDOW, strafeGain } from './hop';
-import { ballClear, cameraFits, cameraRoom, CAM_CLEAR, nearFor, shoulder, viewSides } from './camera';
+import { ballClear, cameraFits, cameraRoom, CAM_CLEAR, NEAR, NEAR_MIN, nearFor, nearReach, shoulder, viewSides } from './camera';
 import { feetOn } from './terrain';
 import { flightPitch, foldWings, GLIDE_MIN_HEIGHT, openWings, stepGlide } from './glide';
 import { WingTrail } from './wingTrail';
@@ -106,6 +106,7 @@ import { onSnow, SNOW_MARK } from './snowy';
 import { along, boardingAt, dismount, stepRide, syncRider, type RideInput } from './drive';
 import { splash } from './splash';
 import { replays } from './replay';
+import { filmYou } from './film';
 import { feelOf, handOn, headOver, offBoard, poseSkater } from './skatePose';
 import { Skatepark } from './SkateparkScene';
 import { inPark } from './skatepark';
@@ -185,6 +186,7 @@ import {
 import { CONIFER, CROWN_KINDS, CROWN_SHAPES, TREE_DETAIL, bareCrown, barkPatch, coniferCrown, foliagePatch, leafyCrown, trunkGeometry } from './trees';
 import { DOWN, eyesFrom, hold, letGo, nearYou, newStance, standAstride, stepStance, WITH } from './ownBody';
 import { useBeforeDrawing } from './beforeDrawing';
+import { sendOnly } from './sendOnly';
 import { inSquares, CulledInstances, SHADOW_ONLY_LAYER, shadowFrustum, shadowLight, viewFrustum } from './instanceCull';
 import {
   QUALITY,
@@ -207,6 +209,7 @@ import { ModernEffects, OneBitEffects } from './Effects';
 import { NightSky } from './NightSkyScene';
 import { softSky } from './softSky';
 import { FrameCap } from './FrameCap';
+import { capFor } from './frameCap';
 import { useHdrCan } from './hdr';
 import { CampusLife } from './CampusLifeScene';
 import { grassHeldDown } from './campusLife';
@@ -263,6 +266,8 @@ export type HudEls = {
 };
 
 type SceneProps = {
+  /** there's another window in front of it */
+  behind?: boolean;
   theme: Theme;
   graphics: CampusGraphics;
   reducedMotion: boolean;
@@ -297,6 +302,7 @@ type SceneProps = {
 const SCENERY_REACH = 3600;
 
 export default function CampusScene({
+  behind = false,
   theme,
   graphics,
   reducedMotion,
@@ -321,6 +327,7 @@ export default function CampusScene({
 }: SceneProps) {
   const modern = theme === 'modern';
   const quality = QUALITY[graphics.quality];
+  const cap = capFor(graphics.fpsCap, behind);
   // the season where you are: the worlds set down away from the campus can
   // have a climate of their own (no snow in San Jose). Looked up a couple of
   // times a second; it only changes when you travel.
@@ -429,9 +436,9 @@ export default function CampusScene({
       <Sound player={player} garage={garage} light={light} volume={volume} />
       <Buskers hud={hud} volume={volume * graphics.music} />
       <Anisotropy level={graphics.aniso} modern={modern} garage={garage} />
-      <FrameCap cap={graphics.fpsCap} />
+      <FrameCap cap={cap} />
       {modern ? (
-        <ModernEffects quality={quality} light={light} finish={finish} hdr={graphics.hdr && hdr === 'yes'} fog={climate === 'bay' && graphics.seaFog ? graphics.time : null} still={reducedMotion} adapts={graphics.adaptive ? graphics.quality : null} cap={graphics.fpsCap} />
+        <ModernEffects quality={quality} light={light} finish={finish} hdr={graphics.hdr && hdr === 'yes'} fog={climate === 'bay' && graphics.seaFog ? graphics.time : null} still={reducedMotion} adapts={graphics.adaptive ? graphics.quality : null} cap={cap} />
       ) : (
         <OneBitEffects finish={finish} />
       )}
@@ -1105,15 +1112,8 @@ export function Trees({
       mesh.setColorAt(fallN[shape]++, colour.set(leafColour(i, modern, season)));
     }
     if (n || fallTrunks.current!.count) {
-      fallTrunks.current!.count = n;
-      fallTrunks.current!.instanceMatrix.needsUpdate = true;
-      fallTrunks.current!.instanceColor!.needsUpdate = true;
-      fallCrowns.current.forEach((mesh, k) => {
-        if (!mesh) return;
-        mesh.count = fallN[k];
-        mesh.instanceMatrix.needsUpdate = true;
-        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-      });
+      sendOnly(fallTrunks.current!, n);
+      fallCrowns.current.forEach((mesh, k) => mesh && sendOnly(mesh, fallN[k]));
     }
   });
 
@@ -1153,7 +1153,8 @@ export function Trees({
   return (
     <>
       <instancedMesh ref={trunks} args={[trunkGeo, trunkMat, TREES.length]} frustumCulled={false} receiveShadow />
-      <instancedMesh ref={trunksFar} args={[trunkFarGeo, trunkMat, TREES.length]} count={0} frustumCulled={false} receiveShadow />
+      {/* (nor are those far off shaded in their creases: it's finer than anybody could see, and the most there is to draw of anything) */}
+      <instancedMesh ref={trunksFar} args={[trunkFarGeo, trunkMat, TREES.length]} count={0} frustumCulled={false} receiveShadow userData={{ noAO: true }} />
       <instancedMesh
         ref={trunkShadows}
         args={[trunkFarGeo, trunkMat, TREES.length]}
@@ -1188,7 +1189,7 @@ export function Trees({
           count={0}
           frustumCulled={false}
           receiveShadow
-          userData={{ noAO: winter && k !== CONIFER }}
+          userData={{ noAO: true }}
         />
       ))}
       {crownsFar.map((g, k) => (
@@ -1208,7 +1209,7 @@ export function Trees({
           userData={{ noAO: true }}
         />
       ))}
-      <instancedMesh ref={fallTrunks} args={[trunkGeo, trunkMat, FALLING]} count={0} frustumCulled={false} castShadow receiveShadow />
+      <instancedMesh ref={fallTrunks} args={[trunkGeo, trunkMat, FALLING]} count={0} visible={false} frustumCulled={false} castShadow receiveShadow />
       {crowns.map((g, k) => (
         <instancedMesh
           key={`fall${k}`}
@@ -1219,6 +1220,7 @@ export function Trees({
           geometry={g}
           material={crownMat}
           count={0}
+          visible={false}
           frustumCulled={false}
           castShadow={k === CONIFER || !winter || detail.branchShadows}
           receiveShadow
@@ -2181,6 +2183,8 @@ function Runner({
     const what = arena.on ? 'court' : fieldGoal.phase !== 'off' ? (fieldGoal.phase === 'aim' || fieldGoal.phase === 'meter' ? 'line up' : 'kick') : `walk ${throws.current.n}`;
     posed(what, doing.key.startsWith('walk') && what.startsWith('walk') ? 0.075 : doing.key === 'table' || doing.key === 'wheel' ? 0.4 : 0.26);
     if (doing.on && !s.airborne) keepOffFloor(rig, (x, z) => standAt(x, z, feet).y);
+    // (a game that's being kept, or shown again: just how you came out)
+    if (arena.on) filmYou(rig);
     if (s.throwT < 0.3) {
       // (where your throwing hand is, for the snowball in it)
       rig.root.updateMatrixWorld(true);
@@ -2277,6 +2281,7 @@ function fitNear(cam: THREE.PerspectiveCamera, fov: number): number {
   // (the water's surface is as good as a wall to it, from either side)
   const top = surfaceAt(cam.position.x, cam.position.z);
   const under = top !== null && cam.position.y < top;
+  if (top === null && openAt(cam.position.x, cam.position.y, cam.position.z, nearReach(NEAR, fov, cam.aspect) + 0.02)) return NEAR;
   return nearFor(cam.position, camSide.forward, camSide.right, camSide.up, fov, cam.aspect, top === null ? solidAt : (x, y, z) => solidAt(x, y, z) || (y < (surfaceAt(x, z) ?? -1e6)) !== under);
 }
 const hipsAt = new THREE.Vector3();
@@ -2491,11 +2496,13 @@ function chase(camera: THREE.Camera, s: PlayerState, aimY: number, want: number,
   const { x: dx, y: dy, z: dz } = sides.forward;
   const cam = camera as THREE.PerspectiveCamera;
   const at = { x: 0, y: 0, z: 0 };
+  const clear = Math.max(CAM_CLEAR, nearReach(NEAR_MIN, cam.fov, cam.aspect)) + 0.02;
   const fits = (x: number, y: number, z: number) => {
     at.x = x;
     at.y = y;
     at.z = z;
-    return cameraFits(at, sides, cam.fov, cam.aspect, solidAt);
+    // (out in the open, which is nearly always, there's no need to go over it inch by inch)
+    return openAt(x, y, z, clear) || cameraFits(at, sides, cam.fov, cam.aspect, solidAt);
   };
   // (out to the side first, as far as there's room there; then back from that)
   const { x: rx, z: rz } = sides.right;
@@ -3485,7 +3492,7 @@ function Walker({ player, graphics, spec: garageSpec, reducedMotion, onPlace, on
         camAt.x = x;
         camAt.y = y;
         camAt.z = z;
-        return cameraFits(camAt, viewSides(yaw, pitch), cam.fov, cam.aspect, solidAt);
+        return openAt(x, y, z, CAM_CLEAR + 0.1) || cameraFits(camAt, viewSides(yaw, pitch), cam.fov, cam.aspect, solidAt);
       },
     });
     if (easing) {

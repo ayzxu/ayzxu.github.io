@@ -3230,7 +3230,7 @@ function stepDunk(dt: number) {
     S.floored = true;
     setPose('floored');
     arena.shake = Math.max(arena.shake, 0.8);
-    say(pick(['Dunked on!', 'Put on your back!']), 'bad');
+    say(pick(['Six-packed!', 'Right off your chest!']), 'bad');
     return;
   }
   const w = S.slots[d.who].w;
@@ -3242,7 +3242,7 @@ function stepDunk(dt: number) {
   w.vy = 2;
   w.spinRate *= 0.2;
   cryOut(w, 9);
-  if (d.hard && d.who > 1) say(pick(['Dunked on them!', 'Posterized!', 'Put them on the grass!']), 'good');
+  if (d.hard && d.who > 1) say(pick(['Six-packed them!', 'Straight through them!', 'Put them on the grass!']), 'good');
 }
 
 /** This many times over the net and it's a rally to talk about */
@@ -4584,9 +4584,33 @@ function handsOn(how: Hold, x: number, y: number, z: number, w: number, mx: numb
     touchYou(x - ux * 0.04, y - 0.02, z - uz * 0.04, w, false, 0, 0.09);
     t.how = 'fingers';
   }
-  else touchYou(x - ux * R * 0.75, y + R * 0.3, z - uz * R * 0.75, arm, false, -1, undefined, true);
+  else {
+    // (behind it, wherever it is just now: never through it, on the way to where it's going to be)
+    const p = palmOff(x - ux * R * 0.75, y + R * 0.3, z - uz * R * 0.75, ux, uz);
+    touchYou(p[0], p[1], p[2], arm, false, -1, undefined, true);
+  }
   t.exact = true;
 }
+/** A palm going to (x, y, z), on its way through the ball from behind (going (ux, uz)): that, or as near as it gets with the ball where it is */
+function palmOff(x: number, y: number, z: number, ux: number, uz: number): number[] {
+  const b = volley.ball!;
+  let [dx, dy, dz] = [x - b.x, y - b.y, z - b.z];
+  const d = Math.hypot(dx, dy, dz);
+  if (d >= SKIN || volley.replay) return Object.assign(palmAt, [x, y, z]);
+  // (on the side of it that's toward you)
+  const past = dx * ux + dz * uz;
+  if (past > 0) {
+    dx -= 2 * past * ux;
+    dz -= 2 * past * uz;
+  }
+  const l = Math.hypot(dx, dy, dz);
+  if (l < 0.02) [dx, dy, dz] = [-ux * 0.93, 0.37, -uz * 0.93];
+  const k = SKIN / Math.hypot(dx, dy, dz);
+  return Object.assign(palmAt, [b.x + dx * k, b.y + dy * k, b.z + dz * k]);
+}
+const palmAt = [0, 0, 0];
+/** how near the middle of it a hand gets, flat on it and the ball giving (m) */
+const SKIN = R * 0.88;
 /** How far a ball `up` over your feet and `d` off (m) is over what your hands get to: that's how much higher you've to be */
 const overReach = (how: Hold, up: number, d: number, aloft: boolean) => clamp(up - ARM_UP[how] - (arena.tall - AS_TALL) + 0.5 * Math.max(0, Math.min(d, ARM_ROOM[how]) - 0.15), 0, aloft ? 0.36 : TIPTOE);
 /** the way you face, this frame (the scene's sort of yaw) */
@@ -4599,18 +4623,13 @@ function offIt(on: boolean) {
 }
 
 /** Your last touch at `t` on the game's clock: to the ball, on it, and through (from where you are, `mx`, `mz`) */
-function handsOnTouch(t: number, mx: number, mz: number, again = false) {
+function handsOnTouch(t: number, mx: number, mz: number) {
   if (S.touchT < 0) return;
   const since = t - S.touchT;
-  // (shown again, they've to get there too: live, that's been seen to)
-  if (since < 0 ? !again : since > 0.4) return;
+  if (since < 0 || since > 0.4) return;
   const how = S.touchHow;
-  if (since < 0) {
-    handsOn(how, S.touchAt[0], S.touchAt[1], S.touchAt[2], strikeWeight(since, 0.2), mx, mz, how === 'palm' ? whipWeight(since) : undefined);
-    return;
-  }
   goWith(how, S.touchAt, volley.ball!, withIt);
-  handsOn(how, withIt[0], withIt[1], withIt[2], onBall(how, since), mx, mz, undefined, -1, again);
+  handsOn(how, withIt[0], withIt[1], withIt[2], onBall(how, since), mx, mz, undefined, -1, false);
 }
 const withIt = [0, 0, 0];
 
@@ -5421,10 +5440,10 @@ function startReplay() {
   if (S.you < 0 || S.hitT < 0) return;
   // (a block, however late you pressed: slowed down like this, your hands
   // are there for the ball, not on their way up as it's going down)
-  // (and a swing: at its own pace, right through)
-  if (S.touchHow === 'palm' && Math.abs(S.touchT - S.hitT) < 0.05) tape.repose(S.hitT - 0.1, S.hitT, 'spike', (t) => t - S.hitT);
-  if (S.blockT === S.hitT) tape.repose(S.hitT - BLOCK_EARLY - BLOCK_UP, S.hitT, 'block', (t) => Math.min(BLOCK_UP, BLOCK_UP + t - (S.hitT - BLOCK_EARLY)));
-  if (!tape.start(S.hitT - REPLAY_LEAD)) return;
+  // (anything else is just as it was: you, and everybody else, as you were drawn. film.ts)
+  const block = S.blockT === S.hitT;
+  if (block) tape.repose(S.hitT - BLOCK_EARLY - BLOCK_UP, S.hitT, 'block', (t) => Math.min(BLOCK_UP, BLOCK_UP + t - (S.hitT - BLOCK_EARLY)));
+  if (!tape.start(S.hitT - REPLAY_LEAD, undefined, !block)) return;
   // (not enough of it kept to show you going up for it)
   if (S.hitT < tape.st.t0) {
     tape.stop();
@@ -5502,10 +5521,11 @@ function stepReplay(dt: number, you: LawnYou) {
     yourWay = arena.puppet.facing;
     yourFeet = arena.puppet.y - court.y;
   }
-  if (S.blockT !== S.hitT && arena.puppet) handsOnTouch(t, arena.puppet.x, arena.puppet.z, true);
-  offIt(arena.pose === 'spike' && arena.poseT > -0.5);
-  stepLean(dt);
   if (S.blockT === S.hitT) {
+    // (with your eyes on it)
+    arena.eyes = [ball.x, ball.y, ball.z];
+    offIt(false);
+    stepLean(dt);
     handsOnBlock(t);
     const p = arena.puppet;
     if (p) {

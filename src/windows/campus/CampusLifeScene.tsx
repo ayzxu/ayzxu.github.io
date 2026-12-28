@@ -15,6 +15,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { CORNHOLE, THING_MAX, lifeFixtures, stepLife, things, type FixtureKind, type ThingKind } from './campusLife';
 import type { PlayerState } from './runner';
 import { stepOf } from './sim';
+import { sendOnly } from './sendOnly';
 
 type Props = {
   player: React.RefObject<PlayerState>;
@@ -262,10 +263,7 @@ export function CampusLife({ player }: Props) {
       mesh.setColorAt(i, col);
     }
     for (const k of THINGS) {
-      const mesh = moving[k];
-      mesh.count = n[k];
-      mesh.instanceMatrix.needsUpdate = true;
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      sendOnly(moving[k], n[k]);
     }
   });
 

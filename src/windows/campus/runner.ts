@@ -639,6 +639,9 @@ export function buildRunner(): Rig {
     const palm = new THREE.Object3D();
     palm.position.set(0, -FOREARM - 0.07, 0.03);
     a.elbow.add(palm);
+    // (rolled over, it turns about its own length, whichever way it's been bent: so a hand that's been
+    // put on something is still on it. Turned the usual way round, a spike's was a hand's length off the ball)
+    a.elbow.rotation.order = 'XZY';
     return palm;
   });
   /* The turned body is only the stand-in for when the real one can't be had,

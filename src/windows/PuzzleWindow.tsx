@@ -5,6 +5,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { playTileSlide } from '../lib/sounds';
+import { isCompactIcons } from '../lib/windowBounds';
+import { useViewport } from '../hooks/useViewport';
 
 const N = 4;
 const CELLS = N * N;
@@ -73,6 +75,7 @@ function slide(b: Board, cell: number): Board | null {
 }
 
 export default function PuzzleWindow() {
+  const phone = isCompactIcons(useViewport());
   const [board, setBoard] = useState<Board>(shuffled);
   const [moves, setMoves] = useState(0);
   const [won, setWon] = useState(false);
@@ -156,7 +159,7 @@ export default function PuzzleWindow() {
         <button type="button" className="mac-button" onClick={newGame}>
           New Game
         </button>
-        <span className="win-meta">Click a tile in line with the gap.</span>
+        <span className="win-meta">{phone ? 'Tap' : 'Click'} a tile in line with the gap.</span>
       </div>
     </div>
   );

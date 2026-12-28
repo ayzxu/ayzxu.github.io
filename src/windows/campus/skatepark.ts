@@ -286,6 +286,8 @@ const scratch = newSurf();
 
 /** The height of the concrete at a point in the world, or −∞ off the slab
     (blocks.ts asks, for everything that walks, drives or falls on it) */
+/** Whether it's within `r` of a point */
+export const nearPark = (x: number, z: number, r: number) => Math.abs(x - PARK.x) <= REACH_X + r && Math.abs(z - PARK.z) <= REACH_Z + r;
 export function parkTop(x: number, z: number): number {
   if (Math.abs(x - PARK.x) > REACH_X || Math.abs(z - PARK.z) > REACH_Z) return -Infinity;
   const u = parkU(x, z);

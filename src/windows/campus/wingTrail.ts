@@ -123,11 +123,15 @@ export class WingTrail {
     this.count = Math.min(n, this.count + 1);
   }
 
+  /** when there was last any vapour laid */
+  private lastLit = -Infinity;
+
   private lay(i: number, x: number, y: number, z: number, bright: number, now: number, run: number) {
     this.pts[i * 3] = x;
     this.pts[i * 3 + 1] = y;
     this.pts[i * 3 + 2] = z;
     this.lit[i] = bright;
+    if (bright > 0) this.lastLit = now;
     this.born[i] = now;
     this.odo[i] = run;
   }
@@ -136,7 +140,8 @@ export class WingTrail {
   update(eye: THREE.Vector3, width: number, now: number) {
     const { n, pts, lit, born, odo, pos, col, life, peak } = this;
     const count = this.count;
-    if (count < 2) {
+    // (none of it lit for as long as it lasts: there's nothing to it, which is how it is nearly always)
+    if (count < 2 || now - this.lastLit > life) {
       this.mesh.visible = false;
       this.geometry.setDrawRange(0, 0);
       return;

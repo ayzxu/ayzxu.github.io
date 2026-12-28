@@ -270,12 +270,13 @@ const BODY_TONE: Record<Spec['body'], { base: number; span: number; wave: Oscill
 };
 
 /* How loud flying is: the jetpack's roar at full thrust, its whoomph as it
-   lights, and the wind's rush and whistle at speed (about half what they
-   were: flying drowned out everything else) */
-const JET_LOUD = 0.17;
-const IGNITE_LOUD = 0.6;
-const RUSH_LOUD = 0.2;
-const WHISTLE_LOUD = 0.14;
+   lights, and the wind: a breeze, and more of one the higher you are, its rush and
+   whistle at speed. It goes on for as long as you're up there, so it's to be something
+   behind everything else: not as loud as the motorcycle, which it was, and more. (In a
+   car or on a bike the wind's as it always has been: there's an engine over it) */
+const JET_LOUD = 0.05;
+const IGNITE_LOUD = 0.25;
+const WIND = { aloft: { breeze: 0.02, high: 0.025, rush: 0.04, whistle: 0.006, shrill: 6 }, riding: { breeze: 0.025, high: 0.07, rush: 0.2, whistle: 0.14, shrill: 16 } };
 
 class Soundscape {
   readonly synth = new Synth();
@@ -548,16 +549,17 @@ class Soundscape {
     const thrust = s.jet.thrust;
     this.jet.voice.at(s.x, s.y + 1.1, s.z);
     level(this.jet.voice, thrust * JET_LOUD, t, 0.03);
-    param(this.jet.hiss.frequency, 500 + thrust * 2200 * (0.85 + this.synth.rand() * 0.3), t, 0.02);
+    param(this.jet.hiss.frequency, 420 + thrust * 1100 * (0.85 + this.synth.rand() * 0.3), t, 0.02);
 
     /* wind, from how fast the camera moves and how high it is */
     const w = this.wind;
     w.gust = clamp(w.gust + (this.synth.rand() - 0.5) * dt * 1.6, 0.6, 1.4);
     const rush = smooth(this.camSpeed, 3, 40);
-    const breeze = 0.025 + 0.07 * smooth(height, 15, 220);
-    level(w.voice, inside ? 0 : (breeze + rush * RUSH_LOUD) * w.gust, t, 0.12);
-    param(w.band.frequency, 260 + this.camSpeed * 16 + (w.gust - 1) * 120, t, 0.1);
-    level(w.whistleGain, inside ? 0 : smooth(this.camSpeed, 18, 45) * WHISTLE_LOUD, t, 0.2);
+    const loud = s.mode === 'ride' ? WIND.riding : WIND.aloft;
+    const breeze = loud.breeze + loud.high * smooth(height, 15, 220);
+    level(w.voice, inside ? 0 : (breeze + rush * loud.rush) * w.gust, t, 0.12);
+    param(w.band.frequency, 260 + this.camSpeed * loud.shrill + (w.gust - 1) * 120, t, 0.1);
+    level(w.whistleGain, inside ? 0 : smooth(this.camSpeed, 18, 45) * loud.whistle, t, 0.2);
     param(w.whistle.frequency, 700 + this.camSpeed * 18 * w.gust, t, 0.15);
 
     /* the city's hum, the crickets at night, birds by day (not up in the air) */
@@ -849,11 +851,9 @@ class Soundscape {
         break;
       }
       case 'kameGather': {
-        // (a word of it at a time, and it winding up under that, a step further each time)
+        // (it winding up, a step further each time. There was a voice to it, made of the same stuff as the rest of it, and it sounded like it)
         const i = Math.round(ev.power);
         const up = 1 + 0.14 * i;
-        if (i % 2 === 0) sy.burst(o, t, { type: 'highpass', f: 1900, gain: 0.05, attack: 0.001, decay: 0.03 });
-        sy.yell(o, t, 0.12 + 0.015 * i, 118 * (1 + 0.05 * i), (['ka', 'me', 'ha', 'me'] as const)[Math.min(3, i)]);
         sy.tone(o, t, { type: 'sine', f: 90 * up, f2: 190 * up, glide: 0.55, gain: 0.2, attack: 0.12, decay: 0.55 });
         sy.tone(o, t, { type: 'triangle', f: 271 * up, f2: 566 * up, glide: 0.55, gain: 0.05, attack: 0.2, decay: 0.45 });
         sy.burst(o, t, { type: 'bandpass', f: 600 * up, f2: 3400 * up, q: 3, gain: 0.1, attack: 0.35, decay: 0.3 });
@@ -861,7 +861,7 @@ class Soundscape {
         break;
       }
       case 'kame': {
-        // the crack of it going, the roar for as long as it lasts, and you
+        // the crack of it going, and the roar for as long as it lasts
         const long = 1.15 + 1.35 * ev.power;
         const g = 0.75 + 0.5 * ev.power;
         sy.thud(o, t, 1.1 * g, 70, 0.4);
@@ -870,7 +870,6 @@ class Soundscape {
         sy.burst(o, t, { type: 'bandpass', f: 1500, f2: 700, q: 0.7, gain: 0.34 * g, attack: 0.03, decay: long });
         sy.tone(o, t, { type: 'sawtooth', f: 74, f2: 58, glide: long, gain: 0.2 * g, attack: 0.03, decay: long, filter: 620 });
         sy.tone(o, t, { type: 'sine', f: 210, f2: 150, glide: long, gain: 0.12 * g, attack: 0.03, decay: long });
-        sy.yell(o, t + 0.02, 0.17 + 0.05 * ev.power, 128, 'haaa');
         length = long + 1;
         break;
       }

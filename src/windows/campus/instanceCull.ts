@@ -14,6 +14,7 @@
    something simpler (`split`). */
 
 import * as THREE from 'three';
+import { sendOnly } from './sendOnly';
 
 /** Kept apart from the camera's layer (0): seen only by the sun's shadow
     camera (`shadowFrustum` switches it on there) */
@@ -26,6 +27,27 @@ const MARGIN = 1;
     between the one and the other as you stand there */
 const SLACK = 6;
 
+/** how big a square they're filed by (m) */
+const SQUARE = 48;
+/** The six sides of what's to be seen: which way each faces, and how far off it is */
+const PLANES = new Float64Array(24);
+const OUT = 0;
+const IN = 2;
+/** Whether a sphere (x, y, z, r at `o`) is out of it, across an edge of it (1), or in it */
+function within(s: Float32Array, o: number): number {
+  const x = s[o];
+  const y = s[o + 1];
+  const z = s[o + 2];
+  const r = s[o + 3];
+  let all = IN;
+  for (let p = 0; p < 24; p += 4) {
+    const d = PLANES[p] * x + PLANES[p + 1] * y + PLANES[p + 2] * z + PLANES[p + 3];
+    if (d < -r) return OUT;
+    if (d < r) all = 1;
+  }
+  return all;
+}
+
 export class CulledInstances {
   readonly count: number;
   readonly matrices: Float32Array;
@@ -36,6 +58,12 @@ export class CulledInstances {
   private shown = new Map<THREE.InstancedMesh, { list: Int32Array; n: number; dirty: boolean }>();
   /** which of them are far ones just now (1), as `split` left it */
   private far: Uint8Array | null = null;
+  /** the lot of them by which square they're in: where each square's begin in `order` (and where the last one's end), and
+      a sphere round it. There may be thousands of them, and it's the squares that are asked about first: most are all in view, or
+      all out of it. Worked out when it's first wanted, and again if any of them's put somewhere else */
+  private order = new Int32Array(0);
+  private squares: Int32Array | null = null;
+  private round = new Float32Array(0);
 
   constructor(count: number) {
     this.count = count;
@@ -55,6 +83,7 @@ export class CulledInstances {
       this.spheres[j * 4 + 1] = _sphere.center.y;
       this.spheres[j * 4 + 2] = _sphere.center.z;
       this.spheres[j * 4 + 3] = _sphere.radius + MARGIN;
+      this.squares = null;
     }
     this.touch();
   }
@@ -69,18 +98,72 @@ export class CulledInstances {
     for (const s of this.shown.values()) s.dirty = true;
   }
 
+  /** Put into their squares */
+  private file(): Int32Array {
+    if (this.squares) return this.squares;
+    const sp = this.spheres;
+    const bins = new Map<string, number[]>();
+    for (let j = 0; j < this.count; j++) {
+      const k = `${Math.floor(sp[j * 4] / SQUARE)},${Math.floor(sp[j * 4 + 2] / SQUARE)}`;
+      const bin = bins.get(k);
+      if (bin) bin.push(j);
+      else bins.set(k, [j]);
+    }
+    this.order = new Int32Array(this.count);
+    this.round = new Float32Array(bins.size * 4);
+    const from = new Int32Array(bins.size + 1);
+    let n = 0;
+    let i = 0;
+    for (const bin of bins.values()) {
+      let [x0, y0, z0, x1, y1, z1] = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+      for (const j of bin) {
+        this.order[n++] = j;
+        const r = sp[j * 4 + 3];
+        x0 = Math.min(x0, sp[j * 4] - r);
+        y0 = Math.min(y0, sp[j * 4 + 1] - r);
+        z0 = Math.min(z0, sp[j * 4 + 2] - r);
+        x1 = Math.max(x1, sp[j * 4] + r);
+        y1 = Math.max(y1, sp[j * 4 + 1] + r);
+        z1 = Math.max(z1, sp[j * 4 + 2] + r);
+      }
+      this.round.set([(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 2], i * 4);
+      from[++i] = n;
+    }
+    return (this.squares = from);
+  }
+
   /** Sort them into near and far, from a point: `at` (m) is where the one becomes the other */
   split(x: number, y: number, z: number, at: number) {
+    const fresh = !this.far;
     const far = (this.far ??= new Uint8Array(this.count));
     const sp = this.spheres;
-    for (let j = 0; j < this.count; j++) {
-      const dx = sp[j * 4] - x;
-      const dy = sp[j * 4 + 1] - y;
-      const dz = sp[j * 4 + 2] - z;
-      const edge = far[j] ? at - SLACK : at;
-      far[j] = dx * dx + dy * dy + dz * dz > edge * edge ? 1 : 0;
+    const from = this.file();
+    const { round, order } = this;
+    for (let i = 0; i + 1 < from.length; i++) {
+      // (a square that's all of it one or the other: nearly always as it was last time)
+      const d = Math.sqrt((round[i * 4] - x) ** 2 + (round[i * 4 + 1] - y) ** 2 + (round[i * 4 + 2] - z) ** 2);
+      const r = round[i * 4 + 3];
+      if (d - r > at || d + r < at - SLACK) {
+        const all = d - r > at ? 1 : 0;
+        if (fresh || far[order[from[i]]] !== all || far[order[from[i + 1] - 1]] !== all || this.mixed.has(i)) {
+          for (let k = from[i]; k < from[i + 1]; k++) far[order[k]] = all;
+          this.mixed.delete(i);
+        }
+        continue;
+      }
+      this.mixed.add(i);
+      for (let k = from[i]; k < from[i + 1]; k++) {
+        const j = order[k];
+        const dx = sp[j * 4] - x;
+        const dy = sp[j * 4 + 1] - y;
+        const dz = sp[j * 4 + 2] - z;
+        const edge = far[j] ? at - SLACK : at;
+        far[j] = dx * dx + dy * dy + dz * dz > edge * edge ? 1 : 0;
+      }
     }
   }
+  /** the squares that have had some of each in them, since they were last all one or the other */
+  private mixed = new Set<number>();
 
   /** Fill `mesh` with the instances whose bounds meet `frustum` (all of them
       when it's null), or only the near ones of those, or the far (`split`);
@@ -88,31 +171,33 @@ export class CulledInstances {
   fill(mesh: THREE.InstancedMesh, frustum: THREE.Frustum | null, which: 'all' | 'near' | 'far' = 'all'): boolean {
     let s = this.shown.get(mesh);
     if (!s) this.shown.set(mesh, (s = { list: new Int32Array(this.count), n: -1, dirty: true }));
-    const planes = frustum?.planes;
     const sp = this.spheres;
+    const { list } = s;
     let n = 0;
     let same = !s.dirty;
     const far = which === 'all' ? null : this.far;
     const want = which === 'far' ? 1 : 0;
-    for (let j = 0; j < this.count; j++) {
-      if (far && far[j] !== want) continue;
-      if (planes) {
-        const x = sp[j * 4];
-        const y = sp[j * 4 + 1];
-        const z = sp[j * 4 + 2];
-        const r = sp[j * 4 + 3];
-        let inside = true;
-        for (let p = 0; p < 6; p++) {
-          const { normal, constant } = planes[p];
-          if (normal.x * x + normal.y * y + normal.z * z + constant < -r) {
-            inside = false;
-            break;
-          }
-        }
-        if (!inside) continue;
+    const from = this.file();
+    const { round, order } = this;
+    const planes = PLANES;
+    if (frustum)
+      frustum.planes.forEach(({ normal, constant }, p) => {
+        planes[p * 4] = normal.x;
+        planes[p * 4 + 1] = normal.y;
+        planes[p * 4 + 2] = normal.z;
+        planes[p * 4 + 3] = constant;
+      });
+    for (let i = 0; i + 1 < from.length; i++) {
+      // (out of it altogether, in it altogether, or they've each to be asked)
+      const whole = frustum ? within(round, i * 4) : IN;
+      if (whole === OUT) continue;
+      for (let k = from[i]; k < from[i + 1]; k++) {
+        const j = order[k];
+        if (far && far[j] !== want) continue;
+        if (whole !== IN && within(sp, j * 4) === OUT) continue;
+        if (same && (n >= s.n || list[n] !== j)) same = false;
+        list[n++] = j;
       }
-      if (same && (n >= s.n || s.list[n] !== j)) same = false;
-      s.list[n++] = j;
     }
     if (same && n === s.n) return false;
     const mats = mesh.instanceMatrix.array as Float32Array;
@@ -124,15 +209,8 @@ export class CulledInstances {
     }
     s.n = n;
     s.dirty = false;
-    mesh.count = n;
-    mesh.instanceMatrix.clearUpdateRanges();
-    mesh.instanceMatrix.addUpdateRange(0, n * 16);
-    mesh.instanceMatrix.needsUpdate = true;
-    if (mesh.instanceColor) {
-      mesh.instanceColor.clearUpdateRanges();
-      mesh.instanceColor.addUpdateRange(0, n * 3);
-      mesh.instanceColor.needsUpdate = true;
-    }
+    // (none of them to be seen, and it isn't drawn at all)
+    sendOnly(mesh, n);
     return true;
   }
 

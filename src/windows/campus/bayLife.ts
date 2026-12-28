@@ -25,6 +25,7 @@ import { sfx } from './sfx';
 import { APART, berthsAt, edges, hullOf, inside, share, type Berth } from './bayBerths';
 import { floorAt, groundAt, type Building } from './world';
 import type { Chunk, Feature, World } from './outskirts';
+import { sendOnly } from './sendOnly';
 
 export type BayLife = {
   group: THREE.Group;
@@ -125,16 +126,7 @@ class Lots {
     this.n++;
   }
   end() {
-    const { mesh, n } = this;
-    mesh.count = n;
-    mesh.visible = n > 0;
-    if (!n) return;
-    mesh.instanceMatrix.clearUpdateRanges();
-    mesh.instanceMatrix.addUpdateRange(0, n * 16);
-    mesh.instanceMatrix.needsUpdate = true;
-    mesh.instanceColor!.clearUpdateRanges();
-    mesh.instanceColor!.addUpdateRange(0, n * 3);
-    mesh.instanceColor!.needsUpdate = true;
+    sendOnly(this.mesh, this.n);
   }
   dispose() {
     this.geometry.dispose();

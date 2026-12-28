@@ -14,6 +14,7 @@ import type { Lighting } from './graphics';
 import { SNOW } from './materials';
 import { sim } from './sim';
 import { bareFloorAt, floorAt } from './world';
+import { sendOnly } from './sendOnly';
 
 /** Its mesh: rings, so many of its own widths out, and how many sides they've got */
 const RINGS = [0, 0.16, 0.32, 0.47, 0.6, 0.72, 0.83, 0.92, 1, 1.08, 1.17, 1.28, 1.42, 1.6, 1.85, 2.1, CRACKS];
@@ -120,6 +121,9 @@ function groundMaterial(u: Uniforms): THREE.MeshStandardMaterial {
         float there = smoothstep(0.0, 0.3, uOpen);
         float thrown = uDug * (1.0 - smoothstep(1.02, 1.62, far + (lump - 0.5) * 0.75)) + (1.0 - uDug) * (1.0 - smoothstep(0.15, 0.75, far + (lump - 0.5) * 0.7)) * 0.62;
         thrown *= there;
+        // (what's raised is all there: through a gap in it, low down, there was nothing to see but out under the bowl of it,
+        // and through the bottom of the world. Its own edge, that is: the next one's sees to that one's)
+        thrown = max(thrown, 1.1 * smoothstep(0.012, 0.04, vDip + (lump - 0.5) * 0.02) * (1.0 - step(1.36, far)));
         float inside = uDug * (1.0 - step(min(1.0, uOpen / 0.1), far));
         if (inside < 0.5 && fine * 0.85 + 0.1 > thrown && crack * there < 0.5) discard;
         vec3 earth = mix(uEarth, uDry, smoothstep(0.35, 0.8, lump) * 0.75 + 0.25 * smoothstep(0.7, 1.2, far));
@@ -211,7 +215,7 @@ export function CraterFx({ light, still }: { light: React.RefObject<Lighting>; s
         if (o && (o === c || Math.hypot(o.x - c.x, o.z - c.z) < (o.r + c.r) * 1.7)) lay(s.mesh.geometry, o);
       }
       const near = Math.max(0, 1 - Math.hypot(camera.position.x - c.x, camera.position.z - c.z) / 55);
-      if (!still) shake.k = Math.max(shake.k, Math.min(0.95, 0.2 + c.hard / 34) * near);
+      if (!still && !c.burnt) shake.k = Math.max(shake.k, Math.min(0.95, 0.2 + c.hard / 34) * near);
       slot.rocks = Array.from({ length: ROCKS }, (_, i) => {
         const a = (i / ROCKS) * Math.PI * 2 + Math.random() * 0.5;
         const v = (0.9 + Math.random() * 1.3) * Math.sqrt(c.r);
@@ -221,7 +225,9 @@ export function CraterFx({ light, still }: { light: React.RefObject<Lighting>; s
       const far = Math.hypot(camera.position.x - c.x, camera.position.z - c.z);
       if (far > 160) continue;
       const tint = c.soft ? EARTH : DARK;
-      for (let i = 0; i < 70 + 40 * c.r; i++) {
+      // (one of a row of them, the beam going along: some of that each time)
+      const much = c.burnt ? 0.4 : 1;
+      for (let i = 0; i < (70 + 40 * c.r) * much; i++) {
         const a = Math.random() * Math.PI * 2;
         const r = Math.random() ** 0.5 * c.r * 0.9;
         const out = 0.6 + Math.random() * 2.6;
@@ -230,8 +236,8 @@ export function CraterFx({ light, still }: { light: React.RefObject<Lighting>; s
       const puff = (a: number, r: number, out: number, up: number, wide: number, life: number, thick: number) =>
         fx.dust.puff(now, { x: c.x + Math.cos(a) * r, y: c.y + 0.15, z: c.z + Math.sin(a) * r, vx: Math.cos(a) * out, vy: up, vz: Math.sin(a) * out, life, from: wide * 0.35, to: wide, shade: 0.62, thick, rise: 0.25, floor: c.y });
       // out along the ground all round, and up from the middle
-      for (let i = 0; i < 16; i++) puff((i / 16) * 6.283 + Math.random() * 0.3, c.r * 0.8, 3.4 + 1.9 * c.r + Math.random(), 0.35, 0.8 + 0.75 * c.r, 0.9 + 0.35 * c.r * Math.random(), 0.4);
-      for (let i = 0; i < 7; i++) puff(Math.random() * 6.283, c.r * 0.35 * Math.random(), 0.5, 2 + 2.4 * Math.random() * c.r ** 0.5, 0.9 + 0.7 * c.r, 1 + 0.7 * Math.random(), 0.45);
+      for (let i = 0; i < 16 * much; i++) puff((i / (16 * much)) * 6.283 + Math.random() * 0.3, c.r * 0.8, 3.4 + 1.9 * c.r + Math.random(), 0.35, 0.8 + 0.75 * c.r, 0.9 + 0.35 * c.r * Math.random(), 0.4);
+      for (let i = 0; i < 7 * much; i++) puff(Math.random() * 6.283, c.r * 0.35 * Math.random(), 0.5, 2 + 2.4 * Math.random() * c.r ** 0.5, 0.9 + 0.7 * c.r, 1 + 0.7 * Math.random(), 0.45);
     }
     let n = 0;
     for (const s of fx.slots) {
@@ -268,11 +274,7 @@ export function CraterFx({ light, still }: { light: React.RefObject<Lighting>; s
         n++;
       }
     }
-    if (n || fx.rocks.count) {
-      fx.rocks.instanceMatrix.needsUpdate = true;
-      fx.rocks.instanceColor!.needsUpdate = true;
-    }
-    fx.rocks.count = n;
+    sendOnly(fx.rocks, n);
     const L = light.current;
     fx.clods.frame(now, litBy(L));
     fx.dust.frame(now, camera, L.light, fx.lit.copy(L.lightColor).multiplyScalar(L.lightIntensity * 0.3).multiply(fx.c.set('#d9b48c')), fx.shade.copy(L.hemiSky).multiplyScalar(L.hemiIntensity * 0.55).multiply(fx.c), 0);
