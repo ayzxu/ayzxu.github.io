@@ -21,7 +21,7 @@ const DT = 1 / 60;
 
 /** Your game to its end (or `secs` of it): the score */
 export const tally: Record<string, [tried: number, made: number, points: number]> = {};
-export function playHoops(seed: number, who: Player, secs = 900): { us: number; them: number; t: number } {
+export function playHoops(seed: number, who: Player, secs = 900, each?: (s: { x: number; y: number; z: number }, dt: number) => void): { us: number; them: number; t: number } {
   const real = Math.random;
   const h = HOOPS.filter((o) => o.side === 1)[seed % 3];
   const s = initialPlayer();
@@ -248,6 +248,7 @@ export function playHoops(seed: number, who: Player, secs = 900): { us: number; 
     was = now;
     stepBalls(dt, s.x, s.z);
     stepCrowd(dt, s, () => true);
+    each?.(s, DT);
   }
   const out = { us: match.score.us, them: match.score.them, t };
   Math.random = real;

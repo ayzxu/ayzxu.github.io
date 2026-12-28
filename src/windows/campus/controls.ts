@@ -189,6 +189,7 @@ const KEYBOARD: ControlSection[] = [
       { keys: ['Dunks'], what: 'Before a check: click to change your dunk package' },
       { keys: ['Space'], what: 'Jump to block' },
       { keys: ['F', 'Q', 'Space'], what: 'Ball out of bounds or a basket: skip the replay' },
+      { keys: ['V'], what: 'Play it in first person, or from outside. Your view keeps to the rim and the ball by itself; move the mouse and it’s yours, till you leave it be' },
       { keys: ['B'], what: 'Leave the game' },
     ],
   },
@@ -217,6 +218,7 @@ const KEYBOARD: ControlSection[] = [
       { keys: ['W', 'A', 'S', 'D'], what: 'Held as you spike or serve: aim it' },
       { keys: ['F'], what: 'Serve: once to toss, again at the top' },
       { keys: ['Shift'], what: 'Sprint' },
+      { keys: ['V'], what: 'Play it in first person, or from outside. Your view keeps to the ball by itself; move the mouse and it’s yours, till you leave it be' },
       { keys: ['B'], what: 'Leave the game' },
     ],
   },
@@ -430,6 +432,7 @@ const TOUCH: ControlSection[] = [
       { keys: ['Pass'], what: 'Pass, or call for the ball' },
       { keys: ['Jump'], what: 'Jump to block' },
       { keys: ['Shoot', 'Pass'], what: 'Ball out of bounds or a basket: skip the replay' },
+      { keys: ['Drag'], what: 'In first person (Settings, Camera): look round for yourself. Left be, your view keeps to the ball by itself' },
     ],
   },
   {
@@ -466,6 +469,7 @@ const TOUCH: ControlSection[] = [
       { keys: ['Stick'], what: 'Held as you spike or serve: aim it' },
       { keys: ['Hit'], what: 'Serve: once to toss, again at the top' },
       { keys: ['Dash'], what: 'Sprint' },
+      { keys: ['Drag'], what: 'In first person (Settings, Camera): look round for yourself. Left be, your view keeps to the ball by itself' },
     ],
   },
   {

@@ -9,10 +9,12 @@ import { initialPlayer } from '../runner';
 import { sim } from '../sim';
 import { endVolley, joinVolley, startVolley, stepVolley, volley, volleyKeep } from '../volleyGame';
 import { groundAt } from '../world';
+import type { LawnYou } from '../spikeballGame';
 import { restoreRandom, seedRandom } from './seeded';
 import { afterFrame, botFrame, makeBot } from './volleyBot';
 
-export function playVolley(seed: number, smart: boolean): { us: number; them: number; beat: typeof volley.beat } {
+/** (`each`: every frame of it, you as you're stood) */
+export function playVolley(seed: number, smart: boolean, each?: (you: LawnYou, dt: number) => void): { us: number; them: number; beat: typeof volley.beat } {
   seedRandom(seed);
   people.length = balls.length = 0;
   clearTouches();
@@ -37,6 +39,7 @@ export function playVolley(seed: number, smart: boolean): { us: number; them: nu
     if (k) [bot.x, bot.z] = k;
     stepCrowd(dt, s, () => true);
     stepHoopers(dt);
+    each?.(me, dt);
   }
   const { us, them } = volley.score;
   const { beat } = volley;

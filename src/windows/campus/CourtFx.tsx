@@ -11,6 +11,7 @@
 import { useEffect, useMemo } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
+import { courtEyes } from './courtEyes';
 import { arcRadius, match, nameOf, players, sideOf, toWorld, type Who } from './hoopsGame';
 import { tennis, tennisAim, tennisToWorld } from './tennisGame';
 import { floorAt } from './world';
@@ -174,11 +175,15 @@ export function CourtFx({ player }: { player: React.RefObject<PlayerState> }) {
         k.tags.set(key + text + colour, sp);
         k.tagGroup.add(sp);
       }
-      sp.visible = true;
       sp.position.set(x, y, z);
       // never smaller on screen than about 22 px on a 1000 px view, so a
       // far player's name stays readable instead of shrinking to a blot
-      const grow = Math.max(1, onScreen(22, camera.position.distanceTo(tmp.p.set(x, y, z)), fov) / TAG_TALL);
+      const d = camera.position.distanceTo(tmp.p.set(x, y, z));
+      const grow = Math.max(1, onScreen(22, d, fov) / TAG_TALL);
+      // (nor, in your own eyes, all over somebody who's right in front of you: you can see who it is)
+      const shown = courtEyes.on ? THREE.MathUtils.smoothstep(d, 2.8, 4.6) : 1;
+      sp.material.opacity = shown;
+      sp.visible = shown > 0.01;
       sp.scale.set(TAG_TALL * 4 * grow, TAG_TALL * grow, 1);
       seen.add(key + text + colour);
     };
