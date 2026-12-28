@@ -21,6 +21,24 @@ node tools/campus/people-pack.mjs --unpack > raw.bin  # the file as people.py wr
 - **Old pages.** The packed header keeps people.py's header, but each figure's arrays sit under `packed` instead of `lods`. A page built before packing finds no `lods`, so it keeps its simple figures instead of misreading the file.
 - **Reading it back.** `--unpack` reproduces people.py's file: the same arrays at the same offsets. `people.py --lighter` reads the full figures back this way.
 
+## Gardens and trees from the air
+
+`yards.mjs` writes `src/data/campusYards.json`: the lawns and trees the map doesn't have in the streets round the campus, read off the campus's own aerial photograph (`public/campus-aerial.jpg`, from `fetch-aerial.mjs`) at 4 m a pixel. `campus.json` isn't touched.
+
+```sh
+mkdir -p tools/campus/cache
+sips -s format png -z 328 432 public/campus-aerial.jpg --out tools/campus/cache/aerial-4m.png   # a Mac; or ImageMagick's -resize '432x328!'
+node tools/campus/yards.mjs
+```
+
+- **Lawn** is a cell that's green or in shadow in the photograph where the map has nothing at all: no building, road, path, car park, plaza or water, and no lawn or wood of its own.
+- **Trees** stand where the photograph shows a crown (dark and green: the rule `tools/world/build-world.mjs` uses), clear of walls and roads, 7 m or more from each other and from the trees the map has.
+- **The campus's own quads** are left as mapped: the rectangle `world.ts`'s `groundMask` already keeps its gardens out of.
+- **The same PNG gives the same file.** `sips` and ImageMagick scale a little differently, so a cell here and there differs between them.
+- **Checks.** `tests/yards.test.ts` checks that no tree stands in a building or a road or too near another, and that the quads are empty.
+
+Run it again if `campus.json` or the photograph changes.
+
 ## Harness
 
 Both scripts drive the real page, so start the dev server first:

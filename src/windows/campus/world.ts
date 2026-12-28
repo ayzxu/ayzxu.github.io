@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import { Marks, paint } from './groundPaint';
 import { quickNormals } from './quickNormals';
 import raw from '../../data/campus.json';
+import yards from '../../data/campusYards.json';
 import { sfx } from './sfx';
 import { addBlock, blockTop, blocksNear } from './blocks';
 import { BOOTHS, WHEEL, WHEEL_DECK, boothCorners, wheelPoint } from './carnival';
@@ -2125,6 +2126,8 @@ export const TREES: [number, number, number][] = (() => {
   };
   add(data.trees, false);
   add(data.woodTrees, true);
+  // (and the ones the map hasn't, where the photograph shows a crown: tools/campus/yards.mjs)
+  add(yards.trees, false);
   return out;
 })();
 
@@ -2541,6 +2544,26 @@ export function groundMask() {
     b.ring.forEach(([px, pz], i) => (i ? g.lineTo(px, pz) : g.moveTo(px, pz)));
     g.closePath();
     g.stroke();
+  }
+  // and the gardens the photograph shows, where the map has nothing at all
+  // (tools/campus/yards.mjs): each cell a round blob a little bigger than
+  // itself, so a lawn's edge is no staircase. All in one path: filled once,
+  // however many of them lie over each other
+  {
+    const lawn = Uint8Array.from(atob(yards.lawn), (c) => c.charCodeAt(0));
+    const r = yards.cell * 0.82;
+    g.fillStyle = 'rgb(255,255,0)';
+    g.globalCompositeOperation = 'lighten';
+    g.beginPath();
+    for (let k = 0; k < yards.cols * yards.rows; k++) {
+      if (!(lawn[k >> 3] & (1 << (k & 7)))) continue;
+      const x = yards.x0 + ((k % yards.cols) + 0.5) * yards.cell;
+      const z = yards.z0 + (Math.floor(k / yards.cols) + 0.5) * yards.cell;
+      g.moveTo(x + r, z);
+      g.arc(x, z, r, 0, Math.PI * 2);
+    }
+    g.fill();
+    g.globalCompositeOperation = 'lighter';
   }
   g.fillStyle = 'rgb(0,0,255)';
   for (const a of areas) if (a.k === 'wood') fillRing(a.ring);
