@@ -9,6 +9,7 @@ import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import type { Boot } from './boot';
 import { forQuality, getCampusGraphics, setCampusGraphics, type Quality } from './graphics';
+import { drawnAt } from './keepUp';
 import { SLOW_FPS, lower, stepWatch } from './suggest';
 
 export default function QualityWatch({ boot }: { boot: Boot }) {
@@ -19,6 +20,8 @@ export default function QualityWatch({ boot }: { boot: Boot }) {
     const g = getCampusGraphics();
     // (a cap on the frames that's below what counts as slow would look like slowness)
     if (!g.qualityAuto || boot.get().stage !== 'ready' || document.hidden || (g.fpsCap > 0 && g.fpsCap <= SLOW_FPS)) return;
+    // (while there's more to be had by drawing it smaller, that's what's tried first: keepUp.ts)
+    if (g.adaptive && !drawnAt.spent) return;
     const step = watch(delta);
     if (step === 'down') {
       const next = lower(g.quality);

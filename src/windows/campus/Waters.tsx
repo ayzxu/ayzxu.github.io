@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
+import { drawnAt } from './keepUp';
 import { RIPPLED, RIVER, noRipples, riverMaterial } from './baySea';
 import type { Lighting, WaterSetting } from './graphics';
 import { Ripples } from './ripples';
@@ -190,7 +191,7 @@ export function Waters({ player, setting, modern, still, light }: { player: Reac
       // (as bright as snow with the sun on it: it's all edges)
       spray.light.value.copy(l.lightColor).lerp(WHITE, 0.55).multiplyScalar(0.06 + 1.2 * day * Math.min(1, 0.25 + l.lightIntensity * 0.2));
     }
-    spray.scale.value = (size.height * gl.getPixelRatio()) / (2 * Math.tan(((camera as THREE.PerspectiveCamera).fov * Math.PI) / 360));
+    spray.scale.value = (size.height * gl.getPixelRatio() * drawnAt.scale) / (2 * Math.tan(((camera as THREE.PerspectiveCamera).fov * Math.PI) / 360));
     under.update(camera as THREE.PerspectiveCamera, scene, l, modern, water.time);
   });
 

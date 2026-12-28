@@ -9,6 +9,7 @@
    bare. */
 
 import * as THREE from 'three';
+import { viewFrustum } from './instanceCull';
 import { groundMask, terrainTexture, type BuildingStyle } from './world';
 import type { Season } from './graphics';
 
@@ -425,6 +426,10 @@ export function patchGroundMaterial(material: THREE.MeshStandardMaterial, colour
           // where the dormant turf shows), thinner in the woods, patchy on
           // bare ground; banked up beside the paths, grey where the plough
           // threw the slush
+          // (and none of it worked out when there isn't any: it was most of what a lawn in summer cost)
+          float gSnowy = 0.0;
+          vec2 bank = vec2(0.0);
+          if (uSnow > 0.0) {
           float lie = smoothstep(0.25, 0.75, drift.x);
           float thin = smoothstep(0.3, 0.85, foot) * (0.6 + 0.4 * gNoise(vGround * 1.3));
           float lawnCover = uSnow * (1.0 - 0.92 * thin);
@@ -437,15 +442,16 @@ export function patchGroundMaterial(material: THREE.MeshStandardMaterial, colour
           lawn = mix(mix(lawn, uDormant, uSnow * thin), snowy, lawnCover);
           woods = mix(woods, snowy * 0.92, woodsCover);
           pave = mix(pave, snowy, paveCover);
+          gSnowy = mix(mix(paveCover, lawnCover, groundMask.g), woodsCover, groundMask.b * (1.0 - groundMask.g));
+          float b0 = smoothstep(0.15, 0.95, edge);
+          bank = vec2(smoothstep(0.15, 0.95, clamp((gBeside(vGround + vec2(0.8, 0.0)) - 0.502) * 2.0, 0.0, 1.0)) - b0,
+                           smoothstep(0.15, 0.95, clamp((gBeside(vGround + vec2(0.0, 0.8)) - 0.502) * 2.0, 0.0, 1.0)) - b0) / 0.8;
+          }
           vec3 ground = mix(pave, lawn, groundMask.g);
           ground = mix(ground, woods, groundMask.b * (1.0 - groundMask.g));
-          float gSnowy = mix(mix(paveCover, lawnCover, groundMask.g), woodsCover, groundMask.b * (1.0 - groundMask.g));
           diffuseColor.rgb = ground;
           // the slope the shading leans with: drifts and banks under snow,
           // a gentle roll to the turf
-          float b0 = smoothstep(0.15, 0.95, edge);
-          vec2 bank = vec2(smoothstep(0.15, 0.95, clamp((gBeside(vGround + vec2(0.8, 0.0)) - 0.502) * 2.0, 0.0, 1.0)) - b0,
-                           smoothstep(0.15, 0.95, clamp((gBeside(vGround + vec2(0.0, 0.8)) - 0.502) * 2.0, 0.0, 1.0)) - b0) / 0.8;
           vec2 gSlope = drift.yz * mix(0.35, 1.0, gSnowy) * (0.5 + 0.5 * gNear) + bank * 0.45 * gSnowy;
         #else
           vec3 lawn = mix(uLawn, uLawnDry, smoothstep(0.35, 0.8, broad)) * (0.9 + 0.18 * fine);
@@ -478,6 +484,7 @@ export function patchGroundMaterial(material: THREE.MeshStandardMaterial, colour
           #if NUM_DIR_LIGHTS > 0
             // glints: here and there a facet of ice turned to throw the sun
             // into your eye; they come and go as you move
+            if (gSnowy * gNear > 0.0) {
             vec2 sparkCell = floor(vGround * 3.5);
             vec2 sparkAt = fract(vGround * 3.5) - 0.5 - (vec2(gHash(sparkCell + 3.3), gHash(sparkCell + 7.1)) - 0.5) * 0.6;
             float spark = step(0.84, gHash(sparkCell)) * (1.0 - smoothstep(0.03, 0.09, length(sparkAt))) * gSnowy * gNear;
@@ -485,6 +492,7 @@ export function patchGroundMaterial(material: THREE.MeshStandardMaterial, colour
               vec3 facet = normalize(geometryNormal + (vec3(gHash(sparkCell + 1.7), gHash(sparkCell + 5.3), gHash(sparkCell + 9.1)) - 0.5) * 0.7);
               float glint = pow(max(dot(facet, normalize(directLight.direction + geometryViewDir)), 0.0), 120.0);
               reflectedLight.directSpecular += directLight.color * glint * spark * 6.0;
+            }
             }
           #endif
         #endif`,
@@ -578,6 +586,7 @@ export function patchPathMaterial(material: THREE.MeshStandardMaterial) {
           c = mix(c, u_kerb * (0.78 - 0.3 * down), kerbFace);
           // winter: shovelled to wet concrete with a bloom of salt, slush to
           // the sides, a bank of snow along each edge
+          if (uSnow > 0.0) {
           float clear = side / halfW;
           vec3 wet = u_wetConcrete * (0.9 + 0.2 * grain) * (c / max(diffuseColor.rgb, vec3(0.01)));
           wet = mix(wet, u_slush * 0.95, smoothstep(0.62, 0.95, gNoise(vGround * 1.7 + 9.0)) * 0.6);
@@ -587,6 +596,7 @@ export function patchPathMaterial(material: THREE.MeshStandardMaterial) {
           winter = mix(winter, uSnowColour * (0.94 + 0.06 * grain), clamp(banked, 0.0, 1.0));
           c = mix(c, winter, uSnow);
           gWet = uSnow * (1.0 - slushy) * (1.0 - clamp(banked, 0.0, 1.0));
+          }
         } else {
           // asphalt: an aggregate grain, patches, the wheels' tracks polished
           // lighter with a dark drip of oil between them, faded paint
@@ -628,6 +638,7 @@ export function patchPathMaterial(material: THREE.MeshStandardMaterial) {
           c = mix(c, u_kerb * 0.9, smoothstep(halfW - 0.32, halfW - 0.26, side) * (1.0 - kerbFace) * open);
           c = mix(c, u_kerb * (0.85 - 0.35 * down), kerbFace);
           // winter: wet, salted, slush heaped in the gutters
+          if (uSnow > 0.0) {
           float clear = side / halfW;
           vec3 wet = u_wetAsphalt * (0.92 + 0.16 * grain) * (1.0 + 0.25 * tracks);
           wet = mix(wet, u_slush * 0.6, (0.12 + 0.2 * smoothstep(0.4, 0.8, blot)) * (1.0 - tracks));
@@ -635,6 +646,7 @@ export function patchPathMaterial(material: THREE.MeshStandardMaterial) {
           vec3 winter = mix(wet, mix(u_slush, uSnowColour, 0.5 + 0.3 * grain), slushy);
           c = mix(c, mix(winter, uSnowColour, kerbFace * 0.8), uSnow);
           gWet = uSnow * (1.0 - slushy) * (1.0 - kerbFace);
+          }
         }
         diffuseColor.rgb = c;`,
       )
@@ -682,7 +694,7 @@ export function patchLotMaterial(material: THREE.MeshStandardMaterial) {
         float gNear = 1.0 - smoothstep(40.0, 200.0, length(vViewPosition));
         float grain = mix(0.5, gNoise(vGround * 7.0), gNear);
         float blot = gNoise(vGround * 0.4 + 5.0);
-        float heap = smoothstep(0.58, 0.78, gNoise(vGround * 0.09 + 3.0) * 0.7 + gNoise(vGround * 0.31) * 0.3);
+        float heap = uSnow > 0.0 ? smoothstep(0.58, 0.78, gNoise(vGround * 0.09 + 3.0) * 0.7 + gNoise(vGround * 0.31) * 0.3) : 0.0;
         vec3 c = diffuseColor.rgb;
         float gWet = 0.0;
         if (vLot.x > 0.5) {
@@ -704,12 +716,14 @@ export function patchLotMaterial(material: THREE.MeshStandardMaterial) {
             float joint = max(gLine(fract(sl.x + 0.5) - 0.5, 0.018, slW.x), gLine(fract(sl.y + 0.5) - 0.5, 0.018, slW.y));
             c *= 1.0 - 0.26 * joint * (1.0 - smoothstep(0.05, 0.2, slW.x));
           }
+          if (uSnow > 0.0) {
           vec3 wet = mix(u_wetConcrete * (c / max(diffuseColor.rgb, vec3(0.01))), u_brick * 0.6, step(0.5, vLot.y));
           vec3 winter = mix(wet, u_slush, smoothstep(0.5, 0.8, gNoise(vGround * 0.5 + 2.0)) * 0.5);
           float packed = smoothstep(0.55, 0.72, gNoise(vGround * 0.25 + 1.0) * 0.75 + 0.25 * gNoise(vGround * 0.9) + 0.1 * grain);
           winter = mix(winter, uSnowColour * 0.95, max(packed, heap));
           c = mix(c, winter, uSnow);
           gWet = uSnow * (1.0 - max(packed, heap));
+          }
         } else {
           // asphalt with bays: two rows of 5 m bays either side of a 6.4 m aisle
           c *= 0.93 + 0.12 * (grain - 0.5) + 0.1 * (gNoise(vGround * 0.15) - 0.5);
@@ -737,14 +751,19 @@ export function patchLotMaterial(material: THREE.MeshStandardMaterial) {
 /* --- The grass --------------------------------------------------------------- */
 
 export type Grass = {
-  mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.MeshStandardMaterial>;
+  mesh: THREE.Group;
   /** call each frame with the time and the point the tile centres on */
   update(time: number, centreX: number, centreZ: number): void;
+  /** and before each drawing of it with what it's to be seen by: only what there is to see of it's drawn */
+  look(camera: THREE.Camera): void;
   dispose(): void;
 };
 
 /** About this many blades a square metre */
 const DENSITY = 70;
+/** It's in so many squares by so many; and one nearer than this (m)'s as fine as it gets */
+const SQUARES = 5;
+const CLOSE = 7;
 
 /** Where grass may grow and how the ground lies, for grass that isn't the
     campus's own: a mask (R: grass grows) over `maskSize` metres from
@@ -768,23 +787,12 @@ const FLATS = 8;
 export function createGrass(count: number, colours: { base: THREE.Color; tip: THREE.Color }, field?: GrassField, flats: Flat[] = []): Grass {
   const tile = Math.sqrt(count / DENSITY);
 
-  // one blade: a tapering strip in 4 segments, 0…1 tall, centred on x
-  const levels = [0, 0.3, 0.58, 0.82, 1];
-  const widths = [1, 0.86, 0.64, 0.36, 0];
-  const pos: number[] = [];
-  levels.forEach((y, i) => {
-    if (widths[i] === 0) pos.push(0, y, 0);
-    else pos.push(-0.5 * widths[i], y, 0, 0.5 * widths[i], y, 0);
-  });
-  const index: number[] = [];
-  for (let i = 0; i < 3; i++) {
-    const a = i * 2;
-    index.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
-  }
-  index.push(6, 7, 8);
-  const geometry = new THREE.InstancedBufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geometry.setIndex(index);
+  // one blade: a tapering strip, 0…1 tall, centred on x; in 4 segments up close, 2 a bit off, and then only the one
+  const blades = [
+    bladeOf([0, 0.3, 0.58, 0.82, 1], [1, 0.86, 0.64, 0.36, 0]),
+    bladeOf([0, 0.52, 1], [1, 0.72, 0]),
+    bladeOf([0, 1], [1.3, 0]),
+  ];
   const seeds = new Float32Array(count * 4);
   let s = 1234567;
   const rand = () => ((s = (s * 16807) % 2147483647) / 2147483647);
@@ -794,8 +802,15 @@ export function createGrass(count: number, colours: { base: THREE.Color; tip: TH
     seeds[i * 4 + 2] = 0.09 + rand() * rand() * 0.2; // height, mostly short
     seeds[i * 4 + 3] = rand();
   }
-  geometry.setAttribute('aBlade', new THREE.InstancedBufferAttribute(seeds, 4));
-  geometry.instanceCount = count;
+  // laid out in squares, so those there's no seeing needn't be drawn: each with the blades that fall in it
+  const squareOf = (i: number) => Math.min(SQUARES - 1, Math.floor(seeds[i * 4 + 1] * SQUARES)) * SQUARES + Math.min(SQUARES - 1, Math.floor(seeds[i * 4] * SQUARES));
+  const ends = new Uint32Array(SQUARES * SQUARES);
+  for (let i = 0; i < count; i++) ends[squareOf(i)]++;
+  for (let k = 1; k < ends.length; k++) ends[k] += ends[k - 1];
+  const sorted = new Float32Array(count * 4);
+  const next = Uint32Array.from(ends, (_, k) => (k ? ends[k - 1] : 0));
+  for (let i = 0; i < count; i++) sorted.set(seeds.subarray(i * 4, i * 4 + 4), next[squareOf(i)]++ * 4);
+  const squares = Array.from(ends, (end, k) => sorted.slice((k ? ends[k - 1] : 0) * 4, end * 4));
 
   const m = field ? { texture: field.mask, origin: field.maskOrigin, size: field.maskSize } : groundMask();
   const t = field ? { texture: field.heights, origin: field.gridOrigin, cell: field.gridCell, size: field.gridSize } : terrainTexture();
@@ -916,10 +931,25 @@ export function createGrass(count: number, colours: { base: THREE.Color; tip: TH
   };
   material.customProgramCacheKey = () => 'campus-grass';
 
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.frustumCulled = false;
-  mesh.receiveShadow = true;
+  const mesh = new THREE.Group();
   mesh.userData.noAO = true;
+  const each = squares.map((list) => {
+    const at = new THREE.InstancedBufferAttribute(list, 4);
+    return blades.map((blade) => {
+      const g = new THREE.InstancedBufferGeometry();
+      g.setAttribute('position', blade.getAttribute('position'));
+      g.setIndex(blade.index);
+      g.setAttribute('aBlade', at);
+      g.instanceCount = list.length / 4;
+      const m = new THREE.Mesh(g, material);
+      m.frustumCulled = false;
+      m.receiveShadow = true;
+      m.userData.noAO = true;
+      m.visible = false;
+      mesh.add(m);
+      return m;
+    });
+  });
 
   return {
     mesh,
@@ -935,9 +965,60 @@ export function createGrass(count: number, colours: { base: THREE.Color; tip: TH
       }
       uniforms.uFlats.value = n;
     },
+    look(camera) {
+      const eye = _eye.setFromMatrixPosition(camera.matrixWorld);
+      const view = viewFrustum(camera, _view);
+      const { x: cx, y: cz } = uniforms.uCentre.value;
+      const wide = tile / SQUARES;
+      each.forEach((lods, k) => {
+        // where it's come round to, as the shader has it; and if it's half off the one side of the square, the rest of it's
+        // on at the other
+        const u = fract((k % SQUARES) / SQUARES - cx / tile);
+        const v = fract(Math.floor(k / SQUARES) / SQUARES - cz / tile);
+        let near = Infinity;
+        for (const i of u + 1 / SQUARES > 1 ? [u, u - 1] : [u])
+          for (const j of v + 1 / SQUARES > 1 ? [v, v - 1] : [v]) {
+            const x0 = cx + (i - 0.5) * tile;
+            const z0 = cz + (j - 0.5) * tile;
+            // (none of it grows further out than this from the middle)
+            if (Math.hypot(away(cx, x0, x0 + wide), away(cz, z0, z0 + wide)) > tile / 2) continue;
+            const off = Math.hypot(away(eye.x, x0, x0 + wide), away(eye.z, z0, z0 + wide));
+            // (up a bank as steep as there are, and no higher)
+            _box.min.set(x0 - 0.4, eye.y - 60, z0 - 0.4);
+            _box.max.set(x0 + wide + 0.4, eye.y + 1 + 0.35 * (off + wide * 1.4), z0 + wide + 0.4);
+            if (view.intersectsBox(_box)) near = Math.min(near, off);
+          }
+        const lod = near === Infinity ? -1 : near < CLOSE ? 0 : near < CLOSE * 2.2 ? 1 : 2;
+        lods.forEach((m, i) => (m.visible = i === lod));
+      });
+    },
     dispose() {
-      geometry.dispose();
+      each.flat().forEach((m) => m.geometry.dispose());
+      blades.forEach((b) => b.dispose());
       material.dispose();
     },
   };
+}
+const fract = (x: number) => x - Math.floor(x);
+/** How far `p` is outside of a to b */
+const away = (p: number, a: number, b: number) => Math.max(0, a - p, p - b);
+const _eye = new THREE.Vector3();
+const _view = new THREE.Frustum();
+const _box = new THREE.Box3();
+
+/** A blade: this wide, this far up it */
+function bladeOf(levels: number[], widths: number[]): THREE.BufferGeometry {
+  const pos: number[] = [];
+  const index: number[] = [];
+  levels.forEach((y, i) => {
+    if (widths[i] === 0) pos.push(0, y, 0);
+    else pos.push(-0.5 * widths[i], y, 0, 0.5 * widths[i], y, 0);
+    const a = i * 2;
+    if (i < levels.length - 2) index.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    else if (i === levels.length - 2) index.push(a, a + 1, a + 2);
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(index);
+  return g;
 }

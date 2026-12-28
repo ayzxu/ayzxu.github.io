@@ -8,7 +8,10 @@
    inside the camera's view; a second mesh, seen only by the sun's shadow
    camera, gets just the ones inside the shadow box. Same draw calls as
    before, the same pictures, far fewer triangles. The mesh is written again
-   only when the set in view, or an instance, has changed. */
+   only when the set in view, or an instance, has changed.
+
+   And of those in view, the ones far off can go to a mesh of their own, of
+   something simpler (`split`). */
 
 import * as THREE from 'three';
 
@@ -19,6 +22,10 @@ export const SHADOW_ONLY_LAYER = 7;
 /** Metres added to every bounding sphere, for anything moved since */
 const MARGIN = 1;
 
+/** Once it's far it's still far till it's this much nearer than where it became so (m), so nothing goes back and forth
+    between the one and the other as you stand there */
+const SLACK = 6;
+
 export class CulledInstances {
   readonly count: number;
   readonly matrices: Float32Array;
@@ -27,6 +34,8 @@ export class CulledInstances {
   readonly spheres: Float32Array;
   /** which instances each mesh shows now, and whether they need writing */
   private shown = new Map<THREE.InstancedMesh, { list: Int32Array; n: number; dirty: boolean }>();
+  /** which of them are far ones just now (1), as `split` left it */
+  private far: Uint8Array | null = null;
 
   constructor(count: number) {
     this.count = count;
@@ -60,16 +69,33 @@ export class CulledInstances {
     for (const s of this.shown.values()) s.dirty = true;
   }
 
+  /** Sort them into near and far, from a point: `at` (m) is where the one becomes the other */
+  split(x: number, y: number, z: number, at: number) {
+    const far = (this.far ??= new Uint8Array(this.count));
+    const sp = this.spheres;
+    for (let j = 0; j < this.count; j++) {
+      const dx = sp[j * 4] - x;
+      const dy = sp[j * 4 + 1] - y;
+      const dz = sp[j * 4 + 2] - z;
+      const edge = far[j] ? at - SLACK : at;
+      far[j] = dx * dx + dy * dy + dz * dz > edge * edge ? 1 : 0;
+    }
+  }
+
   /** Fill `mesh` with the instances whose bounds meet `frustum` (all of them
-      when it's null); true when the mesh was written */
-  fill(mesh: THREE.InstancedMesh, frustum: THREE.Frustum | null): boolean {
+      when it's null), or only the near ones of those, or the far (`split`);
+      true when the mesh was written */
+  fill(mesh: THREE.InstancedMesh, frustum: THREE.Frustum | null, which: 'all' | 'near' | 'far' = 'all'): boolean {
     let s = this.shown.get(mesh);
     if (!s) this.shown.set(mesh, (s = { list: new Int32Array(this.count), n: -1, dirty: true }));
     const planes = frustum?.planes;
     const sp = this.spheres;
     let n = 0;
     let same = !s.dirty;
+    const far = which === 'all' ? null : this.far;
+    const want = which === 'far' ? 1 : 0;
     for (let j = 0; j < this.count; j++) {
+      if (far && far[j] !== want) continue;
       if (planes) {
         const x = sp[j * 4];
         const y = sp[j * 4 + 1];
@@ -113,6 +139,34 @@ export class CulledInstances {
   forget(mesh: THREE.InstancedMesh) {
     this.shown.delete(mesh);
   }
+}
+
+/** One big mesh as several, by which square (`size` m) each face is in: so only those in view need be drawn. They share the
+    one's corners, and it can be let go of with them. (Which is on top of which, if any lie on one another, isn't kept) */
+export function inSquares(g: THREE.BufferGeometry, size: number): THREE.BufferGeometry[] {
+  const at = g.getAttribute('position');
+  const index = g.index!;
+  const bins = new Map<string, number[]>();
+  for (let i = 0; i < index.count; i += 3) {
+    const [a, b, c] = [index.getX(i), index.getX(i + 1), index.getX(i + 2)];
+    const key = `${Math.floor((at.getX(a) + at.getX(b) + at.getX(c)) / 3 / size)},${Math.floor((at.getZ(a) + at.getZ(b) + at.getZ(c)) / 3 / size)}`;
+    const bin = bins.get(key);
+    if (bin) bin.push(a, b, c);
+    else bins.set(key, [a, b, c]);
+  }
+  const p = new THREE.Vector3();
+  const box = new THREE.Box3();
+  return [...bins.values()].map((list) => {
+    const part = new THREE.BufferGeometry();
+    for (const [name, attribute] of Object.entries(g.attributes)) part.setAttribute(name, attribute);
+    part.setIndex(new THREE.BufferAttribute(at.count > 65535 ? new Uint32Array(list) : new Uint16Array(list), 1));
+    // (three.js would take in every corner they share)
+    box.makeEmpty();
+    for (const i of list) box.expandByPoint(p.fromBufferAttribute(at, i));
+    part.boundingBox = box.clone();
+    part.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
+    return part;
+  });
 }
 
 const _sphere = new THREE.Sphere();

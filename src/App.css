@@ -203,6 +203,12 @@
   flex-direction: column;
 }
 
+/* Picked up: held as a picture of itself, which the graphics card moves about.
+   Otherwise the browser paints it again, and what it was over, wherever it goes. */
+.mac-window--dragging {
+  will-change: transform;
+}
+
 .title-bar {
   display: flex;
   align-items: center;

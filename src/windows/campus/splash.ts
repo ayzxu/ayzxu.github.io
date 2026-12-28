@@ -81,6 +81,8 @@ export class Spray {
   private readonly n: number;
   private next = 0;
   private live = 0;
+  /** frames gone by with none of it: after a few there's nothing to draw */
+  private idle = 0;
   private readonly texture: THREE.Texture;
 
   constructor(n: number) {
@@ -142,10 +144,15 @@ export class Spray {
     this.look[i * 4 + 2] = Math.random() * 6.283;
     this.look[i * 4 + 3] = kind;
     this.live++;
+    this.points.visible = true;
   }
 
   update(dt: number) {
-    if (!this.live) return;
+    if (!this.live) {
+      if (++this.idle > 6) this.points.visible = false;
+      return;
+    }
+    this.idle = 0;
     let live = 0;
     const { at, v, look, age, lasts, size, solid, level, n } = this;
     const slow = Math.exp(-dt * 0.55);

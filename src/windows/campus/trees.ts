@@ -114,8 +114,9 @@ class Builder {
 
 /* --- Leafy crowns --------------------------------------------------------------- */
 
-/** A broadleaf crown in leaf: a clump of noisy lobes */
-export function leafyCrown(shape: CrownShape, lobes: number): THREE.BufferGeometry {
+/** A broadleaf crown in leaf: a clump of noisy lobes. (`far`: the same clump, the same lobes in the same places, each of
+    them a quarter of the faces: for one that's too far off to see the difference, or only a shadow) */
+export function leafyCrown(shape: CrownShape, lobes: number, far = false): THREE.BufferGeometry {
   const rand = rng(shape.seed * 31 + lobes);
   const [sx, sy, sz] = shape.scale;
   type Lobe = { c: THREE.Vector3; r: number; tint: number };
@@ -138,7 +139,8 @@ export function leafyCrown(shape: CrownShape, lobes: number): THREE.BufferGeomet
   }
 
   const out = new Builder();
-  const ico = new THREE.IcosahedronGeometry(1, 1); // 80 faces, not indexed
+  // 80 faces, not indexed; or 20, a bit bigger, or it'd be the smaller for the corners it's lost
+  const ico = new THREE.IcosahedronGeometry(far ? 1.09 : 1, far ? 0 : 1);
   const unit = ico.getAttribute('position') as THREE.BufferAttribute;
   const v = new THREE.Vector3();
   const p = new THREE.Vector3();
@@ -191,7 +193,7 @@ export function leafyCrown(shape: CrownShape, lobes: number): THREE.BufferGeomet
 
 /** A broadleaf crown in winter: limbs forking into twigs, thinning toward
     the edge of the crown it would have in leaf */
-export function bareCrown(shape: CrownShape, forks: number): THREE.BufferGeometry {
+export function bareCrown(shape: CrownShape, forks: number, far = false): THREE.BufferGeometry {
   const rand = rng(shape.seed * 101 + forks);
   const [sx, sy, sz] = shape.scale;
   const out = new Builder();
@@ -217,7 +219,7 @@ export function bareCrown(shape: CrownShape, forks: number): THREE.BufferGeometr
       for (let s = 0; s < sides; s++) {
         const t = (s / sides) * Math.PI * 2;
         n.copy(ax).multiplyScalar(Math.cos(t)).addScaledVector(ay, Math.sin(t));
-        p.copy(c).addScaledVector(n, r);
+        p.copy(c).addScaledVector(n, sides === 2 ? r * 1.25 : r);
         out.vertex(p, n, [shade, shade * 0.97, shade * 0.95], 0);
       }
     }
@@ -232,7 +234,8 @@ export function bareCrown(shape: CrownShape, forks: number): THREE.BufferGeometr
     const to = from.clone().addScaledVector(dir, len);
     for (let k = 0; k < 6 && reach(to) > 0.98; k++) to.lerp(from, 0.2);
     const rEnd = r * (depth >= forks ? 0.35 : 0.7);
-    const sides = depth === 0 ? 5 : depth === 1 ? 4 : 3;
+    // (far off, the twigs are only strips, seen from either side: a bit wider, for those that are edge on)
+    const sides = far ? (depth < 2 ? 3 : 2) : depth === 0 ? 5 : depth === 1 ? 4 : 3;
     // the wood darkens toward the trunk, the twigs a little paler and warmer
     const shade = (d: number) => 0.78 + 0.28 * (d / forks);
     if (depth < 2) {
@@ -343,7 +346,7 @@ export function coniferCrown(): THREE.BufferGeometry {
 /** A trunk 3.6 units of scale tall to the crown (world.ts trunkRadius is
     its radius a metre up: it tapers from 0.27 to 0.15 as before), flared at
     the root, bending a little, forking into four limbs and a leader */
-export function trunkGeometry(): THREE.BufferGeometry {
+export function trunkGeometry(far = false): THREE.BufferGeometry {
   const out = new Builder();
   const rand = rng(5);
   const up = new THREE.Vector3(0, 1, 0);
@@ -353,7 +356,9 @@ export function trunkGeometry(): THREE.BufferGeometry {
   const n = new THREE.Vector3();
   const p = new THREE.Vector3();
   /** a tube through the points, radii along it */
-  const tube = (pts: THREE.Vector3[], radii: number[], sides: number, lumpy: number) => {
+  const tube = (pts: THREE.Vector3[], radii: number[], round: number, lumpy: number) => {
+    // (a long way off, half as round)
+    const sides = far ? Math.max(3, Math.ceil(round / 2)) : round;
     const base = out.pos.length / 3;
     pts.forEach((c, i) => {
       const dir = (i < pts.length - 1 ? new THREE.Vector3().subVectors(pts[i + 1], c) : new THREE.Vector3().subVectors(c, pts[i - 1])).normalize();

@@ -13,6 +13,7 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
+import { drawnAt } from './keepUp';
 import { goalLocal, type Goal } from './goal';
 import type { Lighting } from './graphics';
 import { penalty, subscribePenalty } from './penalty';
@@ -300,7 +301,7 @@ function Ground({ goal, light, full, still }: Props & { goal: Goal }) {
     for (const f of kit.flash) f.visible = !still;
     own.uGo.value = Math.min(1, joy.us + 0.5 * stands.chant);
     own.uTape.value = stands.tape;
-    own.uHigh.value = size.height * viewport.dpr;
+    own.uHigh.value = size.height * viewport.dpr * drawnAt.scale;
     tape.visible = stands.tape >= 0;
     const night = light.current?.night ?? 0;
     own.uLit.value = 0.06 + 0.5 * night;

@@ -22,6 +22,9 @@ export class SkidMarks {
   private readonly posAttr: THREE.BufferAttribute;
   private readonly markAttr: THREE.BufferAttribute;
   private readonly now = { value: 0 };
+  /** when the last of them was laid, and how many frames there's been nothing left of any */
+  private laid = -Infinity;
+  private idle = 0;
   private next = 0;
   /** where each tyre's strip last ended (and its side vector), or none */
   private readonly last: ({ x: number; y: number; z: number; sx: number; sz: number } | null)[] = [];
@@ -69,6 +72,9 @@ export class SkidMarks {
   /** The clock the marks fade by (seconds) */
   tick(time: number) {
     this.now.value = time;
+    // (all worn away, or none yet: nothing to draw, once it's been drawn a time or two and is ready)
+    this.idle = Math.abs(time - this.laid) < LIFE ? 0 : this.idle + 1;
+    this.mesh.visible = this.idle < 6;
   }
 
   /** Tyre `k` is at (x, y, z) heading along (fx, fz): lay rubber this dark
@@ -111,6 +117,8 @@ export class SkidMarks {
   private quad(ax: number, ay: number, az: number, bx: number, bz: number, cx: number, cy: number, cz: number, dx: number, dz: number, dark: number) {
     const i = this.next;
     this.next = (i + 1) % this.count;
+    this.laid = this.now.value;
+    this.mesh.visible = true;
     const p = this.pos;
     let o = i * 18;
     // a, b at the old end; c, d at the new

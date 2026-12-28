@@ -15,7 +15,7 @@
    buildings read as drawn outlines the way MacPaint art would; the vignette
    darkens the dither toward the corners. */
 
-import { useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -26,11 +26,13 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import type { Lighting, QualitySpec, TimeOfDay } from './graphics';
 import { BayFogPass } from './bayAir';
+import { drawing } from './beforeDrawing';
 import { worldAt } from './outskirts';
 import { sim } from './sim';
 import { gradeNow, photo } from './photo';
 import { leftOutOfAO } from './aoMask';
 import { GAIN, HdrScreen } from './hdr';
+import { drawnAt, keepScale, keeper, keptScale } from './keepUp';
 
 /** A photo asked for: the frame just drawn, read before the browser shows
     (and clears) it */
@@ -48,6 +50,8 @@ export type Finish = { vignette: number; sharpness: number };
 
 /** GTAO, minus whatever leftOutOfAO says has no solid surface to shade with */
 class CampusAO extends GTAOPass {
+  /** (its own going over of the whole scene, for the points and the lines in it: they've been left out by then) */
+  _overrideVisibility() {}
   render(
     renderer: THREE.WebGLRenderer,
     writeBuffer: THREE.WebGLRenderTarget,
@@ -56,14 +60,26 @@ class CampusAO extends GTAOPass {
     maskActive: boolean,
   ) {
     const hidden: THREE.Object3D[] = [];
-    this.scene.traverse((o) => {
-      if (o.visible && leftOutOfAO(o)) {
+    // (whatever's in something that's left out goes with it)
+    const look = (o: THREE.Object3D) => {
+      if (!o.visible) return;
+      if (leftOutOfAO(o) || (o as THREE.Line).isLine) {
         o.visible = false;
         hidden.push(o);
-      }
-    });
-    super.render(renderer, writeBuffer, readBuffer, deltaTime, maskActive);
-    hidden.forEach((o) => (o.visible = true));
+      } else for (const c of o.children) look(c);
+    };
+    look(this.scene);
+    // (where everything is, and what there is of it to see, was worked out a moment ago for the picture itself)
+    const was = this.scene.matrixWorldAutoUpdate;
+    this.scene.matrixWorldAutoUpdate = false;
+    drawing.again = true;
+    try {
+      super.render(renderer, writeBuffer, readBuffer, deltaTime, maskActive);
+    } finally {
+      drawing.again = false;
+      this.scene.matrixWorldAutoUpdate = was;
+      hidden.forEach((o) => (o.visible = true));
+    }
   }
 }
 
@@ -219,10 +235,14 @@ type ModernProps = {
   /** San Francisco's fog, and for what time of day (null: none) */
   fog?: TimeOfDay | null;
   still?: boolean;
+  /** drawn smaller when it can't keep up (keepUp.ts): what quality that's for (null: always at its full size), and how many frames a second it's to keep */
+  adapts?: string | null;
+  cap?: number;
 };
 
-export function ModernEffects({ quality, light, finish, hdr = false, fog = null, still = false }: ModernProps) {
+export function ModernEffects({ quality, light, finish, hdr = false, fog = null, still = false, adapts = null, cap = 0 }: ModernProps) {
   const { gl, scene, camera, size } = useThree();
+  const ratio = useThree((s) => s.viewport.dpr);
 
   const foggy = fog !== null;
   const chain = useMemo(() => {
@@ -270,8 +290,10 @@ export function ModernEffects({ quality, light, finish, hdr = false, fog = null,
     [chain],
   );
 
-  useEffect(() => {
-    const dpr = gl.getPixelRatio();
+  const sized = useCallback((scale: number) => {
+    // (the last of it's drawn on the canvas itself, whatever size the rest of it is)
+    drawnAt.scale = scale;
+    const dpr = gl.getPixelRatio() * scale;
     chain.composer.setPixelRatio(dpr);
     chain.composer.setSize(size.width, size.height);
     chain.last.uniforms.uTexel.value.set(1 / (size.width * dpr), 1 / (size.height * dpr));
@@ -284,6 +306,19 @@ export function ModernEffects({ quality, light, finish, hdr = false, fog = null,
     const ao = Math.min(quality.ao * dpr, 1);
     chain.ao?.setSize(Math.round(size.width * ao), Math.round(size.height * ao));
   }, [chain, size, gl, quality]);
+
+  // as sharp as it can be and still keep up (and no fewer than half the page's own pixels, however it struggles)
+  const keep = useMemo(() => {
+    const target = cap > 0 ? Math.min(cap, 60) : 60;
+    return adapts === null ? null : keeper(keptScale(adapts), Math.min(1, Math.max(0.6, 0.5 / ratio)), target);
+  }, [adapts, cap, ratio]);
+  useEffect(() => {
+    sized(keep?.scale ?? 1);
+    return () => {
+      drawnAt.scale = 1;
+      drawnAt.spent = true;
+    };
+  }, [sized, keep, ratio]);
 
   // the shadow map is drawn once a frame, for the main render, not again for
   // the occlusion pass's own pass over the scene
@@ -325,6 +360,16 @@ export function ModernEffects({ quality, light, finish, hdr = false, fog = null,
   }, [gl, hdr]);
 
   useFrame((_, delta) => {
+    if (keep) {
+      if (keep.frame(delta)) {
+        sized(keep.scale);
+        if (adapts !== null) keepScale(adapts, keep.scale);
+      }
+      // (a photo's taken at its full size)
+      const now = photo.shutter ? 1 : keep.scale;
+      if (drawnAt.scale !== now) sized(now);
+      drawnAt.spent = keep.spent;
+    }
     const l = light.current;
     // (a photo's an ordinary picture: no gain goes along with it)
     const on = photo.shutter ? null : screen.current;
@@ -337,7 +382,8 @@ export function ModernEffects({ quality, light, finish, hdr = false, fog = null,
       if (fog) chain.bank?.now(still ? 0 : sim.time, l, fog, worldAt(camera.position.x, camera.position.z)?.def.dx ?? 0, Math.min(delta, 0.1));
     }
     const u = chain.last.uniforms;
-    u.uSharp.value = finish.sharpness;
+    // (a bit crisper for having been drawn smaller)
+    u.uSharp.value = Math.min(1, finish.sharpness + (1 - drawnAt.scale) * 0.6);
     u.uVignette.value = finish.vignette;
     const grade = gradeNow();
     u.uSat.value = grade.sat;
