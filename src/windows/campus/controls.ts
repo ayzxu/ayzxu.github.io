@@ -67,7 +67,7 @@ const KEYBOARD: ControlSection[] = [
     rows: [
       { keys: ['W', 'A', 'S', 'D'], what: 'Run (or the arrow keys)' },
       { keys: ['Shift'], what: 'Sprint' },
-      { keys: ['Space'], what: 'Jump. Hold it and swap A and D in the air to bunny hop' },
+      { keys: ['Space'], what: 'Jump. Hold it and swap A and D in the air to bunny hop. Knocked down, it kips you up' },
       { keys: ['Mouse'], what: 'Click the view, then move the mouse to look' },
       { keys: ['Scroll'], what: 'Bring the camera in or out: all the way in, it’s over your shoulder' },
       { keys: ['F'], what: 'Punch (a click does too). Again for the other fist, and a third time, quickly, for a kick that rocks them: keep going, and it’s jab, cross, kick again, till the third one sends them flying. Some of them hit back. In first person it’s a real fight: nobody’s sent flying, and the second kick puts them down. When it’s snowy, a snowball instead' },
@@ -325,7 +325,7 @@ const TOUCH: ControlSection[] = [
     rows: [
       { keys: ['Stick'], what: 'Run. Push it to the edge to sprint' },
       { keys: ['Drag'], what: 'Drag the view to look around' },
-      { keys: ['Jump'], what: 'Jump' },
+      { keys: ['Jump'], what: 'Jump. Knocked down, it kips you up' },
       { keys: ['Punch'], what: 'Punch. Again for the other fist, and a third time, quickly, for a kick that rocks them: keep going, and it’s jab, cross, kick again, till the third one sends them flying. Some of them hit back. In first person it’s a real fight: nobody’s sent flying, and the second kick puts them down. When it’s snowy it’s Throw, and a snowball' },
       { keys: ['Dodge'], what: 'There when somebody’s squared up to you: out of the way, the way the stick’s pushed, or straight back. Leave it till the punch is nearly on you, and they go stumbling past, wide open, and everything slows down while you hit them back. About one in ten of them can really fight: they dodge yours, too' },
       { keys: ['Punch'], what: 'Held: a flurry, one after another, faster and faster, for as long as you hold it. Let go for a haymaker that finishes it' },

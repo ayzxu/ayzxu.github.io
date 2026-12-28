@@ -6,13 +6,14 @@
    whatever's there: down a ramp, off a kerb, along the grass. Once you've
    stopped, or as soon as you're down and you want to be up (any of the keys
    you walk with), you get up from however you ended up, and the legs are
-   yours again.
+   yours again. Or jump, once you've been down a moment, and you kip up (kipUp.ts).
 
    Pure numbers: the scene says how you were sitting and what's round you,
    and draws you (fallRig.ts). */
 
 import { Part, letGo, lyingOf, push, spotAt, stance, stanceOf, stepRagdoll, tumble, type Around, type Build, type Ragdoll, type Stance } from './ragdoll';
 import type { PlayerState } from './runner';
+import { ALONG, FEET, KIP, ROLL, WHIP, kipAt, type Kipping } from './kipUp';
 
 /** A crash this fast (m/s) throws you: into a wall, and off a bail */
 export const THROW_SPEED = 8;
@@ -24,6 +25,15 @@ export const GET_UP = 0.85;
 /** Wanting to be up, you needn't have quite stopped: down this long, and no faster than this */
 const DOWN_LEAST = 0.55;
 const SLOW_ENOUGH = 1.6;
+/** Up in one go, and it's sooner, and you needn't have slowed so much */
+export const KIP_LEAST = 0.3;
+const KIP_SLOW = 2.6;
+/** Jump's remembered this long, pressed in the air (s; pressed once you're down, till you're slow enough to do it, however long that
+    is); and pressed as you're about done with that, it's a jump */
+const ASKED = 0.45;
+const ASKED_LATE = 0.22;
+/** Already getting up the ordinary way, it's not too late to: this far through, on your back, and on your front */
+const TURN_BACK = [0.4, 0.18];
 
 export type Thrown = {
   phase: 'air' | 'down' | 'up';
@@ -51,6 +61,14 @@ export type Thrown = {
   to: [number, number];
   /** each tumble its own (0 … 1) */
   seed: number;
+  /** since you last asked to jump (s) */
+  asked: number;
+  /** kipping up; from your front, so rolling over first; and from however you're drawn, not how you lay (the scene sees to that, and says so) */
+  kip: boolean;
+  roll: boolean;
+  recast: boolean;
+  /** (and how much your eyes were still where your head lay, as it began: 1 … 0) */
+  eyes: number;
 };
 
 /** Off the ride, now: thrown from where it is, at `speed` along (dx, dz) */
@@ -59,7 +77,7 @@ export function throwOff(s: PlayerState, speed: number, dx: number, dz: number, 
   const sp = Math.min(Math.abs(speed), 26);
   const facing = Math.atan2(-dx, -dz);
   Object.assign(s, { mode: 'walk', x: r.x, z: r.z, y: r.y, onDeck: r.onDeck, vx: dx * sp, vz: dz * sp, vy: 0, speed: sp, airborne: true, jump: false, facing, boarding: null });
-  s.thrown = { phase: 'air', t: 0, doll: null, now: stance(), lain: 0, speed: sp, dx, dz, how, up: 0, at: null, face: 1, facing, from: [s.x, s.z], to: [s.x, s.z], seed: Math.random() };
+  s.thrown = { phase: 'air', t: 0, doll: null, now: stance(), lain: 0, speed: sp, dx, dz, how, up: 0, at: null, face: 1, facing, from: [s.x, s.z], to: [s.x, s.z], seed: Math.random(), asked: Infinity, kip: false, roll: false, recast: false, eyes: 1 };
   Object.assign(r, { drift: 0, tier: 0, driftTime: 0, boost: 0, held: false, thrown: 0 });
 }
 
@@ -67,7 +85,7 @@ export function throwOff(s: PlayerState, speed: number, dx: number, dz: number, 
 export function knockOff(s: PlayerState, speed: number, dx: number, dz: number, up: number) {
   const facing = s.facing;
   Object.assign(s, { vx: dx * speed, vz: dz * speed, vy: 0, speed, airborne: true, jump: false });
-  s.thrown = { phase: 'air', t: 0, doll: null, now: stance(), lain: 0, speed, dx, dz, how: 'blast', up, at: null, face: 1, facing, from: [s.x, s.z], to: [s.x, s.z], seed: Math.random() };
+  s.thrown = { phase: 'air', t: 0, doll: null, now: stance(), lain: 0, speed, dx, dz, how: 'blast', up, at: null, face: 1, facing, from: [s.x, s.z], to: [s.x, s.z], seed: Math.random(), asked: Infinity, kip: false, roll: false, recast: false, eyes: 1 };
 }
 
 const smooth = (a: number, b: number, x: number) => {
@@ -122,25 +140,47 @@ const HIPS = 0.95;
 
 /**
  * On by dt. `around` (x, z, how far): what's there; `free`: whether there's
- * room to stand somewhere; `eager`: you're asking to be up. Returns
- * 'landed' the frame you hit the ground, 'up' the frame you're on your feet.
+ * room to stand somewhere; `eager`: you're asking to be up; `jump`: just pressed. Returns
+ * 'landed' the frame you hit the ground, 'up' the frame you're on your feet
+ * (and kipping up, 'whip' as the legs go, 'feet' as they come down).
  */
-export function stepThrown(s: PlayerState, dt: number, around: (x: number, z: number, reach: number) => Around, free: (x: number, z: number, y: number) => boolean, eager = false): 'landed' | 'up' | null {
+export function stepThrown(s: PlayerState, dt: number, around: (x: number, z: number, reach: number) => Around, free: (x: number, z: number, y: number) => boolean, eager = false, jump = false): 'landed' | 'whip' | 'feet' | 'up' | null {
   const th = s.thrown;
   if (!th || dt <= 0) return null;
   th.t += dt;
+  th.asked = jump || (th.phase === 'down' && th.asked < ASKED) ? 0 : th.asked + dt;
   if (!th.doll) {
     // (it's drawn a frame after it happens: past that, nobody's going to)
     if (th.t < 0.04) return null;
     comeOff(th, STOOD, stood(s), s.y);
   }
   const doll = th.doll!;
+  if (th.phase === 'up' && !th.kip && th.asked < ASKED && th.t / GET_UP < TURN_BACK[th.face === 1 ? 1 : 0]) {
+    kipUp(th, s, free, th.face === 1, heap(th));
+    th.recast = true;
+    return null;
+  }
+  if (th.phase === 'up' && th.kip) {
+    const t = kipTime(th);
+    const { way } = kipAt(t);
+    s.x = th.from[0] + (th.to[0] - th.from[0]) * way;
+    s.z = th.from[1] + (th.to[1] - th.from[1]) * way;
+    s.vx = s.vz = s.vy = 0;
+    if (t >= WHIP && t - dt < WHIP) return 'whip';
+    if (t >= FEET && t - dt < FEET) return 'feet';
+    if (t < KIP) return null;
+    if (th.asked < ASKED_LATE) s.jump = true;
+    s.thrown = null;
+    return 'up';
+  }
   if (th.phase === 'up') {
     const k = smooth(0.1, 0.8, th.t / GET_UP);
     s.x = th.from[0] + (th.to[0] - th.from[0]) * k;
     s.z = th.from[1] + (th.to[1] - th.from[1]) * k;
     s.vx = s.vz = s.vy = 0;
     if (th.t < GET_UP) return null;
+    // (pressed on the way up, too late for the other: as soon as you're there)
+    if (th.asked < ASKED) s.jump = true;
     s.thrown = null;
     return 'up';
   }
@@ -167,9 +207,16 @@ export function stepThrown(s: PlayerState, dt: number, around: (x: number, z: nu
   }
   s.airborne = false;
   th.lain = doll.settled ? th.lain + dt : 0;
+  const lying = lyingOf(doll);
+  if (th.asked < ASKED && (doll.settled || (doll.grounded > KIP_LEAST && slow < KIP_SLOW && y - s.y < 0.4))) {
+    th.phase = 'up';
+    th.facing = Math.atan2(lying.hx * lying.back, lying.hz * lying.back);
+    kipUp(th, s, free, lying.back < 0);
+    return null;
+  }
   const up = doll.settled ? th.lain > (eager ? LIE_LEAST : LIE) : eager && doll.grounded > DOWN_LEAST && slow < SLOW_ENOUGH && y - s.y < 0.35;
   if (!up) return null;
-  const { hx, hz, back } = lyingOf(doll);
+  const { hx, hz, back } = lying;
   th.phase = 'up';
   th.t = 0;
   th.face = back > 0 ? -1 : 1;
@@ -179,6 +226,27 @@ export function stepThrown(s: PlayerState, dt: number, around: (x: number, z: nu
   th.from = [x, z];
   th.to = roomBy(x, z, s.y, free);
   return null;
+}
+
+/** Kipping up from here: from your back, or over onto it first (`front`), and then the way your feet point */
+function kipUp(th: Thrown, s: PlayerState, free: (x: number, z: number, y: number) => boolean, front: boolean, eyes = 1) {
+  // (facing's the way you'd get up: off your front that's toward your head, and this way it's from it)
+  if (front) th.facing = Math.atan2(-Math.sin(th.facing), -Math.cos(th.facing));
+  Object.assign(th, { eyes, kip: true, roll: front, face: -1, t: 0, asked: Infinity, from: [s.x, s.z] });
+  s.facing = th.facing;
+  const [x, z] = [s.x - Math.sin(th.facing) * ALONG, s.z - Math.cos(th.facing) * ALONG];
+  th.to = free(x, z, s.y) ? [x, z] : roomBy(s.x, s.z, s.y, free);
+}
+/** How far into it you are, once you're over (s) */
+const kipTime = (th: Thrown) => th.t - (th.roll ? ROLL : 0);
+/** How you are, kipping up (if you are) */
+export const kipOf = (th: Thrown): Kipping =>
+  kipAt(kipTime(th), -(th.to[0] - th.from[0]) * Math.sin(th.facing) - (th.to[1] - th.from[1]) * Math.cos(th.facing), th.roll ? 1 - smooth(ROLL - 0.06, ROLL + 0.08, th.t) : 0, [pointsUp(th, Part.ArmL), pointsUp(th, Part.ArmR)]);
+/** Whether an arm lay up past your head, and not down your side */
+function pointsUp({ now }: Thrown, part: Part) {
+  const [x, , z] = now.turns.subarray(part * 4);
+  // (it hangs straight down till it's turned: which way that's gone, up or down)
+  return x * x + z * z > 0.5;
 }
 
 /** The nearest place to (x, z) there's room to stand */
@@ -195,7 +263,10 @@ function roomBy(x: number, z: number, y: number, free: (x: number, z: number, y:
 }
 
 /** How much of how you're drawn is still the heap you lay in, getting up (1 … 0) */
-export const heap = (th: Thrown) => (th.phase === 'up' ? 1 - smooth(0, 0.55, th.t / GET_UP) : 1);
+export const heap = (th: Thrown) => (th.phase !== 'up' ? 1 : th.kip ? 1 - smooth(th.roll ? 0.04 : 0, th.roll ? ROLL + 0.05 : 0.16, th.t) : 1 - smooth(0, 0.55, th.t / GET_UP));
+
+/** … and of how your arms and legs are, which is sooner if you've to roll over (they're pulled in for it) */
+export const heapLimbs = (th: Thrown) => (th.phase === 'up' && th.kip && th.roll ? 1 - smooth(0, 0.13, th.t) : heap(th));
 
 /** Where your eyes are, tumbling: your head's place, and which way it's turned (x y z w, looking along +z) */
 export function headOf(th: Thrown): { at: [number, number, number, number]; q: [number, number, number, number] } | null {
@@ -213,9 +284,16 @@ const ease = (k: number) => {
  * How the body goes, getting up: tipped over by `tilt` (rad, + head first)
  * about the hips, the hips `hips` metres over where you stand (a body's
  * thickness off the ground, lying; standing height, up); `down`: how far
- * flat you are (1 lying … 0); `up`: how far through it.
+ * flat you are (1 lying … 0); `up`: how far through it; `along`: and that far
+ * on from there, the way you're facing (m).
  */
-export function thrownBody(th: Thrown): { tilt: number; hips: number; down: number; up: number } {
+export function thrownBody(th: Thrown): { tilt: number; hips: number; down: number; up: number; along: number } {
+  if (th.kip && th.phase === 'up') {
+    const k = kipOf(th);
+    // (over onto your back's over your shoulder: not through the ground)
+    const over = th.roll ? 0.09 * Math.sin(Math.PI * Math.min(1, th.t / (ROLL + 0.08))) : 0;
+    return { tilt: k.tilt, hips: k.hips + over, down: 0, up: Math.max(0, Math.min(1, kipTime(th) / KIP)), along: k.along };
+  }
   const flat = (th.face * Math.PI) / 2;
   // up: the body comes upright as the hips come up into a squat, the feet
   // under them; then stood. (The legs are folded to fit under the hips at
@@ -224,7 +302,7 @@ export function thrownBody(th: Thrown): { tilt: number; hips: number; down: numb
   const u = th.phase === 'up' ? Math.max(0, Math.min(1, th.t / GET_UP)) : 0;
   const tilt = flat * (1 - ease(u / 0.55));
   const hips = u < 0.45 ? LYING + (SQUAT - LYING) * ease(u / 0.45) : SQUAT + (HIPS - SQUAT) * ease((u - 0.45) / 0.55);
-  return { tilt, hips, down: 1 - ease(u / 0.3), up: u };
+  return { tilt, hips, down: 1 - ease(u / 0.3), up: u, along: 0 };
 }
 
 /** how high the hips are in the squat you come up through (m) */

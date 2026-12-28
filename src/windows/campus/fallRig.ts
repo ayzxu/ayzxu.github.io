@@ -61,13 +61,14 @@ export function stanceOfRig(rig: Rig): Stance {
 
 /**
  * The rig as the ragdoll has it, `k` of the way from however it's posed now
- * (1 all the way). It's left hung from its hips: the root's where they are.
+ * (1 all the way); its arms, legs and back `limbs` of it, if that's not the same. It's left hung
+ * from its hips: the root's where they are.
  */
-export function lieRig(rig: Rig, now: Stance, k: number) {
-  if (k <= 0) return;
+export function lieRig(rig: Rig, now: Stance, k: number, limbs = k) {
+  if (k <= 0 && limbs <= 0) return;
   const joints = jointsOf(rig);
-  for (let i = 1; i < PARTS; i++) joints[i]!.quaternion.slerp(q.fromArray(now.turns, i * 4), k);
-  rig.pelvis.quaternion.slerp(q.identity(), k);
+  for (let i = 1; i < PARTS; i++) joints[i]!.quaternion.slerp(q.fromArray(now.turns, i * 4), limbs);
+  rig.pelvis.quaternion.slerp(q.identity(), limbs);
   rig.body.position.x *= 1 - k;
   rig.body.position.y *= 1 - k;
   rig.body.position.z *= 1 - k;
@@ -80,9 +81,11 @@ export function lieRig(rig: Rig, now: Stance, k: number) {
 /**
  * Half way from the heap to getting up, a foot or a hand can cut through the
  * ground on its way round: the whole of you's lifted by as much as the worst
- * of them would be in it. Leaves the rig's places worked out.
+ * of them would be in it (or by `least`, if that's more: what it was lifted by a
+ * moment ago, let down gently, or a kerb a foot goes to and fro over has all of you
+ * bobbing up and down). Leaves the rig's places worked out, and says how much it was.
  */
-export function keepOut(rig: Rig, floor: (x: number, z: number, y: number) => number) {
+export function keepOut(rig: Rig, floor: (x: number, z: number, y: number) => number, least = 0): number {
   rig.root.updateMatrixWorld(true);
   let deep = 0;
   for (let i = 0; i < 2; i++) {
@@ -92,7 +95,9 @@ export function keepOut(rig: Rig, floor: (x: number, z: number, y: number) => nu
     }
   }
   // (more than this isn't ground they're cutting through, it's a step beside them)
-  if (deep <= 0 || deep > 0.35) return;
-  rig.root.position.y += deep;
+  const lift = Math.max(least, deep > 0.35 ? 0 : deep);
+  if (lift <= 0) return 0;
+  rig.root.position.y += lift;
   rig.root.updateMatrixWorld(true);
+  return lift;
 }

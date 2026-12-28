@@ -711,6 +711,19 @@ export function propHands(rig: { root: THREE.Object3D; shoulder: THREE.Object3D[
   rig.root.updateMatrixWorld(true);
 }
 
+/** Both palms flat on the ground, `w` of the way there from however they're held: at (x, z), either side of it, for a figure
+    facing `facing` (kipping up: by the ears) */
+export function handsDown(rig: Parameters<typeof propHands>[0], facing: number, w: number, x: number, y: number, z: number, apart: number) {
+  if (w <= 0) return;
+  rig.root.updateMatrixWorld(true);
+  for (let i = 0; i < 2; i++) {
+    const side = i === 0 ? 1 : -1;
+    propAt.set(x - Math.cos(facing) * side * apart, y + 0.09, z + Math.sin(facing) * side * apart);
+    reachRig(rig.shoulder[i], rig.elbow[i], side, -rig.hands[i].position.y, propAt, w);
+  }
+  rig.root.updateMatrixWorld(true);
+}
+
 const rigLegs: Legs = { hx: 0, hy: 0, hz: 0, thigh: 0, shin: 0 };
 
 /**

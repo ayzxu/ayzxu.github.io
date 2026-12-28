@@ -6,11 +6,11 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { along, initialRide, stepRide, type RideState } from '../drive';
 import { specFor, type Garage } from '../vehicle';
-import { buildRunner, initialPlayer, poseThrown } from '../runner';
-import { THROW_SPEED, comeOff, headOf, heap, stepThrown, throwOff, thrownBody } from '../thrown';
+import { buildRunner, initialPlayer, poseKip, poseThrown } from '../runner';
+import { THROW_SPEED, comeOff, headOf, heap, heapLimbs, kipOf, stepThrown, throwOff, thrownBody } from '../thrown';
 import { buildOfRig, keepOut, lieRig, stanceOfRig } from '../fallRig';
 import { spotAt, type Around } from '../ragdoll';
-import { propHands } from '../contact';
+import { handsDown, propHands } from '../contact';
 import { HIP, LYING as LAID, SHIN, THIGH, fallenTilt, floorLimbs, limb, rise, type Pose } from '../crowdPose';
 
 const DT = 1 / 60;
@@ -345,5 +345,124 @@ describe('thrown onto a slope', () => {
       // and stood on it, where you got up
       expect(s.y).toBeCloseTo(hill.floor(s.x, s.z, s.y), 1);
     }
+  });
+});
+
+describe('kipping up', () => {
+  /** Thrown, and jump pressed so long after you're down (s); how it went */
+  function kip(seed: number, wait: number, room: (x: number, z: number, y: number) => boolean = () => true) {
+    const s = off(7, 'bail', seed);
+    let t = 0;
+    for (; s.thrown && s.thrown.phase === 'air' && t < 9; t += DT) step(s);
+    for (let k = 0; k < wait; k += DT) step(s);
+    stepThrown(s, DT, () => ground, room, false, true);
+    return { s };
+  }
+  const ups = (s: ReturnType<typeof initialPlayer>) => {
+    const seen: string[] = [];
+    let t = 0;
+    for (; s.thrown && t < 9; t += DT) {
+      const did = step(s);
+      if (did) seen.push(did);
+    }
+    return { seen, t };
+  };
+
+  it('jump, once you are down, and up you go: legs, feet, stood', () => {
+    for (const seed of [0.12, 0.3, 0.55, 0.8]) {
+      const { s } = kip(seed, 0.35);
+      // (your eyes are where your head lay, as it begins)
+      expect(s.thrown!.kip && s.thrown!.eyes).toBe(1);
+      const { seen, t } = ups(s);
+      expect(seen, `seed ${seed}`).toEqual(['whip', 'feet', 'up']);
+      expect(t).toBeLessThan(2.2);
+      expect(s.jump).toBe(false);
+    }
+  });
+
+  it('pressed as you go over, it waits till you are down; pressed long before, it is forgotten', () => {
+    const s = off(7, 'bail');
+    step(s);
+    step(s);
+    step(s);
+    stepThrown(s, DT, () => ground, () => true, false, true);
+    expect(s.thrown!.kip).toBe(false);
+    expect(ups(s).seen).toEqual(['landed', 'up']);
+  });
+
+  it('pressed once you are down, it counts, however long you go on sliding', () => {
+    // (off at 14 m/s: a good way along the ground)
+    const s = off(14, 'bail');
+    for (let t = 0; s.thrown && s.thrown.phase === 'air' && t < 9; t += DT) step(s);
+    stepThrown(s, DT, () => ground, () => true, false, true);
+    expect(s.thrown!.kip).toBe(false);
+    expect(ups(s).seen).toEqual(['whip', 'feet', 'up']);
+  });
+
+  it('walking keys get you up the ordinary way still', () => {
+    const s = off(7, 'bail');
+    let kipped = false;
+    for (let t = 0; s.thrown && t < 9; t += DT) {
+      step(s, true);
+      kipped ||= !!s.thrown?.kip;
+    }
+    expect(kipped).toBe(false);
+  });
+
+  it('and pressed when you are nearly up, it is a jump as soon as you are', () => {
+    const s = off(7, 'bail');
+    for (let t = 0; s.thrown && !(s.thrown.phase === 'up' && s.thrown.t > 0.6) && t < 9; t += DT) step(s);
+    stepThrown(s, DT, () => ground, () => true, false, true);
+    expect(s.thrown!.kip).toBe(false);
+    ups(s);
+    expect(s.jump).toBe(true);
+  });
+
+  it('there is room to stand where it takes you, or it takes you where there is', () => {
+    const { s } = kip(0.3, 0.35, (x) => x > 0.5);
+    expect(s.thrown!.kip).toBe(true);
+    ups(s);
+    expect(s.x).toBeGreaterThan(0.5);
+  });
+
+  it('drawn: nothing in the ground, the feet stay where they come down, and no jumps in it', () => {
+    for (const late of [false, true])
+      for (const seed of [0.12, 0.3, 0.55, 0.8]) {
+        const rig = buildRunner();
+        const s = off(7, 'bail', seed);
+        for (let t = 0; s.thrown && !(late ? s.thrown.phase === 'up' && s.thrown.t > 0.1 : s.thrown.phase === 'down' && s.thrown.t > 0.5) && t < 9; t += DT) step(s);
+        stepThrown(s, DT, () => ground, () => true, false, true);
+        const th = s.thrown!;
+        expect(th.kip, `late ${late} seed ${seed}`).toBe(true);
+        const p = new THREE.Vector3();
+        let was: THREE.Vector3[] | null = null;
+        let planted: THREE.Vector3 | null = null;
+        for (; s.thrown; step(s)) {
+          const b = thrownBody(th);
+          const k = kipOf(th);
+          poseKip(rig, k, b.up);
+          const [fx, fz] = [-Math.sin(th.facing), -Math.cos(th.facing)];
+          rig.root.rotation.set(b.tilt, th.facing + Math.PI, 0, 'YXZ');
+          rig.root.position.set(s.x + fx * b.along, b.hips, s.z + fz * b.along);
+          handsDown(rig, th.facing, k.hands, th.from[0] - fx * 0.52, 0, th.from[1] - fz * 0.52, 0.25);
+          lieRig(rig, th.now, heap(th), heapLimbs(th));
+          const low = rig.root.position.y;
+          keepOut(rig, () => 0);
+          // (hardly anything of you'd be in the ground as it is: nobody's popped up out of it)
+          expect(rig.root.position.y - low, `lifted at ${th.t.toFixed(2)}, late ${late} seed ${seed}`).toBeLessThan(0.1);
+          rig.root.updateMatrixWorld(true);
+          const parts = [rig.ankle[0], rig.ankle[1], rig.hands[0], rig.hands[1], rig.neck];
+          const now = parts.map((o) => o.getWorldPosition(new THREE.Vector3()));
+          now.forEach((v, i) => expect(v.y, `part ${i} at ${th.t.toFixed(2)}, late ${late} seed ${seed}`).toBeGreaterThan(-0.02));
+          // (nothing goes further in a frame than legs thrown as hard as that do)
+          if (was) now.forEach((v, i) => expect(v.distanceTo(was![i]), `part ${i} at ${th.t.toFixed(2)}, late ${late} seed ${seed}`).toBeLessThan(0.34));
+          was = now;
+          if (k.stood && b.up < 0.78) {
+            rig.ankle[0].getWorldPosition(p);
+            planted ??= p.clone();
+            expect(p.distanceTo(planted), `foot at ${th.t.toFixed(2)}`).toBeLessThan(0.03);
+          }
+        }
+      }
   });
 });
