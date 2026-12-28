@@ -136,7 +136,7 @@ import { Octagon } from './OctagonScene';
 import { OctagonCast } from './OctagonCast';
 import { OctagonStep } from './OctagonStep';
 import { fight as cageFight } from './octagonState';
-import { nearCage } from './octagon';
+import { CAGE, nearCage } from './octagon';
 import { contest, subscribeContest } from './contest';
 import { stands } from './stands';
 import { SPOT, kickWay, penalty, subscribePenalty, yourKickT } from './penalty';
@@ -625,6 +625,9 @@ const HALL_SUN = new THREE.Vector3(90, 640, 150);
 const FLOOD_SUN = 1.25;
 const FLOOD_SKY = 0.6;
 const floodFrom = new THREE.Vector3();
+const lampsFrom = new THREE.Vector3();
+/** Over the octagon: from high up on the side the main camera's on, in under the ring of lamps and between the claws */
+const CAGE_LAMPS = new THREE.Vector3(0.28 * Math.cos(CAGE.yaw) + 0.62 * Math.sin(CAGE.yaw), 0.72, -0.28 * Math.sin(CAGE.yaw) + 0.62 * Math.cos(CAGE.yaw));
 
 export function Atmosphere({ modern, still, graphics, season, climate, quality, player, light }: AtmosphereProps) {
   const { scene, gl } = useThree();
@@ -737,10 +740,12 @@ export function Atmosphere({ modern, still, graphics, season, climate, quality, 
     focus.set(Math.round((walking ? s.x : over.x) / texel) * texel, 0, Math.round((walking ? s.z : over.z) / texel) * texel);
     focus.y = groundAt(focus.x, focus.z);
     // (at night, in the stadium a shootout's played in: under its lights, not the moon's)
-    const lit = stands.on && modern ? l.night : 0;
+    // (and in the octagon, as soon as the sun's low: it'd be behind one of them or the other)
+    const lit = !modern ? 0 : cageFight.on ? Math.max(l.night, 1 - THREE.MathUtils.smoothstep(l.light.y, 0.25, 0.55)) : stands.on ? l.night : 0;
+    const from = lit && cageFight.on ? CAGE_LAMPS : lit && penalty.goal ? floodFrom.set(penalty.goal.ox * 0.8, 0.62, penalty.goal.oz * 0.8) : null;
     const d = sun.current;
     if (d) {
-      d.position.copy(focus).addScaledVector(lit && penalty.goal ? floodFrom.set(penalty.goal.ox * 0.8, 0.62, penalty.goal.oz * 0.8).lerp(l.light, 1 - lit).normalize() : l.light, 700);
+      d.position.copy(focus).addScaledVector(from ? lampsFrom.copy(from).lerp(l.light, 1 - lit).normalize() : l.light, 700);
       d.target.position.copy(focus);
       d.target.updateMatrixWorld();
       d.color.copy(modern ? l.lightColor : new THREE.Color('#ffffff'));
