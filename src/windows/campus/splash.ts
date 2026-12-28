@@ -12,7 +12,7 @@ import { sim } from './sim';
 import { levelAt, water } from './water';
 
 /** Four sprites in one picture: loose drops, a ragged clump of them, a torn sheet, and mist */
-function sprites(): THREE.DataTexture {
+export function sprites(): THREE.DataTexture {
   const S = 128;
   const data = new Uint8Array(S * S * 16);
   let seed = 11;
@@ -21,8 +21,11 @@ function sprites(): THREE.DataTexture {
   const grid = Float32Array.from({ length: 64 * 64 }, random);
   const at = (x: number, y: number) => grid[((y & 63) << 6) | (x & 63)];
   const noise = (x: number, y: number) => {
-    const [i, j] = [Math.floor(x), Math.floor(y)];
-    const [a, b] = [x - i, y - j].map((t) => t * t * (3 - 2 * t));
+    const i = Math.floor(x);
+    const j = Math.floor(y);
+    const [s, t] = [x - i, y - j];
+    const a = s * s * (3 - 2 * s);
+    const b = t * t * (3 - 2 * t);
     return (at(i, j) * (1 - a) + at(i + 1, j) * a) * (1 - b) + (at(i, j + 1) * (1 - a) + at(i + 1, j + 1) * a) * b;
   };
   const rough = (x: number, y: number) => noise(x, y) * 0.45 + noise(x * 2.1 + 9, y * 2.1) * 0.28 + noise(x * 4.3, y * 4.3 + 5) * 0.17 + noise(x * 8.9, y * 8.9) * 0.1;
@@ -34,23 +37,32 @@ function sprites(): THREE.DataTexture {
     const [a, d] = [random() * Math.PI * 2, 0.86 * random() ** 0.75];
     return [Math.cos(a) * d, Math.sin(a) * d, 0.018 + 0.06 * random() ** 2.5];
   });
+  const put = (x: number, y: number, k: number, a: number) => {
+    const o = ((y + (k > 1 ? S : 0)) * S * 2 + x + (k & 1 ? S : 0)) * 4;
+    data[o] = data[o + 1] = data[o + 2] = 255;
+    data[o + 3] = Math.round(255 * Math.min(1, a));
+  };
   for (let y = 0; y < S; y++)
     for (let x = 0; x < S; x++) {
-      const [u, v] = [(x + 0.5) / S - 0.5, (y + 0.5) / S - 0.5].map((q) => q * 2);
+      const u = ((x + 0.5) / S - 0.5) * 2;
+      const v = ((y + 0.5) / S - 0.5) * 2;
       const r = Math.hypot(u, v);
       let loose = 0;
-      for (const [cx, cy, size] of drops) loose = Math.max(loose, smooth(size, size * 0.35, Math.hypot(u - cx, v - cy)));
+      // (each is only as big as it is: most of them are nowhere near)
+      for (let k = 0; k < drops.length; k++) {
+        const [cx, cy, size] = drops[k];
+        if (Math.abs(u - cx) < size && Math.abs(v - cy) < size) loose = Math.max(loose, smooth(size, size * 0.35, Math.hypot(u - cx, v - cy)));
+      }
       const n = rough(x * 0.085, y * 0.085);
       // a clump: solid in the middle, all drops at the edge of it
       const clump = smooth(0.5, 0.63, n + 0.34 * (1 - r * 1.35));
       // a sheet: streaks of it, torn through
       const sheet = smooth(0.5, 0.66, rough(x * 0.055, y * 0.21) + 0.24 * (1 - r * 1.5)) * smooth(1, 0.55, r);
       const mist = Math.exp(-r * r * 6.5) * (0.35 + 1.1 * smooth(0.25, 0.75, rough(x * 0.05 + 20, y * 0.05))) * smooth(0.88, 0, r);
-      [loose, clump * smooth(1, 0.8, r), sheet, mist].forEach((a, k) => {
-        const o = ((y + (k > 1 ? S : 0)) * S * 2 + x + (k & 1 ? S : 0)) * 4;
-        data[o] = data[o + 1] = data[o + 2] = 255;
-        data[o + 3] = Math.round(255 * Math.min(1, a));
-      });
+      put(x, y, 0, loose);
+      put(x, y, 1, clump * smooth(1, 0.8, r));
+      put(x, y, 2, sheet);
+      put(x, y, 3, mist);
     }
   const t = new THREE.DataTexture(data, S * 2, S * 2, THREE.RGBAFormat);
   t.generateMipmaps = true;

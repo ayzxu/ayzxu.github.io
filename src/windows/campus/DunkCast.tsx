@@ -186,7 +186,9 @@ function Cast({ cast, people }: { cast: Actor[]; people: HumanSet | null }) {
   // everyone's body, in what they've got on
   const [group, setGroup] = useState<{ human: HumanCrowd; players: Player[]; still: number[]; seats: THREE.Group; dispose: () => void } | null>(null);
   useEffect(() => {
-    if (!people) return;
+    // (over before anybody was there)
+    const { hall } = stage;
+    if (!people || !hall) return;
     const find = (name: string, sex: string) => people.models.find((m) => m.name === name && m.sex === sex) ?? people.models[0];
     const models: HumanModel[] = [];
     const spliced: THREE.BufferGeometry[] = [];
@@ -212,7 +214,6 @@ function Cast({ cast, people }: { cast: Actor[]; people: HumanSet | null }) {
     };
     const looks = cast.map(lookOf);
     const which = looks.map(bodyOf);
-    const hall = stage.hall!;
     const row0 = cast.length;
     const front = sitters();
     const still = front.map((p) => bodyOf(p.look));

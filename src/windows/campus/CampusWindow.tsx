@@ -32,7 +32,7 @@ import { initialPlayer, parkBeside, type Mode, type PlayerState } from './runner
 import { dismount, mount, syncRider } from './drive';
 import { carToTake, jack, leaveCar, resetJack, takeCar } from './carjack';
 import { foldWings } from './glide';
-import { CHESS_SEAT, CHESS_TABLE, CORE, LANDMARKS, floorAt, isFree, viewpointFor, type Viewpoint } from './world';
+import { CHESS_SEAT, CHESS_TABLE, CORE, LANDMARKS, floorAt, groundMask, groundPainted, isFree, viewpointFor, type Viewpoint } from './world';
 import ChessIntro from './ChessIntro';
 import { ACTIVITIES, activityFor, type ActivityId } from './activities';
 import { groundDrawn, loadOutskirts, outskirtPlaces, readyAt, subscribeOutskirts, worldNamed, type Place } from './outskirts';
@@ -562,9 +562,12 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: Win
   // the loading screen over the window (CampusLoader): the code is here and
   // the world built; it lifts once the first frames, and the people, are in
   const boot = useBoot();
+  // (begun on before anything else is: it's done by the time the rest of it is)
+  useState(groundMask);
   useEffect(() => {
     boot.mounted();
-    void loadHumans().then(() => boot.people());
+    // (and the ground, that's painted in the meantime)
+    void Promise.all([loadHumans(), groundPainted()]).then(() => boot.people());
   }, [boot]);
   // a shared link opens on its view (read once, as the window opens)
   const [opening] = useState(() => readSharedView(launchQuery));
@@ -1335,6 +1338,9 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: Win
   const toHall = (start: () => void) => {
     drawCurtain(
       () => {
+        // (off on something, while it was being drawn: there's no contest)
+        const s = player.current;
+        if (s.mode !== 'walk' || s.boarding) return;
         start();
         contest.held = true;
       },

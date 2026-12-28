@@ -169,6 +169,13 @@ async function load(): Promise<HumanSet> {
     new THREE.TextureLoader().loadAsync(pictureUrl).finally(() => URL.revokeObjectURL(pictureUrl)),
   ]);
   const { header, levels } = await readPeople(buf);
+  // (one at a time, and the page let get on with things in between: all of them in a row was a third of a second of nothing
+  // else happening, as everybody arrived)
+  const models: HumanModel[] = [];
+  for (let i = 0; i < header.models.length; i++) {
+    models.push(...dress({ ...header, models: [header.models[i]] }, [levels[i]]));
+    await new Promise((r) => setTimeout(r));
+  }
 
   // v counts from the top of the image; brightness is stored as linear ×½
   atlas.flipY = false;
@@ -177,7 +184,7 @@ async function load(): Promise<HumanSet> {
   atlas.anisotropy = 4;
   atlas.needsUpdate = true;
 
-  return { models: dress(header, levels), atlas };
+  return { models, atlas };
 }
 
 /** Everybody's body at each level, as it's drawn: what the file has, and what's put right about their clothes */

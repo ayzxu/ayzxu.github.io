@@ -277,13 +277,24 @@ export function clearRoadways<T extends TidyPath>(paths: T[]): T[] {
     if (p.k !== 'walk' || p.b) return p;
     const q = pointsOf(p.p);
     if (q.length < 2) return p;
+    // (only the roads that come anywhere near it are looked at, all the way along)
+    let [px0, pz0, px1, pz1] = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const [x, z] of q) {
+      px0 = Math.min(px0, x);
+      pz0 = Math.min(pz0, z);
+      px1 = Math.max(px1, x);
+      pz1 = Math.max(pz1, z);
+    }
+    const about: number[] = [];
+    for (let r = 0; r < roads.length; r++) if (px1 >= boxes[r][0] && px0 <= boxes[r][2] && pz1 >= boxes[r][1] && pz0 <= boxes[r][3]) about.push(r);
+    if (!about.length) return p;
     let moved = false;
     const next = q.map(([x, z], i): V2 => {
       // the way the walk runs here
       const [ax, az] = q[Math.max(0, i - 1)];
       const [bx, bz] = q[Math.min(q.length - 1, i + 1)];
       const len = Math.hypot(bx - ax, bz - az) || 1;
-      for (let r = 0; r < roads.length; r++) {
+      for (const r of about) {
         const [x0, z0, x1, z1] = boxes[r];
         if (x < x0 || x > x1 || z < z0 || z > z1) continue;
         const n = nearest(roads[r].pts, x, z);
@@ -339,6 +350,13 @@ export function dressRoads<T extends TidyPath>(paths: T[], edge?: (x: number, z:
     let long = 0;
     let beside = 0;
     let gap = Infinity;
+    // (whatever else comes near it at all, the once: not every road there is, every few steps along it)
+    const about = roads.filter((j) => {
+      if (j === i || !!paths[j].b !== !!paths[i].b) return false;
+      const reach = (paths[i].w + paths[j].w) / 2;
+      const [a0, b0, a1, b1] = boxes.get(j)!;
+      return !(a0 > x1 + reach || a1 < x0 - reach || b0 > z1 + reach || b1 < z0 - reach);
+    });
     for (let k = 1; k < q.length; k++) {
       const len = Math.hypot(q[k][0] - q[k - 1][0], q[k][1] - q[k - 1][1]);
       if (len < 1e-6) continue;
@@ -348,11 +366,8 @@ export function dressRoads<T extends TidyPath>(paths: T[], edge?: (x: number, z:
         const [x, z] = [q[k - 1][0] + ux * len * ((t + 0.5) / steps), q[k - 1][1] + uz * len * ((t + 0.5) / steps)];
         long += len / steps;
         let d = Infinity;
-        for (const j of roads) {
-          if (j === i || !!paths[j].b !== !!paths[i].b) continue;
+        for (const j of about) {
           const reach = (paths[i].w + paths[j].w) / 2;
-          const [a0, b0, a1, b1] = boxes.get(j)!;
-          if (a0 > x1 + reach || a1 < x0 - reach || b0 > z1 + reach || b1 < z0 - reach) continue;
           const n = nearest(pts.get(j)!, x, z);
           // (beside it across a median too: a wide road with another wide one a few metres off is half of one road)
           const median = paths[i].w >= 10 && paths[j].w >= 10 ? 16 : 0;
