@@ -31,11 +31,11 @@ sips -s format png -z 328 432 public/campus-aerial.jpg --out tools/campus/cache/
 node tools/campus/yards.mjs
 ```
 
-- **Lawn** is a cell that's green or in shadow in the photograph where the map has nothing at all: no building, road, path, car park, plaza or water, and no lawn or wood of its own.
+- **Lawn** is a cell that's green (or, off the campus, in shadow) in the photograph where the map has nothing at all: no building, road, path, car park, plaza or water, and no lawn or wood of its own.
 - **Trees** stand where the photograph shows a crown (dark and green: the rule `tools/world/build-world.mjs` uses), clear of walls and roads, 7 m or more from each other and from the trees the map has.
-- **The campus's own quads** are left as mapped: the rectangle `world.ts`'s `groundMask` already keeps its gardens out of.
+- **The heart of the campus** (the Cut, the Mall, the lawns from Hamerschlag to the Fine Arts) is left exactly as mapped. In the rest of the campus's rectangle only green counts as lawn, not shadow: the courts in its big buildings' shadows are paved.
 - **The same PNG gives the same file.** `sips` and ImageMagick scale a little differently, so a cell here and there differs between them.
-- **Checks.** `tests/yards.test.ts` checks that no tree stands in a building or a road or too near another, and that the quads are empty.
+- **Checks.** `tests/yards.test.ts` checks that no tree stands in a building or a road or too near another, and that the heart of the campus is empty.
 
 Run it again if `campus.json` or the photograph changes.
 

@@ -14,8 +14,8 @@ const pairs = (flat: number[]) => {
 };
 const trees = pairs(yards.trees);
 const mapped = [...pairs(campus.trees), ...pairs(campus.woodTrees)];
-/** the campus's own quads, which are left as they were mapped */
-const quads = (x: number, z: number) => z > -165 && z < 340 && Math.abs(x) < 470;
+/** the heart of the campus, which is left as it was mapped */
+const heart = (x: number, z: number) => x > -340 && x < 120 && z > -110 && z < 260;
 const lawn = Uint8Array.from(atob(yards.lawn), (c) => c.charCodeAt(0));
 const cells: [number, number][] = [];
 for (let k = 0; k < yards.cols * yards.rows; k++) {
@@ -36,9 +36,9 @@ describe('the gardens and trees from the air', () => {
     expect(cells.length * yards.cell * yards.cell).toBeGreaterThan(200_000);
   });
 
-  it('leaves the campus’s own quads as they were mapped', () => {
-    expect(trees.filter(([x, z]) => quads(x, z))).toEqual([]);
-    expect(cells.filter(([x, z]) => quads(x, z))).toEqual([]);
+  it('leaves the heart of the campus as it was mapped', () => {
+    expect(trees.filter(([x, z]) => heart(x, z))).toEqual([]);
+    expect(cells.filter(([x, z]) => heart(x, z))).toEqual([]);
   });
 
   it('stands no tree in a building, nor a lawn', () => {

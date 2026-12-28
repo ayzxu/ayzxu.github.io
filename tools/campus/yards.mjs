@@ -11,8 +11,8 @@
    This reads the campus's own aerial photograph (public/campus-aerial.jpg,
    from fetch-aerial.mjs) at 4 m a pixel and writes src/data/campusYards.json:
 
-     lawn    the cells that are green in the photograph (or in shadow,
-             which in these streets is a garden's), where the map has
+     lawn    the cells that are green in the photograph (or, off the campus,
+             in shadow, which in those streets is a garden's), where the map has
              nothing at all: no building, road, path, car park, plaza,
              water, nor any lawn or wood of its own (a bit a cell, row by
              row from the north-west, base64)
@@ -21,8 +21,10 @@
              nearer than 7 m to another or to one the map has; x, z in
              decimetres, as campus.json's are
 
-   Only outside the campus's own quads, which are left as they were mapped
-   (the same rectangle world.ts's gardens keep out of). campus.json isn't
+   The heart of the campus (the Cut, the Mall, the lawns from Hamerschlag to
+   the Fine Arts) is left exactly as mapped. In the rest of the campus's own
+   rectangle only what's green counts, not what's in shadow: its buildings
+   are big, and the courts in their shadow are paved. campus.json isn't
    touched.
 
      node tools/campus/yards.mjs [photo.png]
@@ -53,7 +55,12 @@ const t = data.terrain;
 const [x0, z0] = [t.x0, t.z0];
 const cols = Math.round(((t.cols - 1) * t.cell) / CELL);
 const rows = Math.round(((t.rows - 1) * t.cell) / CELL);
-/** The campus's own quads, left as mapped (world.ts groundMask keeps its gardens out of the same) */
+/** The heart of the campus, drawn by hand lawn by lawn and tree by tree: the
+    Cut, the Mall, the lawns from Hamerschlag to the Fine Arts. Left exactly
+    as mapped. */
+const heart = (x, z) => x > -340 && x < 120 && z > -110 && z < 260;
+/** The campus's wider rectangle (world.ts groundMask keeps its gardens out of
+    the same): its own buildings, and big ones, with paved courts in their shadow */
 const quads = (x, z) => z > -165 && z < 340 && Math.abs(x) < 470;
 
 if (!existsSync(photoFile)) {
@@ -150,12 +157,13 @@ const crown = ([r, g, b]) => {
     what's in shadow in these streets is a garden far more often than a drive */
 const shaded = ([r, g, b]) => 0.3 * r + 0.59 * g + 0.11 * b < 62;
 
-const open = (i, j) => map[j * cols + i] === FREE && !quads(cx(i), cz(j));
+const open = (i, j) => map[j * cols + i] === FREE && !heart(cx(i), cz(j));
 let lawn = new Uint8Array(cols * rows);
 for (let j = 0; j < rows; j++) {
   for (let i = 0; i < cols; i++) {
     const c = rgb(i, j);
-    if (open(i, j) && (growing(c) || crown(c) || shaded(c))) lawn[j * cols + i] = 1;
+    // (among the campus's own buildings a shadow is as likely a paved court: only what's green there)
+    if (open(i, j) && (growing(c) || crown(c) || (shaded(c) && !quads(cx(i), cz(j))))) lawn[j * cols + i] = 1;
   }
 }
 // tidied: a bare cell with green nearly all round it is a shadow on a lawn,
@@ -217,7 +225,7 @@ const trees = [];
 for (const [, i, j] of spots) {
   const x = Math.round((cx(i) + (hash(i, j, 1) - 0.5) * 2.4) * 10) / 10;
   const z = Math.round((cz(j) + (hash(i, j, 2) - 0.5) * 2.4) * 10) / 10;
-  if (crowded(x, z) || quads(x, z)) continue;
+  if (crowded(x, z) || heart(x, z)) continue;
   put(x, z);
   trees.push(Math.round(x * 10), Math.round(z * 10));
 }
