@@ -1288,6 +1288,7 @@ export function startVolley(x: number, z: number, as = -1) {
   newMatch(1);
   beat();
   placeCamera(yu, yv, 0, 0);
+  yourLook(false);
   say(`Grass doubles with ${volley.mate} · first to ${VOLLEY_TO}`, 'info');
 }
 
@@ -1689,6 +1690,7 @@ export function stepVolley(dt: number, you: LawnYou) {
   if (volley.on) {
     placeCamera(S.yu, S.yv, you.y - court.y, dt);
     arena.eyes = eyesOn;
+    yourLook(you.airborne);
     yourFacing(me, dt);
     updateCue(me);
     leadYou(me, dt);
@@ -5218,6 +5220,43 @@ function aimMark(you: LawnYou, mine: boolean) {
   a.x += (x - a.x) * k;
   a.z += (z - a.z) * k;
   a.y = groundAt(a.x, a.z);
+}
+
+/* --- From your own eyes (courtEyes.ts) --------------------------------------------------------------- */
+
+const look = { x: 0, y: 0, z: 0, home: 0, rest: 0, side: 0.45, up: 0.62, most: 1.15, quick: 5.5 };
+
+/** What there is to look at: over the net, with the ball kept in view; all the way round to it if it comes to that */
+function yourLook(offTheGround: boolean) {
+  const f = S.f!;
+  const b = volley.ball!;
+  // (how it ended is something to see yourself in)
+  arena.shown = volley.phase === 'over';
+  arena.look = look;
+  // (over there: what's across from you, more or less)
+  const [ax, az] = toWorld(3.4, S.yv * 0.5);
+  const ay = court.y + 1.5;
+  const cue = volley.cue;
+  let on = 0.3;
+  let lead = 0;
+  let hitting = false;
+  let up = 0.62;
+  if (volley.phase === 'serve') on = S.server === S.you ? (S.toss ? 0.5 : 0) : 1;
+  else if (volley.phase === 'rally' && f.live) {
+    // (going up to hit one, you're square to the net, and it's over you)
+    hitting = attacking() && ((offTheGround && S.yu > -4) || (!!cue && cue.who === 'you' && S.cueKind === 'spike' && cue.T - cue.t < SQUARE_UP));
+    // (and one that's coming to you, you watch into your hands)
+    const mine = !!cue && cue.who === 'you' && cue.T - cue.t < 1.2;
+    up = hitting ? 0.36 : mine ? 0.3 : 0.62;
+    on = hitting ? 0.88 : 1;
+    // (where it's got to by the time you've turned to it)
+    lead = hitting ? 0.06 : 0.16;
+  }
+  const [vx, vz] = lead ? velXZ(f.vu, f.vv) : [0, 0];
+  const bx = b.x + vx * lead;
+  const by = Math.max(court.y + 0.2, b.y + (lead ? f.vh - 4.9 * lead : 0) * lead);
+  const bz = b.z + vz * lead;
+  Object.assign(look, { x: ax + (bx - ax) * on, y: ay + (by - ay) * on, z: az + (bz - az) * on, home: arena.yaw, rest: hitting ? 0.06 : 0, up, quick: volley.phase === 'rally' ? 5.5 : 3.5 });
 }
 
 /* --- The camera ------------------------------------------------------------------------------------ */

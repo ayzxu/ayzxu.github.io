@@ -53,6 +53,7 @@ import { balls, ballClock, launch, makeBall, SHOT_SPIN, shotAt, spinAlong, turnB
 import { beatHard, isHard } from './hardMode';
 import { benched, cheerBench, free, hands, holdAt, player, setMove, steer, unbench, yawTo, type Move } from './fieldPlay';
 import { arena, flightDown, HANG_REACH, HOOK_REACH, leaveArena, LOB_RELEASE, PASS_RELEASE, POSE_FOR, setPose, settlePose, touchYou } from './arena';
+import type { Look } from './arena';
 import { strikeWeight, touch, withinArms } from './contact';
 import { claimArea, releaseArea } from './keepOff';
 import { moveOf, pathAt } from './dunkMoves';
@@ -1444,7 +1445,9 @@ export function startMatch(h: Hoop) {
   // (or the world's origin, inside the hill: a flash of nothing)
   const [px, pz] = match.placeYou;
   const py = floorAt(px, pz, frame.floor + 1).y;
-  aim({ x: px, y: py, z: pz, vx: 0, vy: 0, vz: 0, facing: arena.yaw, up: 0, shoot: false, press: false, pass: false, turbo: false }, 0);
+  const there: YouInput = { x: px, y: py, z: pz, vx: 0, vy: 0, vz: 0, facing: arena.yaw, up: 0, shoot: false, press: false, pass: false, turbo: false };
+  aim(there, 0);
+  yourLook(there);
   arena.cut = true;
   say(`2-on-2 · first to ${TARGET}`, 'big');
   sfx('cheer', h.x, h.y, h.z, 0.8);
@@ -1671,6 +1674,58 @@ function aim(you: YouInput, dt: number) {
     applyBlend(camBack, arena.cam, dt);
   }
   safeFraming(arena.cam, solidAt, (x, z) => floorAt(x, z, frame.floor + 1).y);
+}
+
+/* --- From your own eyes (courtEyes.ts) ----------------------------------------------------- */
+
+const look: Look = { x: 0, y: 0, z: 0, home: null, rest: 0, side: 0.1, up: 0.5, most: 0.5, quick: 5 };
+/** Close in on what you're looking at, a step's a long way round it: you let it go across in front of you (a share of your view, at this near; and at this far, none of that: m). And right up against it, so long as it's in the picture at all */
+const LETS = 0.5;
+const CLOSE_IN = 1;
+const WELL_OFF = 4;
+const UP_AGAINST = 1.1;
+
+/** What there is to look at: the rim, with it in your hands; whoever has it (and past them, if they're with you); or the ball */
+function yourLook(you: YouInput) {
+  const h = match.hoop!;
+  const b = match.ball!;
+  const at = (x: number, y: number, z: number, rest: number, up: number, side = 0.12, most = 0.5, home: number | null = null) => {
+    const d = Math.hypot(x - you.x, z - you.z);
+    const near = LETS * smooth((WELL_OFF - d) / (WELL_OFF - CLOSE_IN)) + 0.35 * smooth((UP_AGAINST - d) / (UP_AGAINST - 0.4));
+    Object.assign(look, { x, y, z, rest, up, side: Math.max(side, near), most, home, quick: match.phase === 'live' ? 5 : 3 });
+    arena.look = look;
+  };
+  // (how it ended is something to see yourself in)
+  arena.shown = match.phase === 'over';
+  const w = match.holder;
+  // (up to the rim, and hung off it)
+  if (arena.flight || match.youHang) at(h.x, h.y, h.z, 0, 0.1, 0);
+  // up with a shot, at the rim; bringing it up, under it: at who's in the way, and your own hand on the ball
+  else if (w === 'you') at(h.x, h.y, h.z, match.jumper ? 0 : -0.16, match.jumper ? 0.2 : 0.6, 0.06);
+  else if (w) {
+    const [x, z] = posOf(w, you);
+    const y = w.y + w.hop + 1.25;
+    if (w === match.mate) {
+      // (a bit past them: the rim's where it's going)
+      at(x + (h.x - x) * 0.3, y + (h.y - y) * 0.18, z + (h.z - z) * 0.3, -0.08, 0.35, 0.25);
+    } else {
+      // (guarding them, it's your back to the basket, and them in front of you: whichever side of you they go)
+      const far = Math.hypot(x - h.x, z - h.z);
+      at(x, y, z, -0.08, 0.35, 0.45, 0.5, far > 2.5 ? yawTo2(h.x, h.z, x, z) : null);
+    }
+  } else if (match.flight?.kind === 'shot') {
+    // (it's going there, however high it goes on the way)
+    at(b.x + (h.x - b.x) * 0.55, h.y + clamp(b.y - h.y, -1, 1.6) * 0.5, b.z + (h.z - b.z) * 0.55, 0, 0.45, 0.25, 0.75);
+  }
+  // (loose, it's yours to go and get)
+  else if (match.phase === 'live') at(b.x + b.vx * 0.14, b.y + b.vy * 0.05, b.z + b.vz * 0.14, -0.1, 0.55, 0.2, 0.75);
+  // being checked up: at the rim, if it's to be yours; and if it's theirs, out at where they'll come from
+  else if (match.phase === 'check' || match.phase === 'intro') {
+    const [x, z] = match.poss === 'us' ? [h.x, h.z] : toWorld(frame.arc + 8, 0);
+    at(x, h.y - 1.4, z, -0.06, 0.7, 0.3);
+  }
+  // and between that and the last of it, wherever you were looking, more or less
+  else at(b.x, b.y, b.z, -0.06, 1.3, 0.9);
 }
 
 /** Leave a cutscene: ease from its framing back to the court's */
@@ -1969,6 +2024,7 @@ export function stepMatch(dt: number, you: YouInput) {
   // ball gone out, the scene over) lands on the new camera, not this
   // frame's old one
   aim(you, dt);
+  yourLook(you);
   if (net) tellThem(dt, you);
   easeBall(dt);
   drawBack(dt);

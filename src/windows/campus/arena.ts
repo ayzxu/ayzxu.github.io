@@ -102,6 +102,24 @@ export type ArenaFlight = {
   of?: object;
 };
 
+/** What there is to look at, in your own eyes (courtEyes.ts) */
+export type Look = {
+  x: number;
+  y: number;
+  z: number;
+  /** the way you look when it's in view that way (as PlayerState.yaw: over the net, say); null: at it, whichever way it is */
+  home: number | null;
+  /** and how far up (+) or down, with it in view like that (rad) */
+  rest: number;
+  /** how far out it can be before you're turned to it: a share of the way from the middle of the picture to the side of it, and to the top or bottom (0 … 1) */
+  side: number;
+  up: number;
+  /** the furthest up you look for it (rad): right under a rim, you don't crane your neck */
+  most: number;
+  /** how quickly you turn (1/s) */
+  quick: number;
+};
+
 export const arena = {
   on: false,
   /** the way "forward" on the keys goes (the camera's heading), view convention */
@@ -112,6 +130,9 @@ export const arena = {
   aspect: 0,
   /** how much of its height is behind the window's title bar, at the top (0 … 1: a phone's is see-through, over the picture) */
   covered: 0,
+  /** a game that can be played from your own eyes: what there is to look at, just now. And it's being shown to you from outside, for now, whichever way you play (a replay, how it ended) */
+  look: null as Look | null,
+  shown: false,
   /** cut straight to the camera asked for, this once, instead of easing there */
   cut: false,
   /** the camera's kept right where it's asked for (a game that moves it smoothly itself), not on its spring */
@@ -241,6 +262,8 @@ export function leaveArena() {
   arena.shake = 0;
   arena.punch = 0;
   arena.cam.fov = 0;
+  arena.look = null;
+  arena.shown = false;
   arena.face = null;
   arena.racket = false;
   arena.cut = false;
