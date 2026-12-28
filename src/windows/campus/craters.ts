@@ -31,6 +31,8 @@ export type Crater = {
   soft: boolean;
   /** which it is, for whoever draws them: never the same twice */
   n: number;
+  /** bored out by a beam going along, one of a row of them, not hit all at once */
+  burnt?: boolean;
 };
 
 /** How long one's there (s), and how long it takes to fill in */
@@ -95,20 +97,20 @@ function diggable(x: number, z: number, y: number, r: number): boolean {
   return true;
 }
 
-/** Somebody (or something) into the ground at (x, z), at `hard` m/s. `r`: how wide, if it isn't for that to say. What was made's returned */
-export function crater(x: number, y: number, z: number, hard: number, r = wideFor(hard)): Crater | null {
+/** Somebody (or something) into the ground at (x, z), at `hard` m/s. `r`: how wide, if it isn't for that to say; `burnt`: it's been bored out, a bit at a time, and not hit (no thump to it). What was made's returned */
+export function crater(x: number, y: number, z: number, hard: number, r = wideFor(hard), burnt = false): Crater | null {
   if (!Number.isFinite(x + y + z)) return null;
   const f = floorAt(x, z, y + 0.6);
   const top = Math.max(f.y, roofAt(x, z, y + 0.6));
   if (y - top > 1.6) return null;
   const level = bareFloorAt(x, z, y + 0.6);
   const digs = top <= f.y + 0.01 && !f.deck && diggable(x, z, level.y, r);
-  const c: Crater = { x, y: digs ? level.y : top, z, r, deep: digs ? Math.min(0.85, 0.3 * r) : 0, hard, t: 0, seed: (made * 0.618 + 0.13) % 1, soft: level.y <= groundAt(x, z) + 0.02, n: ++made };
+  const c: Crater = { x, y: digs ? level.y : top, z, r, deep: digs ? Math.min(0.85, 0.3 * r) : 0, hard, t: 0, seed: (made * 0.618 + 0.13) % 1, soft: level.y <= groundAt(x, z) + 0.02, n: ++made, burnt };
   // (one more than there can be, and the oldest's gone)
   if (craters.length >= MOST) craters.shift();
   craters.push(c);
   tell();
-  sfx('crater', x, y, z, Math.min(1.6, 0.35 + hard / 22));
+  if (!burnt) sfx('crater', x, y, z, Math.min(1.6, 0.35 + hard / 22));
   return c;
 }
 

@@ -211,7 +211,7 @@ export function CraterFx({ light, still }: { light: React.RefObject<Lighting>; s
         if (o && (o === c || Math.hypot(o.x - c.x, o.z - c.z) < (o.r + c.r) * 1.7)) lay(s.mesh.geometry, o);
       }
       const near = Math.max(0, 1 - Math.hypot(camera.position.x - c.x, camera.position.z - c.z) / 55);
-      if (!still) shake.k = Math.max(shake.k, Math.min(0.95, 0.2 + c.hard / 34) * near);
+      if (!still && !c.burnt) shake.k = Math.max(shake.k, Math.min(0.95, 0.2 + c.hard / 34) * near);
       slot.rocks = Array.from({ length: ROCKS }, (_, i) => {
         const a = (i / ROCKS) * Math.PI * 2 + Math.random() * 0.5;
         const v = (0.9 + Math.random() * 1.3) * Math.sqrt(c.r);
@@ -221,7 +221,9 @@ export function CraterFx({ light, still }: { light: React.RefObject<Lighting>; s
       const far = Math.hypot(camera.position.x - c.x, camera.position.z - c.z);
       if (far > 160) continue;
       const tint = c.soft ? EARTH : DARK;
-      for (let i = 0; i < 70 + 40 * c.r; i++) {
+      // (one of a row of them, the beam going along: some of that each time)
+      const much = c.burnt ? 0.4 : 1;
+      for (let i = 0; i < (70 + 40 * c.r) * much; i++) {
         const a = Math.random() * Math.PI * 2;
         const r = Math.random() ** 0.5 * c.r * 0.9;
         const out = 0.6 + Math.random() * 2.6;
@@ -230,8 +232,8 @@ export function CraterFx({ light, still }: { light: React.RefObject<Lighting>; s
       const puff = (a: number, r: number, out: number, up: number, wide: number, life: number, thick: number) =>
         fx.dust.puff(now, { x: c.x + Math.cos(a) * r, y: c.y + 0.15, z: c.z + Math.sin(a) * r, vx: Math.cos(a) * out, vy: up, vz: Math.sin(a) * out, life, from: wide * 0.35, to: wide, shade: 0.62, thick, rise: 0.25, floor: c.y });
       // out along the ground all round, and up from the middle
-      for (let i = 0; i < 16; i++) puff((i / 16) * 6.283 + Math.random() * 0.3, c.r * 0.8, 3.4 + 1.9 * c.r + Math.random(), 0.35, 0.8 + 0.75 * c.r, 0.9 + 0.35 * c.r * Math.random(), 0.4);
-      for (let i = 0; i < 7; i++) puff(Math.random() * 6.283, c.r * 0.35 * Math.random(), 0.5, 2 + 2.4 * Math.random() * c.r ** 0.5, 0.9 + 0.7 * c.r, 1 + 0.7 * Math.random(), 0.45);
+      for (let i = 0; i < 16 * much; i++) puff((i / (16 * much)) * 6.283 + Math.random() * 0.3, c.r * 0.8, 3.4 + 1.9 * c.r + Math.random(), 0.35, 0.8 + 0.75 * c.r, 0.9 + 0.35 * c.r * Math.random(), 0.4);
+      for (let i = 0; i < 7 * much; i++) puff(Math.random() * 6.283, c.r * 0.35 * Math.random(), 0.5, 2 + 2.4 * Math.random() * c.r ** 0.5, 0.9 + 0.7 * c.r, 1 + 0.7 * Math.random(), 0.45);
     }
     let n = 0;
     for (const s of fx.slots) {

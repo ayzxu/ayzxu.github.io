@@ -89,7 +89,7 @@ export function KameFx({ player }: { player: React.RefObject<PlayerState> }) {
       // what's in the middle of the view's where it's to go
       camera.getWorldDirection(way);
       const { x, y, z } = camera.position;
-      aimAlong(x, y, z, way.x, way.y, way.z, Math.hypot(x - s.x, y - s.y - 1.4, z - s.z));
+      aimAlong(x, y, z, way.x, way.y, way.z, Math.hypot(x - s.x, y - s.y - 1.4, z - s.z), dt);
     }
     const ring = (x: number, y: number, z: number, wx: number, wy: number, wz: number, big: number, goes = 0) => {
       const r = fx.rings[fx.nextRing];
@@ -176,7 +176,7 @@ export function KameFx({ player }: { player: React.RefObject<PlayerState> }) {
     if (on) {
       fx.ball.visible = true;
       fx.ball.position.set(x, y, z).addScaledVector(way, 0.1);
-      fx.ball.scale.setScalar(r * 0.72 * thick * slim * (brawl.real ? 0.6 : 1) * (1 + 0.07 * Math.sin(fx.clock * 29)));
+      fx.ball.scale.setScalar(r * 0.72 * thick * slim * (brawl.real ? 0.6 : 1) * (1 + 0.02 * Math.sin(fx.clock * 29)));
       fx.ball.material.uniforms.uTime.value = fx.clock;
       fx.ball.material.uniforms.uFade.value = fades;
     }
@@ -188,14 +188,14 @@ export function KameFx({ player }: { player: React.RefObject<PlayerState> }) {
       const u = m.material.uniforms;
       u.uTime.value = fx.clock;
       u.uLong.value = reach;
-      u.uWide.value = r * (i ? 0.68 : 1.4) * thick * slim * (1 + 0.05 * Math.sin(fx.clock * 26));
+      u.uWide.value = r * (i ? 0.68 : 1.4) * thick * slim * (1 + 0.012 * Math.sin(fx.clock * 26));
       u.uMeets.value = +meets;
       u.uFade.value = Math.min(1, fades * 1.4);
     });
     fx.flash.visible = on;
     if (on) {
       fx.flash.position.set(x, y, z).addScaledVector(way, 0.15);
-      fx.flash.scale.setScalar((2.2 + 2.6 * power) * thick * slim * slim * (1 + 0.06 * Math.sin(fx.clock * 31)));
+      fx.flash.scale.setScalar((2.2 + 2.6 * power) * thick * slim * slim * (1 + 0.02 * Math.sin(fx.clock * 31)));
       fx.flash.material.opacity = 0.85 * fades;
       fx.star.visible = true;
       fx.star.position.copy(fx.flash.position);
@@ -207,7 +207,7 @@ export function KameFx({ player }: { player: React.RefObject<PlayerState> }) {
       // the front of it, or what it's come up against
       const big = meets ? 1.25 + 1.5 * power : r * 1.3;
       fx.burst.position.copy(end);
-      fx.burst.scale.setScalar(Math.max(0.01, big * thick * (1 + 0.08 * Math.sin(fx.clock * 24))));
+      fx.burst.scale.setScalar(Math.max(0.01, big * thick * (1 + 0.03 * Math.sin(fx.clock * 24))));
       fx.burst.material.uniforms.uTime.value = fx.clock;
       fx.burst.material.uniforms.uFade.value = fades * 0.92;
       fx.far.position.copy(end);

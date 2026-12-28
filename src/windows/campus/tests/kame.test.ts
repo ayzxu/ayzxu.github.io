@@ -4,7 +4,7 @@ import { askBlow, brawl, stepBrawl } from '../brawl';
 import { clearCraters, craters } from '../craters';
 import { knockPerson, people, type Person } from '../crowdSim';
 import { healthOf } from '../health';
-import { FADES, FILLS, HOLDS, RANGE, SAID, kame, kameLasts } from '../kame';
+import { FADES, FILLS, HOLDS, RANGE, SAID, aimAlong, kame, kameLasts } from '../kame';
 import type { PlayerState } from '../runner';
 import { groundAt } from '../world';
 import { DT, clearRing, frame, ring, stand } from './fightRing';
@@ -41,8 +41,10 @@ const off = (s: PlayerState) => s.y - groundAt(s.x, s.z);
 describe('the kamehameha', () => {
   it('is a punch held on to in the air: you hang there, for as long as it takes', () => {
     const { s } = up();
-    run(s, 0.4);
-    expect(brawl.blow).toBe('kame');
+    // (and nothing else on the way there)
+    const thrown = new Set<string>();
+    run(s, 0.4, () => brawl.on && thrown.add(brawl.blow));
+    expect([...thrown]).toEqual(['kame']);
     expect(kame.phase).toBe('gather');
     const y = off(s);
     run(s, 1.4);
@@ -58,9 +60,28 @@ describe('the kamehameha', () => {
   it('only pressed, it’s whatever it always was', () => {
     const { s } = up(9, false);
     let kames = 0;
-    run(s, 1.5, () => (kames += +(kame.phase !== 'off')));
+    const thrown = new Set<string>();
+    run(s, 1.5, () => {
+      kames += +(kame.phase !== 'off');
+      if (brawl.on) thrown.add(brawl.blow);
+    });
     expect(kames).toBe(0);
+    expect([...thrown]).toEqual(['nair']);
     expect(s.airborne).toBe(false);
+  });
+
+  it('a tap lands as soon as it ever did', () => {
+    // (a neutral air can land 0.07 s in: let go of 0.08 after it's pressed, it's 0.115 at the most)
+    const { s } = up(9);
+    let t = 0;
+    let landsAt = -1;
+    run(s, 0.4, () => {
+      t += DT;
+      if (t > 0.08) s.keys.delete('KeyF');
+      if (landsAt < 0 && brawl.on && brawl.blow === 'nair' && brawl.t >= 0.07) landsAt = t;
+    });
+    expect(landsAt).toBeGreaterThan(0);
+    expect(landsAt).toBeLessThan(0.15);
   });
 
   it('nor is it, on the ground: there it’s a flurry', () => {
@@ -148,7 +169,7 @@ describe('the kamehameha', () => {
     expect(craters).toHaveLength(0);
   });
 
-  it('isn’t what it is with somebody up there over you: it’s still up through them', () => {
+  it('is still what it is with somebody up there over you, or right in front of you', () => {
     const { s, them } = ring(6);
     knockPerson(them[0], 0.1, 0.1, true, false, 'kick', 9);
     run(s, 0.25);
@@ -159,8 +180,46 @@ describe('the kamehameha', () => {
     s.keys.add('KeyF');
     const thrown = new Set<string>();
     run(s, 1.2, () => brawl.on && thrown.add(brawl.blow));
-    expect(thrown.has('twist')).toBe(true);
-    expect(thrown.has('kame')).toBe(false);
+    expect([...thrown]).toEqual(['kame']);
+    clearRing();
+    const near = up(1.2);
+    thrown.clear();
+    run(near.s, 0.6, () => brawl.on && thrown.add(brawl.blow));
+    expect([...thrown]).toEqual(['kame']);
+  });
+
+  it('and again, straight after the last', () => {
+    const { s } = up(60);
+    run(s, 0.6);
+    s.keys.delete('KeyF');
+    run(s, 4);
+    expect(kame.phase).toBe('off');
+    s.jump = true;
+    run(s, 0.18);
+    askBlow();
+    s.keys.add('KeyF');
+    const thrown = new Set<string>();
+    run(s, 0.4, () => brawl.on && thrown.add(brawl.blow));
+    expect([...thrown]).toEqual(['kame']);
+    expect(kame.phase).toBe('gather');
+  });
+
+  it('is dead still: the aim doesn’t hop as you look about', () => {
+    // (over the lawn, at the ground a few metres off, turning steadily)
+    const { s } = up(60);
+    s.pitch = -0.35;
+    run(s, 0.6);
+    const ways: number[] = [];
+    run(s, 1.2, () => {
+      s.yaw += 0.4 * DT;
+      const [dx, dy, dz] = [-Math.sin(s.yaw) * Math.cos(s.pitch), Math.sin(s.pitch), -Math.cos(s.yaw) * Math.cos(s.pitch)];
+      // (the camera, behind you and off to one side)
+      aimAlong(s.x - dx * 4 - dz * 1.35, s.y + 1.9 - dy * 4, s.z - dz * 4 + dx * 1.35, dx, dy, dz, 4, DT);
+      ways.push(Math.atan2(kame.dx, kame.dz));
+    });
+    let jolt = 0;
+    for (let i = 8; i < ways.length; i++) jolt = Math.max(jolt, Math.abs(ways[i] - 2 * ways[i - 1] + ways[i - 2]));
+    expect(jolt).toBeLessThan(0.002);
   });
 
   it('knocked out of the middle of it, that’s the end of it', () => {

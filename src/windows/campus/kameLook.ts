@@ -16,8 +16,8 @@ const OUT = /* glsl */ `
     #include <colorspace_fragment>`;
 export const over = { transparent: true, depthWrite: false } as const;
 
-/** Along the beam: a tube a metre round and a metre long, up +y, drawn out to however long and wide it is. It's narrow
-    where it leaves your hands, never quite still, and rounded off at the front till there's something for that to run into */
+/** Along the beam: a tube a metre round and a metre long, up +y, drawn out to however long and wide it is. Dead straight,
+    as wide all the way along (but for the hand's breadth where it leaves you), and rounded off at the front till there's something for that to run into */
 export function beamMaterial(kind: 'core' | 'glow'): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     ...over,
@@ -31,8 +31,7 @@ export function beamMaterial(kind: 'core' | 'glow'): THREE.ShaderMaterial {
         float u = position.y * position.y;
         vAlong = u * uLong;
         vRound = atan(position.z, position.x);
-        float r = uWide * mix(0.2, 1.0, sqrt(smoothstep(0.0, 1.9, vAlong)));
-        r *= 1.0 + 0.055 * sin(vAlong * 2.1 - uTime * 34.0) + 0.045 * sin(vAlong * 5.3 - uTime * 47.0 + vRound * 2.0);
+        float r = uWide * mix(0.45, 1.0, sqrt(smoothstep(0.0, 0.7, vAlong)));
         float left = (uLong - vAlong) / (uWide * 1.7);
         r *= mix(sqrt(clamp(1.0 - pow(1.0 - clamp(left, 0.0, 1.0), 2.0), 0.0, 1.0)), 1.0, uMeets);
         vec4 p = modelViewMatrix * vec4(position.x * r, vAlong, position.z * r, 1.0);
@@ -50,20 +49,20 @@ export function beamMaterial(kind: 'core' | 'glow'): THREE.ShaderMaterial {
         // (how near the middle of it, across: whether you're beside it or looking right along it)
         vec3 toward = vV - vA * dot(vV, vA);
         float into = clamp(dot(normalize(vN), toward / max(1e-4, length(toward))), 0.0, 1.0);
-        // (streaming away down it, and winding round it)
-        vec3 q = vec3(cos(vRound), sin(vRound), 0.0) * 1.6;
-        float n = kNoise(q + vec3(0.0, 0.0, vAlong * 1.1 - uTime * 26.0)) * 0.6 + kNoise(q * 2.3 + vec3(4.0, 0.0, vAlong * 2.7 - uTime * 41.0)) * 0.4;
+        // (streaming away down it, in long straight streaks)
+        vec3 q = vec3(cos(vRound), sin(vRound), 0.0) * 2.2;
+        float n = kNoise(q + vec3(0.0, 0.0, vAlong * 0.22 - uTime * 9.0)) * 0.6 + kNoise(q * 2.6 + vec3(4.0, 0.0, vAlong * 0.4 - uTime * 17.0)) * 0.4;
         ${
           kind === 'core'
             ? /* glsl */ `
-        vec3 c = mix(vec3(0.03, 0.34, 1.0) * 1.2, vec3(0.35, 0.8, 1.0) * 1.5, smoothstep(0.12, 0.5, into + (n - 0.5) * 0.35));
-        c = mix(c, vec3(1.0) * 2.3, smoothstep(0.5, 0.88, into + (n - 0.5) * 0.45));
-        gl_FragColor = vec4(c, smoothstep(0.0, 0.34, into) * uFade);`
+        vec3 c = mix(vec3(0.03, 0.34, 1.0) * 1.2, vec3(0.35, 0.8, 1.0) * 1.5, smoothstep(0.12, 0.5, into + (n - 0.5) * 0.16));
+        c = mix(c, vec3(1.0) * 2.3, smoothstep(0.5, 0.82, into + (n - 0.5) * 0.2));
+        gl_FragColor = vec4(c, smoothstep(0.0, 0.3, into) * uFade);`
             : /* glsl */ `
-        float wind = smoothstep(0.72, 1.0, sin(vRound * 2.0 + vAlong * 1.5 - uTime * 24.0) * 0.5 + 0.5);
+        float streak = smoothstep(0.55, 0.85, n);
         float soft = pow(into, 1.35);
-        vec3 c = mix(vec3(0.0, 0.07, 0.95), vec3(0.02, 0.34, 1.0), smoothstep(0.3, 0.8, n)) + vec3(0.3, 0.7, 1.0) * wind * 0.8;
-        gl_FragColor = vec4(c * 1.25, clamp(soft * (0.6 + 0.6 * n + 0.45 * wind), 0.0, 0.96) * uFade);`
+        vec3 c = mix(vec3(0.0, 0.07, 0.95), vec3(0.02, 0.34, 1.0), smoothstep(0.3, 0.8, n)) + vec3(0.3, 0.7, 1.0) * streak * 0.5;
+        gl_FragColor = vec4(c * 1.25, clamp(soft * (0.72 + 0.35 * n + 0.2 * streak), 0.0, 0.96) * uFade);`
         }
         ${OUT}
       }`,

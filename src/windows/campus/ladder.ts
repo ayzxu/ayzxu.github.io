@@ -1,9 +1,10 @@
 /* ladder — up through them, and up through them again. Somebody who's in the air
    already isn't only knocked a bit higher: you go up from under them, round and
    round or feet first, right through and out over the top, and they're sent up past
-   you as you do; so there they are over your head again, for the next. It goes on
-   for as long as you do (brawl.ts throws them, one after another), and ends with a
-   heel that brings them all the way down.
+   you as you do; so there they are over your head again, for the next. It's one to
+   be earned: out of an uppercut, and each after that is another press, just as you come
+   out over the top of them, with less and less time for it (brawl.ts). Away, and there's
+   a heel that brings them all the way down.
 
    What's here is where the two of you are to be: how fast you're going and how
    fast they are, every frame of it, so it's as sure the twentieth time as the first.
@@ -24,9 +25,7 @@ export type Mark = { x: number; y: number; z: number; t: number };
 export const ladder = {
   /** how many of them it's been, this time up */
   n: 0,
-  /** it's the button being held that's keeping it going */
-  held: false,
-  /** you've hit your head on something: that's as far as it goes, this time up */
+  /** you've hit your head on something, or pressed too soon or too late: that's as far as it goes, this time up */
   bumped: false,
   /** how long you've been on your way to them, if they'd got a long way ahead (s) */
   waits: 0,
@@ -190,7 +189,7 @@ export function stepLadder(s: PlayerState, dt: number): Person | null {
     l.fell = l.top - s.y;
     l.down = 0;
     l.n = l.top = 0;
-    l.held = l.bumped = false;
+    l.bumped = false;
   }
   const w = l.slam;
   if (!w) return null;
@@ -201,6 +200,6 @@ export function stepLadder(s: PlayerState, dt: number): Person | null {
 }
 
 export function endLadder() {
-  Object.assign(ladder, { n: 0, held: false, bumped: false, waits: 0, slam: null, down: 9, fell: 0, top: 0 });
+  Object.assign(ladder, { n: 0, bumped: false, waits: 0, slam: null, down: 9, fell: 0, top: 0 });
   ladder.marks.length = 0;
 }

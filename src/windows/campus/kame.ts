@@ -65,26 +65,42 @@ const BURNS_MORE = 150;
 /** As it's said: one of these at a time, as it's gathered (s) */
 export const SAID: readonly [at: number, word: string][] = [[0, 'Ka'], [0.5, 'Kame'], [1.02, 'Kameha'], [1.54, 'Kamehame']];
 let said = 0;
+/** whoever it's got */
+const inIt = new Set<Person>();
 
 export const kameLasts = (power: number) => LASTS + MORE * power;
 export const widthOf = (power: number) => 0.4 + 0.5 * power;
 
 /** Where your hands are and the view's going: what's in the middle of it is where the beam goes. From (ex, ey, ez), the
     way (dx, dy, dz), and nothing nearer than `from` counts (you're there) */
-export function aimAlong(ex: number, ey: number, ez: number, dx: number, dy: number, dz: number, from: number) {
-  // the nearest anybody is, that way
+export function aimAlong(ex: number, ey: number, ez: number, dx: number, dy: number, dz: number, from: number, dt = 1) {
+  // the nearest anybody is, that way (who's still on their feet: whoever's being carried off along it's not to take it with them)
   let near = RANGE;
   for (const w of people) {
-    if (w.far > 90 || w.aloft) continue;
+    if (w.far > 90 || w.aloft || w.limp || inIt.has(w)) continue;
     const [px, py, pz] = [w.x - ex, w.y + w.hop + 0.9 - ey, w.z - ez];
     const s = px * dx + py * dy + pz * dz;
     if (s > from + 2.5 && s < near && Math.hypot(px - dx * s, pz - dz * s) < 0.6 && Math.abs(py - dy * s) < 1.05) near = s;
   }
   let d = from + 2.5;
-  for (; d < near; d += d < 30 ? 0.8 : 1.8) if (solidAt(ex + dx * d, ey + dy * d, ez + dz * d)) break;
+  let gone = d;
+  for (; d < near; gone = d, d += d < 30 ? 0.8 : 1.8) if (solidAt(ex + dx * d, ey + dy * d, ez + dz * d)) break;
+  // (and just where: a step nearer and then further as you look about, it'd never be still)
+  if (d < near)
+    for (let i = 0; i < 6; i++) {
+      const m = (gone + d) / 2;
+      if (solidAt(ex + dx * m, ey + dy * m, ez + dz * m)) d = m;
+      else gone = m;
+    }
   d = Math.min(d, near);
-  kame.aim = { x: ex + dx * d, y: ey + dy * d, z: ez + dz * d };
+  // (as something comes into the middle of the view, or goes out of it, it's brought across to that, and not all at once.
+  // By how much it turns the beam, which is one over how far)
+  const to = 1 / d;
+  aimed = kame.aim ? aimed + (to - aimed) * (1 - Math.exp(-dt * (to > aimed ? 9 : 4))) : to;
+  const k = 1 / aimed;
+  kame.aim = { x: ex + dx * k, y: ey + dy * k, z: ez + dz * k };
 }
+let aimed = 0;
 
 /** Turned toward that, a bit at a time (`quick` a second); or, with nobody saying, the way you're looking */
 function point(yaw: number, pitch: number, k: number) {
@@ -126,7 +142,6 @@ export function gathering(dt: number, yaw: number, pitch: number): string | null
 let bored = 0;
 let ticks = 0;
 let burnt = { x: 0, z: 0, r: 0 };
-const inIt = new Set<Person>();
 
 /** Let go of */
 export function release() {
@@ -181,13 +196,14 @@ export function firing(dt: number, yaw: number, pitch: number, onto: Burn): bool
   const k = kame;
   k.t += dt;
   // (heavier to swing about than your eyes are)
-  point(yaw, pitch, 1 - Math.exp(-dt * 6));
+  point(yaw, pitch, 1 - Math.exp(-dt * 11));
   k.far = clearance();
   k.reach = Math.min(k.far, k.reach + FRONT * dt);
   const { x, y, z, dx, dy, dz, r, power } = k;
   const there = k.reach >= k.far - 0.05;
   const [ex, ey, ez] = [x + dx * k.reach, y + dy * k.reach, z + dz * k.reach];
-  shake.k = Math.max(shake.k, 0.3 + 0.28 * power);
+  // (a shove as it goes, and then only a rumble: shaken about for as long as it lasts, there's no seeing it)
+  shake.k = Math.max(shake.k, k.t <= dt * 1.5 ? 0.42 + 0.2 * power : 0.1 + 0.05 * power);
 
   /* people: carried off along it */
   for (const w of people) {
@@ -230,7 +246,7 @@ export function firing(dt: number, yaw: number, pitch: number, onto: Burn): bool
       const wide = 1.25 + 1.55 * power;
       if (k.meets === 'ground' && Math.hypot(ex - burnt.x, ez - burnt.z) > Math.max(1.1, burnt.r * 0.8)) {
         burnt = { x: ex, z: ez, r: wide };
-        crater(ex, floorAt(ex, ez, ey + 0.5).y, ez, 13 + 15 * power, wide);
+        crater(ex, floorAt(ex, ez, ey + 0.5).y, ez, 13 + 15 * power, wide, true);
       }
     }
   }

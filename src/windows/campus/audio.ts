@@ -249,7 +249,7 @@ export class Synth {
       sliding from one to the next, its pitch shaped like a shout, with an
       h's breath or a w's glide where the word has one. `pitch` is their
       voice, Hz; `gain` how loud. */
-  yell(out: AudioNode, t: number, gain: number, pitch: number, word: 'hey' | 'whoa' | 'ow' | 'aah' | 'ka' | 'me' | 'ha' | 'haaa') {
+  yell(out: AudioNode, t: number, gain: number, pitch: number, word: 'hey' | 'whoa' | 'ow' | 'aah') {
     // [time, F1, F2, F3], and the pitch as a multiple of their voice: [time, ×]
     const SHAPES: Record<typeof word, { vowels: [number, number, number, number][]; tune: [number, number][]; breath: number }> = {
       // "hey!": an h, then eh gliding to ee, sharp and up
@@ -310,12 +310,6 @@ export class Synth {
         ],
         breath: 0.04,
       },
-      // "ka… me… ha… me…": said low, and held on to, each a bit further up than the last (it's `pitch` that does that)
-      ka: { vowels: [[0, 760, 1250, 2500], [0.3, 720, 1180, 2450]], tune: [[0, 1.12], [0.06, 1.2], [0.3, 1.1]], breath: 0.03 },
-      me: { vowels: [[0, 300, 1700, 2400], [0.07, 520, 1850, 2550], [0.34, 480, 1900, 2600]], tune: [[0, 1.05], [0.1, 1.22], [0.34, 1.12]], breath: 0 },
-      ha: { vowels: [[0, 780, 1200, 2500], [0.32, 740, 1150, 2450]], tune: [[0, 1.12], [0.07, 1.26], [0.32, 1.16]], breath: 0.06 },
-      // and "HAAAA!", all of it
-      haaa: { vowels: [[0, 820, 1280, 2650], [0.9, 860, 1320, 2700], [1.6, 740, 1180, 2500]], tune: [[0, 1.5], [0.1, 1.95], [0.9, 2.05], [1.6, 1.45]], breath: 0.05 },
     };
     const { vowels, tune, breath } = SHAPES[word];
     const start = t + breath;
@@ -327,7 +321,7 @@ export class Synth {
       else osc.frequency.exponentialRampToValueAtTime(pitch * x, start + at);
     });
     // a scream's wobble
-    if (word === 'aah' || word === 'haaa') {
+    if (word === 'aah') {
       const lfo = this.ctx.createOscillator();
       lfo.frequency.value = 6.5;
       const depth = this.ctx.createGain();

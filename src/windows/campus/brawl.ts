@@ -223,11 +223,17 @@ const QUICKER = 0.35;
 /** Let go of after this many, it ends with one that sends them off; and with this many gone by, the others have stopped waiting their turn */
 const ENOUGH = 5;
 const TIRED_OF_IT = 24;
-/** and the same up there, going up through them: after this many there's a heel to end it */
-const HIGH_ENOUGH = 3;
-/** Held on to this long up there with nobody to go up through, it's the kamehameha: straight away if there was nobody to hit either (s) */
-const CALLS = 0.34;
-const CALLS_NOW = 0.18;
+/** Let go of sooner than this, up there, it was a blow; still held, it's the kamehameha, and nothing else first (s). (Whichever blow it was
+    has had that long already: it lands no later for the waiting) */
+const TAP = 0.13;
+/** Going up through them again is another press, with Jump held, as you come out over the top: no sooner than this into the last, and
+    for so long; a bit less for each it's been, down to this (s). Miss it and that's the end of it, this time up */
+const TIMED = 0.26;
+const FOR = 0.2;
+const LESS = 0.012;
+const LEAST = 0.09;
+/** and the first of them's out of the uppercut, between these (s) */
+const OFF_RISE: Span = [0.2, 0.55];
 /** Hands at your hip, this far into it (s); and it's gone from them */
 const CUPPED = 0.3;
 const PUSHED = 0.46;
@@ -287,8 +293,11 @@ export const brawl = {
   /** how long the button's been held for (s), if it was pressed for this; how many of the flurry that's been; and how quickly it's all going (1 as ever) */
   held: 0,
   mine: false,
-  /** (and if you were off the ground when it was) */
+  /** (and if you were off the ground when it was; and in time to go up through them again, ladder.ts) */
   high: false,
+  linked: false,
+  /** how long you've been waiting to see whether it'd be let go of (s) */
+  waited: 0,
   rush: 0,
   pace: 1,
   /** it's been let go of, and there's the last one to come; and it's the ball that's been asked for */
@@ -369,7 +378,7 @@ export const dazed = () => brawl.hurt.t < DAZED;
 export function endBrawl() {
   off.forEach(send);
   off.length = 0;
-  Object.assign(brawl, { on: false, t: 0, step: 0, since: 9, asked: false, kept: false, up: false, held: 0, mine: false, rush: 0, pace: 1, ends: false, ball: false, at: null, landed: 0, open: 0, round: 0, leapt: false, float: 0, aloft: 0, idle: 0, count: 0, last: 9, rate: 1, slow: 1, hold: 0 });
+  Object.assign(brawl, { on: false, t: 0, step: 0, since: 9, asked: false, kept: false, up: false, held: 0, mine: false, rush: 0, pace: 1, ends: false, ball: false, at: null, landed: 0, open: 0, round: 0, leapt: false, float: 0, aloft: 0, idle: 0, count: 0, last: 9, rate: 1, slow: 1, hold: 0, high: false, linked: false, waited: 0 });
   brawl.hurt.t = 9;
   hado.charge = 0;
   forgetWave();
@@ -421,13 +430,27 @@ function holding(s: PlayerState): number | null {
 /** Somebody up there to go up through, and nothing held but Jump (or nothing at all): the next of those, one and then the
     other. In the middle of it, holding away's the end of it; and so's being as high as it goes */
 function rungFor(s: PlayerState, way: number | null): Rung | null {
-  if (brawl.real || s.jet.equipped || ladder.bumped) return null;
+  if (!brawl.linked || brawl.real || s.jet.equipped || ladder.bumped) return null;
   const jump = s.keys.has('Space');
   // (the first time, they've to be over you, or you're asking for up; from then on it's wherever they've got to)
   if (!overhead(s, ladder.n || jump ? -0.4 : 1.25, brawl.at)) return null;
   if (ladder.n && way !== null && !jump) return Math.cos(wrap(way - s.yaw)) < -0.3 ? 'meteor' : null;
   if (way !== null && !jump) return null;
   return height(s) > SKY ? 'meteor' : ladder.n % 2 ? 'burner' : 'twist';
+}
+
+/** Pressed just now, up in the air in the middle of one: is that the next of those? In time, and asking for it (Jump held; or away, for the heel) */
+function links(s: PlayerState): boolean {
+  const b = brawl;
+  if (!b.on || !s.airborne || b.real) return false;
+  const jump = s.keys.has('Space');
+  if (b.blow === 'rise') return jump && b.landed > 0 && b.t >= OFF_RISE[0] && b.t <= OFF_RISE[1];
+  if (!isRung(b.blow) || b.blow === 'meteor') return false;
+  const way = holding(s);
+  const heel = !jump && way !== null && Math.cos(wrap(way - s.yaw)) < -0.3;
+  if ((jump || heel) && b.t >= TIMED && b.t <= TIMED + Math.max(LEAST, FOR - LESS * ladder.n)) return true;
+  ladder.bumped = true;
+  return false;
 }
 
 /** Which it is, in the air: Smash's rules. Nothing held, neutral; toward the way you're facing, or away from it; Jump
@@ -778,8 +801,8 @@ export function upNext(s: PlayerState): Blow | null {
   const { hit } = BLOWS[b.blow];
   if (!b.on || b.t < (quick ? hit[0] + 0.02 : hit[1] + 0.03)) return null;
   if (b.ball) return 'hado';
-  if (b.ends) return isRung(b.blow) ? 'meteor' : 'finish';
-  if (isRung(b.blow) && s.airborne) return b.t > 0.34 && (b.kept || (b.held > HELD && ladder.held)) ? rungFor(s, holding(s)) : null;
+  if (b.ends) return 'finish';
+  if (isRung(b.blow) && s.airborne) return b.t > 0.34 && b.kept ? rungFor(s, holding(s)) : null;
   if (b.held > HELD && (quick || b.blow === 'jab' || b.blow === 'cross')) return nextRush();
   if (!b.kept || s.airborne || b.up) return null;
   return b.blow === 'jab' ? 'cross' : b.blow === 'cross' ? third(s) : null;
@@ -927,8 +950,10 @@ export function stepBrawl(s: PlayerState, dt: number, able: boolean) {
   const next = () => {
     const blow = s.airborne ? aerial(s) : b.ball ? 'hado' : b.up ? 'rise' : b.step === 2 ? third(s) : COMBO[b.step];
     begin(s, blow);
-    b.up = b.ball = b.ends = false;
-    b.rush = 0;
+    // (it's been this long coming, while there was no telling whether it'd be let go of)
+    if (BLOWS[blow].air && !isRung(blow)) b.t = Math.max(0, Math.min(b.waited, BLOWS[blow].hit[0] - 0.035));
+    b.up = b.ball = b.ends = b.linked = false;
+    b.rush = b.waited = 0;
     b.pace = 1;
     b.step = blow === 'jab' ? 1 : blow === 'cross' ? 2 : 0;
   };
@@ -955,7 +980,9 @@ export function stepBrawl(s: PlayerState, dt: number, able: boolean) {
   if (b.asked && !dazed() && dodge.t > 0.2) {
     b.asked = false;
     b.kept = b.mine = true;
-    b.high = s.airborne;
+    b.linked = links(s);
+    b.high = s.airborne && !b.linked;
+    b.waited = 0;
     if (!s.airborne && !b.up && waved()) b.ball = true;
   }
   // held on to: it's one after another after another
@@ -968,28 +995,18 @@ export function stepBrawl(s: PlayerState, dt: number, able: boolean) {
     b.step = 0;
   };
   if (!b.on && rushing) rush();
-  // held on to up there, with somebody to go up through: and again, and again; and let go of, there's the heel
-  const climbing = pressed && b.held > HELD && s.airborne && !dazed() && !b.kept;
-  const up = () => {
-    if (!rungFor(s, holding(s))) return false;
-    next();
-    ladder.held = true;
-    return true;
-  };
-  if (!b.on && climbing && ladder.n) up();
-  // or with nobody up there, or nobody there at all: both hands, and everything you've got
-  const hangs = pressed && b.high && b.held > 0.07 && s.airborne && !ladder.n && !s.jet.equipped && b.on && !!BLOWS[b.blow].air && !isRung(b.blow) && b.blow !== 'kame';
-  const calls = climbing && b.high && !ladder.n && !s.jet.equipped && b.blow !== 'kame' && height(s) > 0.12;
-  // (held on to up there, with nobody there to hit: you've stopped falling already)
-  if (hangs && !b.at) s.vy = Math.max(s.vy, -0.5);
-  const call = () => {
+  // pressed up there: let go of, it's a blow; held on to, it's both hands and everything you've got. Till it's one or the other, you wait to see
+  const calls = pressed && b.high && s.airborne && !dazed() && !s.jet.equipped && !(b.on && b.blow === 'kame') && height(s) > 0.12;
+  const unsure = calls && b.kept && b.held <= TAP;
+  if (unsure && !b.on) {
+    b.waited += dt;
+    // (you've stopped falling already)
+    s.vy = Math.max(s.vy, -0.5);
+  }
+  if (calls && b.held > TAP && (!b.on || b.t > lastOf(b.blow))) {
     begin(s, 'kame');
-    Object.assign(b, { kept: false, rush: 0, pace: 1, step: 0 });
-  };
-  if (calls && (b.on ? b.held > CALLS_NOW && !b.at && !!BLOWS[b.blow].air && !isRung(b.blow) : b.held > CALLS)) call();
-  if (!pressed && ladder.held && b.on && isRung(b.blow)) {
-    ladder.held = false;
-    if (ladder.n >= HIGH_ENOUGH) b.ends = true;
+    // (the once: it's to be let go of, and pressed again, for another)
+    Object.assign(b, { kept: false, high: false, rush: 0, pace: 1, step: 0 });
   }
   // (and let go of, there's the one that it was all leading up to: or the ball, if that's what you've asked for)
   if (!pressed && b.rush && b.on && isRush(b.blow) && !b.ends) {
@@ -998,7 +1015,7 @@ export function stepBrawl(s: PlayerState, dt: number, able: boolean) {
       b.ball ||= waved();
     } else b.rush = 0;
   }
-  if (!b.on && b.kept && b.open <= 0) next();
+  if (!b.on && b.kept && b.open <= 0 && !unsure) next();
   if (!b.on) {
     if ((b.since += dt) > LINK) b.step = b.landed = 0;
     b.rush = 0;
@@ -1096,14 +1113,9 @@ export function stepBrawl(s: PlayerState, dt: number, able: boolean) {
   if (b.ball && b.blow !== 'hado' && b.t >= m.hit[0] + 0.02 && !s.airborne) next();
   else if (rushing && ARM[b.blow] !== undefined && b.blow !== 'rise' && b.blow !== 'finish' && b.t >= m.next) rush();
   else if (b.ends && b.t >= m.next) {
-    const heel = isRung(b.blow);
-    // (they've to be there still, for a heel)
-    if (!heel || (b.at?.limp && s.airborne && !ladder.bumped)) begin(s, heel ? 'meteor' : 'finish');
+    begin(s, 'finish');
     Object.assign(b, { ends: false, kept: false, rush: 0, pace: 1, step: 0 });
-  } else if (calls && b.on && b.held > CALLS && !!m.air && b.t >= m.next) call();
-  else if (climbing && (isRung(b.blow) || b.blow === 'rise' || b.blow === 'uair') && b.blow !== 'meteor' && b.t >= m.next && up()) {
-    // (away again)
-  } else if (b.kept && b.t >= m.next && b.open <= 0 && !(m.third && s.airborne)) next();
+  } else if (b.kept && b.t >= m.next && b.open <= 0 && !unsure && !(m.third && s.airborne)) next();
   else if (b.t >= m.len) {
     b.on = false;
     b.since = 0;
