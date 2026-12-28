@@ -8,6 +8,7 @@ import type { Person } from '../crowdSim';
 import { FORE, HIP, SHIN, SHOULDER, THIGH, UPPER, finishPlayer, limb, poseOf, type Limb, type Pose } from '../crowdPose';
 import { RACKET_REACH, SIMPLE_LEGS, WAIST } from '../contact';
 import type { Arms } from '../npcMotion';
+import { castOf, filmThem } from '../film';
 
 /** The palm past the wrist (as npcMotion's reach counts it) */
 const PALM = 0.07;
@@ -32,8 +33,8 @@ const e = new THREE.Euler();
 const j = new THREE.Matrix4();
 const q = new THREE.Quaternion();
 
-function joint(out: THREE.Matrix4, parent: THREE.Matrix4, x: number, y: number, z: number, rx: number, ry: number, rz: number) {
-  e.set(rx, ry, rz, 'XYZ');
+function joint(out: THREE.Matrix4, parent: THREE.Matrix4, x: number, y: number, z: number, rx: number, ry: number, rz: number, order: THREE.EulerOrder = 'XYZ') {
+  e.set(rx, ry, rz, order);
   j.makeRotationFromEuler(e).setPosition(x, y, z);
   return out.multiplyMatrices(parent, j);
 }
@@ -50,6 +51,8 @@ export function drawn(w: Person, t: number, dt: number): Drawn {
   const arms: Arms = { sx: SHOULDER[0] * (0.85 + 0.15 * w.look.girth), sy: SHOULDER[1], sz: 0, upper: UPPER, fore: FORE };
   const at = { gx: 0, gz: 0 };
   if (w.play) finishPlayer(w, pose, dt, size, arms, SIMPLE_LEGS, at);
+  const mine = w.play ? castOf(w) : -1;
+  if (mine >= 0) filmThem(mine, w, pose, at);
   const f = w.fall * w.fall * (3 - 2 * w.fall);
   e.set(pose.lean - f * w.fallBack * (Math.PI / 2), w.yaw + w.spin, pose.roll ?? 0, 'YXZ');
   q.setFromEuler(e);
@@ -74,7 +77,7 @@ export function drawn(w: Person, t: number, dt: number): Drawn {
   for (let side = 0; side < 2; side++) {
     const l: Limb = side ? pose.armR : pose.armL;
     joint(a, trunk, side ? -arms.sx : arms.sx, SHOULDER[1], 0, l.rx, 0, l.rz);
-    joint(b, a, 0, -UPPER, 0, l.bend, 0, l.end);
+    joint(b, a, 0, -UPPER, 0, l.bend, l.roll ?? 0, l.end, 'XZY');
     out.elbow[side].setFromMatrixPosition(b);
     joint(out.hand[side], b, 0, -FORE, 0, 0, 0, 0);
     out.palm[side].set(0, -PALM, 0).applyMatrix4(out.hand[side]);

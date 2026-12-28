@@ -106,6 +106,7 @@ import { onSnow, SNOW_MARK } from './snowy';
 import { along, boardingAt, dismount, stepRide, syncRider, type RideInput } from './drive';
 import { splash } from './splash';
 import { replays } from './replay';
+import { filmYou } from './film';
 import { feelOf, handOn, headOver, offBoard, poseSkater } from './skatePose';
 import { Skatepark } from './SkateparkScene';
 import { inPark } from './skatepark';
@@ -2181,6 +2182,8 @@ function Runner({
     const what = arena.on ? 'court' : fieldGoal.phase !== 'off' ? (fieldGoal.phase === 'aim' || fieldGoal.phase === 'meter' ? 'line up' : 'kick') : `walk ${throws.current.n}`;
     posed(what, doing.key.startsWith('walk') && what.startsWith('walk') ? 0.075 : doing.key === 'table' || doing.key === 'wheel' ? 0.4 : 0.26);
     if (doing.on && !s.airborne) keepOffFloor(rig, (x, z) => standAt(x, z, feet).y);
+    // (a game that's being kept, or shown again: just how you came out)
+    if (arena.on) filmYou(rig);
     if (s.throwT < 0.3) {
       // (where your throwing hand is, for the snowball in it)
       rig.root.updateMatrixWorld(true);

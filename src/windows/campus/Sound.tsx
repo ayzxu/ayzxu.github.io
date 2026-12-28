@@ -270,12 +270,13 @@ const BODY_TONE: Record<Spec['body'], { base: number; span: number; wave: Oscill
 };
 
 /* How loud flying is: the jetpack's roar at full thrust, its whoomph as it
-   lights, and the wind's rush and whistle at speed (about half what they
-   were: flying drowned out everything else) */
-const JET_LOUD = 0.17;
-const IGNITE_LOUD = 0.6;
-const RUSH_LOUD = 0.2;
-const WHISTLE_LOUD = 0.14;
+   lights, and the wind: a breeze, and more of one the higher you are, its rush and
+   whistle at speed. It goes on for as long as you're up there, so it's to be something
+   behind everything else: not as loud as the motorcycle, which it was, and more. (In a
+   car or on a bike the wind's as it always has been: there's an engine over it) */
+const JET_LOUD = 0.05;
+const IGNITE_LOUD = 0.25;
+const WIND = { aloft: { breeze: 0.02, high: 0.025, rush: 0.04, whistle: 0.006, shrill: 6 }, riding: { breeze: 0.025, high: 0.07, rush: 0.2, whistle: 0.14, shrill: 16 } };
 
 class Soundscape {
   readonly synth = new Synth();
@@ -548,16 +549,17 @@ class Soundscape {
     const thrust = s.jet.thrust;
     this.jet.voice.at(s.x, s.y + 1.1, s.z);
     level(this.jet.voice, thrust * JET_LOUD, t, 0.03);
-    param(this.jet.hiss.frequency, 500 + thrust * 2200 * (0.85 + this.synth.rand() * 0.3), t, 0.02);
+    param(this.jet.hiss.frequency, 420 + thrust * 1100 * (0.85 + this.synth.rand() * 0.3), t, 0.02);
 
     /* wind, from how fast the camera moves and how high it is */
     const w = this.wind;
     w.gust = clamp(w.gust + (this.synth.rand() - 0.5) * dt * 1.6, 0.6, 1.4);
     const rush = smooth(this.camSpeed, 3, 40);
-    const breeze = 0.025 + 0.07 * smooth(height, 15, 220);
-    level(w.voice, inside ? 0 : (breeze + rush * RUSH_LOUD) * w.gust, t, 0.12);
-    param(w.band.frequency, 260 + this.camSpeed * 16 + (w.gust - 1) * 120, t, 0.1);
-    level(w.whistleGain, inside ? 0 : smooth(this.camSpeed, 18, 45) * WHISTLE_LOUD, t, 0.2);
+    const loud = s.mode === 'ride' ? WIND.riding : WIND.aloft;
+    const breeze = loud.breeze + loud.high * smooth(height, 15, 220);
+    level(w.voice, inside ? 0 : (breeze + rush * loud.rush) * w.gust, t, 0.12);
+    param(w.band.frequency, 260 + this.camSpeed * loud.shrill + (w.gust - 1) * 120, t, 0.1);
+    level(w.whistleGain, inside ? 0 : smooth(this.camSpeed, 18, 45) * loud.whistle, t, 0.2);
     param(w.whistle.frequency, 700 + this.camSpeed * 18 * w.gust, t, 0.15);
 
     /* the city's hum, the crickets at night, birds by day (not up in the air) */

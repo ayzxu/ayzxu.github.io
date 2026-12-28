@@ -4529,4 +4529,9 @@ function landing(b: Ball): [number, number] {
 }
 
 /** For the tests */
-export const hoopsInside = { net: () => net, local: (x: number, z: number) => toLocal(x, z) };
+export const hoopsInside = {
+  net: () => net,
+  local: (x: number, z: number) => toLocal(x, z),
+  /** the replay: whether it's running, where it's up to, and the game's own clock */
+  replay: () => ({ on: tape.st.on, t: tape.st.t, clock: rp.clock, what: rp.what }),
+};

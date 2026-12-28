@@ -42,6 +42,8 @@ import { WAIST, notePalms, rackets, RACKET_REACH, type Legs } from './contact';
 
 /** room for the lawn games' players: four on the volleyball court, four round the spikeball net */
 const LAWN_ROOM = 8;
+/** a forearm rolled over turns about its own length, whichever way it's been bent (runner.ts's do too) */
+const ROLLED: THREE.EulerOrder = 'XZY';
 
 /** everyone drawn: on the ground, and up on the Ferris wheel */
 const EVERYONE = [people, riders];
@@ -67,6 +69,7 @@ function merge(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
 import { floorAt } from './world';
 import { easePose } from './poseEase';
 import { sideOf } from './dust';
+import { castOf, film, filmThem } from './film';
 import { CrowdFists } from './fists';
 import { clenched, endScraps, scrapPose } from './scrap';
 import { CHEST, FORE, HIP, NECK, SHIN, SHOULDER, THIGH, UPPER, LYING, fallenTilt, finishPlayer, floorLimbs, limb, poseOf, rise, type Pose } from './crowdPose';
@@ -359,7 +362,10 @@ export function Crowd({ player, walkers, near, still }: Props) {
       const far = Math.hypot(w.x - camX, w.z - camZ);
       if (far > DRAW) continue;
       tmp.sphere.center.set(w.x, w.y + w.hop + (w.limp ? 0.3 : 1), w.z);
-      if (!tmp.frustum.intersectsSphere(tmp.sphere)) continue;
+      // (one of those in a game that's being kept is posed for it, seen or not: it may be shown from the other side)
+      const j = w.play ? castOf(w) : -1;
+      const seen = tmp.frustum.intersectsSphere(tmp.sphere);
+      if (!seen && !(j >= 0 && film.taking)) continue;
       // (on ground a game's cleared for itself, and not one of its own)
       if (cleared && !tmp.ours.has(w) && clearedAt(w.x, w.z)) continue;
       const L = w.look;
@@ -406,9 +412,11 @@ export function Crowd({ player, walkers, near, still }: Props) {
           lg.shin = SHIN;
         }
         finishPlayer(w, pose, dt, size, a, lg, tmp.drawAt);
+        if (j >= 0) filmThem(j, w, pose, tmp.drawAt);
         gx = tmp.drawAt.gx;
         gz = tmp.drawAt.gz;
       }
+      if (!seen) continue;
       const racket = rackets.has(w) && w.fall === 0 && held < 16;
       // knocked over: tipped about the feet onto the back (or front), lying
       // a body's depth off the ground
@@ -522,7 +530,7 @@ export function Crowd({ player, walkers, near, still }: Props) {
           const x = side ? -ax : ax;
           hung(Part.ArmL + side, tmp.a, trunk, x, ay, az, l.rx, 0, l.rz);
           human.joint(row, Joint.UpperL + side, tmp.a, x, ay, az);
-          hung(Part.ForeL + side, tmp.b, tmp.a, 0, -sk.upper, 0, l.bend, l.roll ?? 0, l.end);
+          hung(Part.ForeL + side, tmp.b, tmp.a, 0, -sk.upper, 0, l.bend, l.roll ?? 0, l.end, ROLLED);
           human.joint(row, Joint.ForeL + side, tmp.b, x, ay - sk.upper, az);
           joint(tmp.c, tmp.b, 0, -sk.fore, 0, -(l.wrist ?? 0), 0, 0);
           // (closed: there's a fist drawn there instead)
