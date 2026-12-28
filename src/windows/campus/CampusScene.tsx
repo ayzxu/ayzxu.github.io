@@ -210,6 +210,7 @@ import { ModernEffects, OneBitEffects } from './Effects';
 import { NightSky } from './NightSkyScene';
 import { softSky } from './softSky';
 import { FrameCap } from './FrameCap';
+import { InTurn } from './InTurn';
 import { capFor } from './frameCap';
 import { useHdrCan } from './hdr';
 import { CampusLife } from './CampusLifeScene';
@@ -378,20 +379,25 @@ export default function CampusScene({
       <Atmosphere modern={modern} still={reducedMotion} graphics={graphics} season={season} climate={climate} quality={quality} player={player} light={light} />
       <Outdoors>
         <group ref={scenery}>
-          <Ground modern={modern} fine={quality.ao > 0} />
-          <Trees modern={modern} still={reducedMotion} season={season} quality={graphics.quality} />
-          <Lamps modern={modern} light={light} player={player} />
-          {modern && quality.grass > 0 && season !== 'winter' && <Grass count={quality.grass} still={reducedMotion} season={season} />}
+          <InTurn>
+            <Ground modern={modern} fine={quality.ao > 0} />
+            <Paving modern={modern} />
+            <Trees modern={modern} still={reducedMotion} season={season} quality={graphics.quality} />
+            <Lamps modern={modern} light={light} player={player} />
+            {modern && quality.grass > 0 && season !== 'winter' && <Grass count={quality.grass} still={reducedMotion} season={season} />}
+          </InTurn>
         </group>
-        <Sports />
-        <Stadium modern={modern} light={light} />
-        <Skatepark modern={modern} light={light} />
-        <Buildings modern={modern} light={light} detail={detailed(graphics.quality)} />
-        <Outskirts modern={modern} light={light} reach={graphics.distance} season={season} detail={detailed(graphics.quality)} grass={quality.grass} still={reducedMotion} water={graphics.water} people={graphics.quality === 'balanced' ? 14 : graphics.quality === 'high' ? 30 : 48} fog={graphics.seaFog && modern} />
-        {season === 'winter' && graphics.clouds && <Snowfall still={reducedMotion} light={light} />}
-        <Landmarks fencePaint={fencePaint} />
-        <ChessTable still={reducedMotion} />
-        <Carnival light={light} />
+        <InTurn>
+          <Sports />
+          <Stadium modern={modern} light={light} />
+          <Skatepark modern={modern} light={light} />
+          <Buildings modern={modern} light={light} detail={detailed(graphics.quality)} />
+          <Outskirts modern={modern} light={light} reach={graphics.distance} season={season} detail={detailed(graphics.quality)} grass={quality.grass} still={reducedMotion} water={graphics.water} people={graphics.quality === 'balanced' ? 14 : graphics.quality === 'high' ? 30 : 48} fog={graphics.seaFog && modern} />
+          {season === 'winter' && graphics.clouds && <Snowfall still={reducedMotion} light={light} />}
+          <Landmarks fencePaint={fencePaint} />
+          <ChessTable still={reducedMotion} />
+          <Carnival light={light} />
+        </InTurn>
       </Outdoors>
       <Outdoors>
         <Ride player={player} garage={garage} seat={seat} modern={modern} light={light} />
@@ -424,7 +430,9 @@ export default function CampusScene({
         <PenaltyStadium light={light} full={Math.min(1, quality.crowd / 200)} still={reducedMotion} />
         <Topple />
         <Crowd player={player} walkers={quality.crowd} near={quality.figures} still={reducedMotion} />
-        <Traffic player={player} light={light} count={quality.traffic} modern={modern} />
+        <InTurn>
+          <Traffic player={player} light={light} count={quality.traffic} modern={modern} />
+        </InTurn>
         <Shatter player={player} modern={modern} fenceColour={fencePaint.base} />
       </Outdoors>
       <ContestStep player={player} />
@@ -801,9 +809,6 @@ export function Ground({ modern, fine = true }: { modern: boolean; fine?: boolea
   const pal = useMemo(() => palettes(modern), [modern]);
   // (in squares, so what's behind you and off to the sides needn't be drawn)
   const terrain = useMemo(() => inSquares(terrainGeometry(), TERRAIN_SQUARE), []);
-  const bridges = useMemo(() => bridgeGeometry(), []);
-  const paths = useMemo(() => pathGeometry(pal.paths), [pal]);
-  const lots = useMemo(() => lotGeometry(pal.lots), [pal]);
   const groundMat = useMemo(() => {
     const m = new THREE.MeshStandardMaterial({ roughness: 1 });
     patchGroundMaterial(m, pal.ground, modern, fine);
@@ -811,6 +816,26 @@ export function Ground({ modern, fine = true }: { modern: boolean; fine?: boolea
     if (modern) aerialFarPatch(m, 'aerial-far', 'diffuseColor.rgb = ground;');
     return holed(m);
   }, [pal, modern, fine]);
+  useEffect(() => () => terrain.forEach((g) => g.dispose()), [terrain]);
+  useEffect(() => () => groundMat.dispose(), [groundMat]);
+
+  return (
+    <>
+      {/* (after everything that stands on it, and the ground last of all: there's no sense in working out what a lawn looks
+          like under a building or a path) */}
+      {terrain.map((g, i) => (
+        <mesh key={i} geometry={g} material={groundMat} receiveShadow renderOrder={UNDER + 1} />
+      ))}
+    </>
+  );
+}
+
+/** What's laid on it: the paths and the streets, the car parks, and the bridges */
+function Paving({ modern }: { modern: boolean }) {
+  const pal = useMemo(() => palettes(modern), [modern]);
+  const bridges = useMemo(() => bridgeGeometry(), []);
+  const paths = useMemo(() => pathGeometry(pal.paths), [pal]);
+  const lots = useMemo(() => lotGeometry(pal.lots), [pal]);
   // the paths and lots score, wear and (in winter) clear themselves in the
   // modern look; flat colours suit the 1-bit one
   const [pathMat, lotMat] = useMemo(() => {
@@ -829,29 +854,17 @@ export function Ground({ modern, fine = true }: { modern: boolean; fine?: boolea
     },
     [pathMat, lotMat],
   );
-  useEffect(
-    () => () => {
-      terrain.forEach((g) => g.dispose());
-      bridges.dispose();
-    },
-    [terrain, bridges],
-  );
+  useEffect(() => () => bridges.dispose(), [bridges]);
   useEffect(
     () => () => {
       paths.dispose();
       lots.dispose();
-      groundMat.dispose();
     },
-    [paths, lots, groundMat],
+    [paths, lots],
   );
 
   return (
     <>
-      {/* (after everything that stands on it, and the ground last of all: there's no sense in working out what a lawn looks
-          like under a building or a path) */}
-      {terrain.map((g, i) => (
-        <mesh key={i} geometry={g} material={groundMat} receiveShadow renderOrder={UNDER + 1} />
-      ))}
       <mesh geometry={lots} material={lotMat} receiveShadow renderOrder={UNDER} />
       <mesh geometry={paths} material={pathMat} receiveShadow renderOrder={UNDER} />
       <mesh geometry={bridges} castShadow receiveShadow>

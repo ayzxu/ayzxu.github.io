@@ -88,6 +88,35 @@ export function warmer(gl: THREE.WebGLRenderer, scene: THREE.Scene, camera: THRE
         }
   }
 
+  /** Whatever there is that's not been drawn yet, all of it, for as long as `ms` lets it: before the first frame of all. Whether
+      that's everything, and the card's done with it */
+  const early: THREE.Material[] = [];
+  function ahead(ms: number): boolean {
+    const till = performance.now() + ms;
+    let more = false;
+    scene.traverse((o) => {
+      const { material } = o as Drawn;
+      if (more || !material || !('isMesh' in o || 'isPoints' in o || 'isLine' in o || 'isSprite' in o)) return;
+      const list = Array.isArray(material) ? material : [material];
+      if (list.every((m) => ready.has(m))) return;
+      if (performance.now() > till) {
+        more = true;
+        return;
+      }
+      list.forEach((m) => ready.add(m));
+      early.push(...list);
+      if (o.castShadow && (o as THREE.InstancedMesh).isInstancedMesh) shade(o as THREE.InstancedMesh);
+      if (!list.every((m) => made.get(m).currentProgram)) prepare(o as Drawn, list);
+    });
+    while (pictures.length && performance.now() < till) {
+      gl.initTexture(pictures.pop()!);
+      st.pictures++;
+    }
+    if (more || pictures.length) return false;
+    // (the card's getting on with them by itself, if it's one that can: to draw with one that isn't done is to stand and wait for it)
+    return early.every((m) => (made.get(m).currentProgram as { isReady?: () => boolean } | undefined)?.isReady?.() ?? true);
+  }
+
   function step() {
     frame++;
     // (and again now and then, for whatever's been put there since)
@@ -119,5 +148,5 @@ export function warmer(gl: THREE.WebGLRenderer, scene: THREE.Scene, camera: THRE
       return;
     }
   }
-  return { step, st };
+  return { step, ahead, st };
 }

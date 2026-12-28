@@ -10,6 +10,7 @@ import { useEffect, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import type * as THREE from 'three';
 import { GROUND_WAIT, type Boot } from './boot';
+import { rising } from './rising';
 
 export default function BootWatch({ boot, ground }: { boot: Boot; /** whether there's ground drawn where you are */ ground: () => boolean }) {
   const since = useRef(0);
@@ -35,6 +36,7 @@ export default function BootWatch({ boot, ground }: { boot: Boot; /** whether th
       for (const o of drawn.current) o.frustumCulled = true;
       drawn.current = [];
     }
+    if (rising()) return;
     if (ground() || performance.now() - since.current > GROUND_WAIT) boot.frame();
   });
   return null;
