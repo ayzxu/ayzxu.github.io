@@ -306,6 +306,35 @@ export class Stock {
     }
   }
 
+  /** What a skin's lined with, `deep` in from it, seen from within: one sheet of it, each corner shared by whatever faces meet there.
+      (A face at a time, each set in square to itself, and they come apart round a sharp corner: there was daylight down the
+      pillars, and points stood out where they met the roof) */
+  lining(stuff: Stuff, skin: Skin, along: number[], round: number[], deep: number, o: { shade?: Shade; side?: Side } = {}) {
+    const at = along.map((z) => round.map((s) => skin(z, s)));
+    const n = along.map(() => round.map((): P3 => [0, 0, 0]));
+    const way = skin.flipped ? -1 : 1;
+    for (let i = 0; i + 1 < along.length; i++)
+      for (let j = 0; j + 1 < round.length; j++) {
+        const [a, b, c, d] = [at[i][j], at[i + 1][j], at[i + 1][j + 1], at[i][j + 1]];
+        // (as big as the face is, so a sliver's got next to no say in it)
+        const f = cross(sub(c, a), sub(d, b));
+        for (const v of [n[i][j], n[i + 1][j], n[i + 1][j + 1], n[i][j + 1]]) for (let k = 0; k < 3; k++) v[k] += f[k] * way;
+      }
+    const put = (i: number, j: number): [P3, P3] => {
+      const u = unit(n[i][j]);
+      const p = at[i][j];
+      const w: P3 = [p[0] - u[0] * deep, p[1] - u[1] * deep, p[2] - u[2] * deep];
+      if (w[0] < 0 && p[0] >= -1e-9) w[0] = 0;
+      return [w, [-u[0], -u[1], -u[2]]];
+    };
+    for (let i = 0; i + 1 < along.length; i++)
+      for (let j = 0; j + 1 < round.length; j++) {
+        const [A, B, C, D] = [put(i, j), put(i + 1, j), put(i + 1, j + 1), put(i, j + 1)];
+        if (skin.flipped) this.quad(stuff, [A[0], B[0], C[0], D[0]], [A[1], B[1], C[1], D[1]], o.shade, o.side);
+        else this.quad(stuff, [A[0], D[0], C[0], B[0]], [A[1], D[1], C[1], B[1]], o.shade, o.side);
+      }
+  }
+
   /** The hollow behind a hole in a skin: its four walls going in `deep`
       metres (straight in along `way`, or square to the skin), and its back */
   hollow(skin: Skin, h: Hole, deep: number, o: { wall?: Stuff; back?: Stuff | null; shade?: Shade; backShade?: Shade; way?: P3; n?: number; side?: Side } = {}) {
