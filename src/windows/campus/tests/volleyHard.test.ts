@@ -72,7 +72,7 @@ function hits(hard: boolean, seeds: number[], reads = false): { all: Hit[]; shar
 const mean = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
 const theirs = (a: Hit[]) => a.filter((h) => h.by >= 2 && h.kind === 'spike');
 
-const usual = hits(false, [1, 2, 3, 4]);
+const usual = hits(false, [1, 2, 3, 4, 5, 6, 7, 8]);
 const hard = hits(true, [1, 2, 3, 4, 5, 6, 7, 8]);
 
 describe('setting it', () => {
