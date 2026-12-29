@@ -7,7 +7,7 @@ import { groundAt } from '../world';
 import { mulberry } from './seeded';
 
 /** Near the top of your jump, going up to hit one (m off the grass) */
-export const TOP = 1.15;
+export const TOP = 1.05;
 
 /** You, at the keys: a body that runs and jumps as the scene's would, and a head that reads the ring */
 export type Bot = { facing: number; x: number; z: number; y: number; up: number; vy: number; air: boolean; vx: number; vz: number; tossT: number; rand: () => number; smart: boolean; seen: object | null; react: number; masher: boolean; away: number; cut: boolean; /** it makes its mind up as it goes up for one (as people do), not anew every frame; and what it's settled on */ commits: boolean; aim: [number, number] | null; /** it watches whoever's going up to hit one at it, and goes where their shoulders say */ reads: boolean };

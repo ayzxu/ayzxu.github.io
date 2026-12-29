@@ -47,8 +47,8 @@ describe('dunked on', () => {
     for (let seed = 1; seed <= 8; seed++) {
       onCourt(seed);
       const [x, z] = volleyInside.world(-1.2, 0);
-      const me = you(x, z, { up: 1.25, airborne: true });
-      me.y += 1.25;
+      const me = you(x, z, { up: 1.1, airborne: true });
+      me.y += 1.1;
       // (one of them where they'd be digging it from)
       const ps = volleyInside.players();
       const [vx, vz] = volleyInside.world(4.4, 0.3);
