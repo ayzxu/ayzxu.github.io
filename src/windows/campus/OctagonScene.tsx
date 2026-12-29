@@ -26,10 +26,16 @@ const FAR = 260;
 
 export function Octagon(props: Props) {
   const on = useSyncExternalStore(subscribeFight, () => fight.on);
+  const soon = useSyncExternalStore(subscribeFight, () => fight.near);
   return (
     <group position={[CAGE.x, CAGE.y, CAGE.z]} rotation-y={CAGE.yaw}>
       <Always {...props} />
-      {on && <Night {...props} />}
+      {/* (there before it's wanted, and not to be seen: warmUp.ts gets it ready, a bit at a time) */}
+      {(on || soon) && (
+        <group visible={on}>
+          <Night {...props} />
+        </group>
+      )}
     </group>
   );
 }
@@ -193,6 +199,7 @@ function Night({ light, modern, full, still }: Props) {
   const look = useMemo(() => new THREE.Vector3(), []);
 
   useFrame(({ camera, size, viewport }, delta) => {
+    if (!fight.on) return;
     const { own, sides, bits, says, lit, beam, uBeam } = kit;
     camera.getWorldDirection(look);
     const [cx, cz] = toCage(camera.position.x, camera.position.z);

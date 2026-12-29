@@ -160,6 +160,8 @@ export type RefPose = 'watch' | 'start' | 'count' | 'wave' | 'raise' | 'part';
 
 export const fight = {
   on: false,
+  /** you're stood by it, and could be in it any moment: whoever's to be drawn gets ready to be (somewhere nobody sees) */
+  near: false,
   /** goes up by one with anything the screen should be told of (not every frame: subscribeFight) */
   version: 0,
   phase: 'walkout' as Phase,
@@ -220,6 +222,11 @@ const listeners = new Set<() => void>();
 export function subscribeFight(f: () => void) {
   listeners.add(f);
   return () => void listeners.delete(f);
+}
+export function nearCage(on: boolean) {
+  if (fight.near === on) return;
+  fight.near = on;
+  changed();
 }
 export function changed() {
   fight.version++;

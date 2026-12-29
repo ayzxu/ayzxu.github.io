@@ -79,7 +79,7 @@ import { loadFighters } from './octagonSkin';
 import { swapKeys } from './octagonKept';
 import { drill } from './octagonDrill';
 import type { Button } from './octagonMoves';
-import { fight, hands, subscribeFight } from './octagonState';
+import { nearCage, fight, hands, subscribeFight } from './octagonState';
 import { againContest, contest, stage, contestButton, endContest, startContest, steerPick, subscribeContest } from './contest';
 import { DunkHud } from './DunkHud';
 import { Curtain } from './Curtain';
@@ -753,6 +753,7 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: Win
     setByCage(near);
     // (they're a file of their own: on its way before there's any fight to wait for it)
     if (near && !touch) void loadFighters();
+    nearCage(near && !touch);
   }, [touch]);
   const onNearPark = useCallback((near: boolean) => setNearPark(near), []);
   /** thrown off the ride in a crash: on foot (the scene's already put you there) */

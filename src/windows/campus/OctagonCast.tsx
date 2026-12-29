@@ -9,7 +9,7 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { FITS, HAIRS, type Closet } from './closet';
-import { HumanCrowd, loadHumans, withHair, type HumanSet } from './humans';
+import { HumanCrowd, loadHumans, withHair, type HumanModel, type HumanSet } from './humans';
 import { fightKit } from './kits';
 import { CAGE } from './octagon';
 import { Actor, drawPair } from './octagonActor';
@@ -41,7 +41,7 @@ const yourLook = (c: Closet): FighterLook => ({
   heavy: 0.12,
 });
 
-type One = { rig: Rig; rest: FigureRest; model: number; size: number };
+type One = { rig: Rig; rest: FigureRest; size: number };
 /** Something to sit on between rounds: one each, slid in through the gate as they get there, and out again */
 function stools(): THREE.InstancedMesh {
   const seat = new THREE.CylinderGeometry(0.17, 0.17, 0.05, 20).translate(0, 0.44, 0);
@@ -77,20 +77,31 @@ type Made = {
 const IN_CAGE = new THREE.Matrix4();
 const AT = new THREE.Matrix4();
 
-function make(people: HumanSet, bodies: Bodies, looks: [FighterLook, FighterLook]): Made {
+/** A moment for everything else there is to be done: all of this in one go was a fifth of a second of nothing moving */
+const breath = () => new Promise<void>((r) => setTimeout(r));
+
+async function make(people: HumanSet, bodies: Bodies, looks: [FighterLook, FighterLook]): Promise<Made> {
   const find = (name: string, sex: 'male' | 'female') => people.models.find((m) => m.name === name && m.sex === sex) ?? people.models.find((m) => m.sex === sex)!;
-  const haired = [...looks.map((l) => [bodies[l.build], find(...l.hair)] as const), [find('polo-cargo', 'male'), find('white-tee', 'male')] as const].map(([body, donor]) => ({ ...body, lods: [withHair(body, donor)] }));
+  const haired: HumanModel[] = [];
+  for (const [body, donor] of [...looks.map((l) => [bodies[l.build], find(...l.hair)] as const), [find('polo-cargo', 'male'), find('white-tee', 'male')] as const]) {
+    const lods = [withHair(body, donor)];
+    if (haired.length < 2) fringeUp(lods[0], { y: body.skeleton.neck[1] + 0.1, z: body.sex === 'male' ? 0.174 : 0.134 });
+    haired.push({ ...body, lods });
+    await breath();
+  }
   const spliced = haired.map((m) => m.lods[0]);
-  for (const m of haired.slice(0, 2)) fringeUp(m.lods[0], { y: m.skeleton.neck[1] + 0.1, z: m.sex === 'male' ? 0.174 : 0.134 });
   const human = new HumanCrowd({ models: haired.slice(0, 2), atlas: people.atlas }, 2, false, FIGHT_LOOK);
   const third = new HumanCrowd({ models: haired.slice(2), atlas: people.atlas }, 1);
-  const ones = haired.map((body, i): One => {
+  const ones: One[] = [];
+  for (const body of haired) {
+    await breath();
     const rig = buildRunner();
     const rest = fitRig(rig, body.skeleton);
     for (const o of [...rig.pack, ...rig.straps, rig.jet, rig.racket, ...rig.wings]) o.visible = false;
     // (measured the usual way, before octagonBody.ts has it)
-    return { rig, rest, model: i % 2, size: sizeOf(rig) };
-  });
+    ones.push({ rig, rest, size: sizeOf(rig) });
+  }
+  await breath();
   const gloves = new Gloves(2);
   looks.forEach((l, i) => {
     const skin = new THREE.Color(l.skin);
@@ -129,7 +140,8 @@ function make(people: HumanSet, bodies: Bodies, looks: [FighterLook, FighterLook
 }
 
 export function OctagonCast({ closet }: { closet: Closet; still: boolean }) {
-  const on = useSyncExternalStore(subscribeFight, () => fight.on);
+  // (or about to be: they're got ready as you walk up)
+  const on = useSyncExternalStore(subscribeFight, () => fight.on || fight.near);
   const foe = useSyncExternalStore(subscribeFight, () => fight.foe);
   const [people, setPeople] = useState<[HumanSet, Bodies] | null>(null);
   useEffect(() => {
@@ -147,18 +159,28 @@ function Cast({ people, closet, foe }: { people: [HumanSet, Bodies]; closet: Clo
   useEffect(() => {
     const you = yourLook(closet);
     const them = CARD[foe];
-    const made = make(...people, [you, them.looks?.[you.build] ?? them.look]);
-    setGroup(made);
+    let live = true;
+    let made: Made | null = null;
+    void make(...people, [you, them.looks?.[you.build] ?? them.look]).then((m) => {
+      made = m;
+      if (!live) m.dispose();
+      else setGroup(m);
+    });
     return () => {
+      live = false;
       seen.on = false;
-      made.dispose();
+      made?.dispose();
     };
     // (remounted for anybody else: see its key)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [people]);
 
   useFrame(({ gl, size, viewport }, delta) => {
-    if (!group || !fight.on) return;
+    if (!group) return;
+    if (!fight.on) {
+      if (seen.on || group.gloves.root.visible) away(group);
+      return;
+    }
     stepCast(group, stepOf(delta));
     group.spray.step(stepOf(delta), size.height * viewport.dpr, gl.toneMappingExposure);
   }, -2.5);
@@ -182,6 +204,16 @@ let last = 0;
 let clock = -1;
 let dripping = 0;
 let begun = -1;
+
+/** Nobody there: not begun yet, or it's over */
+function away({ human, third, gloves, stools, spray }: Made) {
+  for (const c of [human, third]) {
+    c.begin();
+    c.end();
+  }
+  gloves.root.visible = stools.visible = spray.root.visible = false;
+  seen.on = false;
+}
 
 /** Everybody on by dt, and where they all are by then */
 function stepCast(g: Made, dt: number) {
@@ -266,5 +298,6 @@ function stepCast(g: Made, dt: number) {
   third.draw(0, 0, 0);
   third.end();
   gloves.show();
+  gloves.root.visible = g.spray.root.visible = true;
   seen.on = true;
 }
