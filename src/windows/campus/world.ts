@@ -2017,9 +2017,6 @@ export function lotGeometry(palette: { parking: THREE.Color; plaza: THREE.Color 
 
 /* --- Where your feet go ------------------------------------------------------------- */
 
-/** How far a strip's round end may stand over the strip beside it, on the campus, and still be the floor there (bareFloorAt) */
-const LAP = 0.45;
-
 /** How high a step can be: onto a kerb, or the end of a bridge */
 export const STEP = 0.7;
 
@@ -2081,17 +2078,14 @@ export function bareFloorAt(x: number, z: number, y = Infinity): { y: number; de
   let paved = -Infinity;
   let inRoad = false;
   // A strip's round ends lap over the next one: up a steep street that's the
-  // road from half its width further up the hill, so they only count where
-  // nothing's beside you (the outside of a bend). (The campus's own streets
-  // keep them, as everything on it is set down on the floor as it is: but not
-  // where one would stand you more than `LAP` above the road you're on. Off
-  // the east end of Schenley Bridge the road climbs 1.6 m in 4, twelve metres
-  // wide, and the floor was the strip ahead's start: up to 1.9 m over the
-  // tarmac, in steps.) On the ground, on a bridge, and on the pavement:
-  const hills = x < CORE.minX || x > CORE.maxX || z < CORE.minZ || z > CORE.maxZ;
+  // road from half its width further up the hill, a step up every strip and
+  // the floor that far over the tarmac that's drawn. So an end only counts
+  // where nothing's beside you (the outside of a bend, the joint of two
+  // strips), and there it's the nearest one, which is the joint you're at:
+  // an end two strips on reaches back as far, and is higher. (Off the east
+  // end of Schenley Bridge the road climbs 1.6 m in 4, twelve metres wide.)
+  // On the ground, on a bridge, and on the pavement:
   // (three of each, one after another and not in a list: this is asked for everybody and every car, every frame)
-  let end0 = -Infinity;
-  let end1 = -Infinity;
   let end2 = -Infinity;
   let beside0 = false;
   let beside1 = false;
@@ -2108,7 +2102,7 @@ export function bareFloorAt(x: number, z: number, y = Infinity): { y: number; de
     const { d, t } = seg;
     const top = s.ya + (s.yb - s.ya) * t;
     const past = t <= 0 || t >= 1;
-    const end = hills && past;
+    const end = past;
     if (d > s.half) {
       if (!s.kerb || d >= s.half + s.kerb) continue;
       const up = pavementTop(top, ground, (d - s.half) / s.kerb);
@@ -2123,12 +2117,8 @@ export function bareFloorAt(x: number, z: number, y = Infinity): { y: number; de
     if (s.bridge && top > y + STEP) continue;
     if (past) {
       if (s.bridge) {
-        end1 = Math.max(end1, top);
         if (d < nearD1) [nearD1, near1] = [d, top];
-      } else {
-        end0 = Math.max(end0, top);
-        if (d < nearD0) [nearD0, near0] = [d, top];
-      }
+      } else if (d < nearD0) [nearD0, near0] = [d, top];
       continue;
     }
     if (s.bridge) beside1 = true;
@@ -2137,13 +2127,8 @@ export function bareFloorAt(x: number, z: number, y = Infinity): { y: number; de
     floor = top;
     deck = s.bridge && top > ground + 1;
   }
-  // On the campus an end counts beside another strip too, so long as it's
-  // no more than `LAP` above it. With nothing beside you (the outside of a
-  // bend, or right on the joint of two strips) it's the highest end, as ever,
-  // unless that's more than `LAP` over the nearest one: then the nearest.
-  const beside = floor;
-  const cap0 = hills ? (beside0 ? -Infinity : end0) : beside0 ? (end0 - beside <= LAP ? end0 : -Infinity) : end0 - near0 <= LAP ? end0 : near0;
-  const cap1 = hills ? (beside1 ? -Infinity : end1) : beside1 ? (end1 - beside <= LAP ? end1 : -Infinity) : end1 - near1 <= LAP ? end1 : near1;
+  const cap0 = beside0 ? -Infinity : near0;
+  const cap1 = beside1 ? -Infinity : near1;
   if (cap0 > floor) {
     floor = cap0;
     deck = false;

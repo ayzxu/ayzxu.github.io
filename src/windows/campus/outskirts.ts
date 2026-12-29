@@ -16,6 +16,7 @@
 
 import { CLEAR, ROOF, TERMINAL, onRoof, under } from './bayTerminal';
 import { missingWays, openWays } from './passages';
+import { gradeAt, gradeStreets, gradedIn } from './streetGrade';
 import { CORE, addBuildings, addPaths, groundAt, removeBuildings, removePaths, setOuterGround, type Building, type Rect, type Strip } from './world';
 import type { Climate } from './graphics';
 import type { V2 } from './bayMesh';
@@ -170,6 +171,8 @@ export type Chunk = {
   size: number;
   /** its ground: heights every `world.cell` m (16, or finer), with one ring beyond each side */
   heights: Float32Array;
+  /** how far the ground's moved from those heights for its streets, every GRADE_CELL m (streetGrade.ts), where it is */
+  level: Float32Array | null;
   /** land cover, `n` × `n` cells, row by row from the north */
   cover: Uint8Array;
   n: number;
@@ -305,8 +308,12 @@ const surfaces = new WeakMap<Chunk, (x: number, z: number) => number>();
 const groundOf = (c: Chunk, x: number, z: number) => {
   let s = surfaces.get(c);
   if (!s) surfaces.set(c, (s = chunkSurface(c)));
-  return s(x, z);
+  return c.level ? s(x, z) + gradeAt(c.level, c.x0, c.z0, c.size, x, z) : s(x, z);
 };
+/** How far a chunk's ground has been moved for its streets at a place */
+export const movedAt = (c: Chunk, x: number, z: number) => (c.level ? gradeAt(c.level, c.x0, c.z0, c.size, x, z) : 0);
+/** Whether a box of a chunk's ground has been moved for a street (then it's drawn GRADE_CELL fine there) */
+export const levelled = (c: Chunk, x0: number, z0: number, x1: number, z1: number) => !!c.level && gradedIn(c.level, c.x0, c.z0, c.size, x0, z0, x1, z1);
 
 export const worldAt = (x: number, z: number) => {
   for (const w of outskirts.worlds) if (x >= w.bounds.minX && x <= w.bounds.maxX && z >= w.bounds.minZ && z <= w.bounds.maxZ) return w;
@@ -429,7 +436,7 @@ export function chunkFromRaw(key: string, raw: RawChunk, w: World): Chunk {
   const heights = metres(raw.h);
   const CELL = w.cell;
   if (heights.length !== (w.chunk / CELL + 3) ** 2) throw new Error(`${key}: ground size`);
-  const chunk: Chunk = { key, world: w, i, j, x0, z0, size: w.chunk, heights, cover, n, water: raw.wl ?? null, buildings: [], strips: [], trusses: [], trees: [], treeSizes: null, rails: [], ground: null, features: [], aerial: null };
+  const chunk: Chunk = { key, world: w, i, j, x0, z0, size: w.chunk, heights, level: null, cover, n, water: raw.wl ?? null, buildings: [], strips: [], trusses: [], trees: [], treeSizes: null, rails: [], ground: null, features: [], aerial: null };
   // (the file holds decimetres from the chunk's own corner)
   const place = (flat: number[]) => flat.map((v, k) => v + (k % 2 ? z0 : x0) * 10);
   onChunk(chunk, () => {
@@ -468,6 +475,17 @@ export function chunkFromRaw(key: string, raw: RawChunk, w: World): Chunk {
     });
     // (a road that ends on the chunk's edge was cut there: the next chunk has the rest of it)
     const cut = (x: number, z: number) => x <= x0 + 0.15 || x >= x0 + w.chunk - 0.15 || z <= z0 + 0.15 || z >= z0 + w.chunk - 0.15;
+    // The ground's made for the streets before anything's stood on it: level across each, on its own line up the hill (streetGrade.ts)
+    const lineOf = (p: { p: number[] }) => Array.from({ length: p.p.length >> 1 }, (_, k): [number, number] => [p.p[k * 2] / 10, p.p[k * 2 + 1] / 10]);
+    chunk.level = gradeStreets(
+      paths.filter((p) => p.k === 'road' && !p.b).map((p) => ({ line: lineOf(p), half: p.w / 2, kerb: 'kerb' in p ? p.kerb : undefined })),
+      groundAt,
+      { x0, z0, size: w.chunk },
+      Math.max(4, CELL / 2),
+      paths.filter((p) => p.b).map((p) => ({ line: lineOf(p), half: p.w / 2 })),
+      // (not what starts above the ground, or is one of a building's upper tiers: those have no doors on it)
+      (raw.b ?? []).filter((b) => !b.m && !b.o).map((b) => lineOf({ p: place(b.p) })),
+    );
     // (the Transit Center stands over its streets, not across them, and what
     // the laser took for more of it on its roof is the park's trees: bayTerminal.ts)
     const list = raw.b ?? [];

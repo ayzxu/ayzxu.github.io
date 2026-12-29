@@ -10,7 +10,7 @@
 import { wallsOf } from './bayProps';
 import * as THREE from 'three';
 import { CORE, groundAt, type Strip } from './world';
-import { COVER, FINE, easing, onChunk, type Chunk } from './outskirts';
+import { COVER, FINE, easing, levelled, movedAt, onChunk, type Chunk } from './outskirts';
 
 export type CoverColours = { built: THREE.Color; grass: THREE.Color; wood: THREE.Color; parking: THREE.Color; bed: THREE.Color };
 
@@ -95,8 +95,12 @@ export function chunkTerrain(chunk: Chunk): THREE.BufferGeometry | null {
     uv.push((x - chunk.x0) / chunk.size, (z - chunk.z0) / chunk.size);
     // the slope, from the ground a few metres either side (the same
     // across a chunk's edge, so no seam shows in the light)
-    const nx = groundAt(x - 4, z) - groundAt(x + 4, z);
-    const nz = groundAt(x, z - 4) - groundAt(x, z + 4);
+    // (on the chunk's edge, of the ground as it was before it was made level for the streets: the chunk across
+    // the edge knows how far this one's was moved no more than this one knows of that one's)
+    const edge = x <= chunk.x0 || x >= chunk.x0 + chunk.size || z <= chunk.z0 || z >= chunk.z0 + chunk.size;
+    const at = edge ? (px: number, pz: number) => groundAt(px, pz) - movedAt(chunk, px, pz) : groundAt;
+    const nx = at(x - 4, z) - at(x + 4, z);
+    const nz = at(x, z - 4) - at(x, z + 4);
     const l = Math.hypot(nx, 8, nz);
     nor.push(nx / l, 8 / l, nz / l);
     return i;
@@ -112,7 +116,8 @@ export function chunkTerrain(chunk: Chunk): THREE.BufferGeometry | null {
       for (let x = chunk.x0; x < chunk.x0 + chunk.size; x += QUAD) {
         const [cx, cz] = [x + QUAD / 2, z + QUAD / 2];
         if (cx < region.minX || cx > region.maxX || cz < region.minZ || cz > region.maxZ) continue;
-        if (!easing(x, z, x + QUAD, z + QUAD)) {
+        // (finer where it's eased into the campus's, and where it's been made level for a street)
+        if (!easing(x, z, x + QUAD, z + QUAD) && !levelled(chunk, x, z, x + QUAD, z + QUAD)) {
           quad(x, z, QUAD);
           continue;
         }
