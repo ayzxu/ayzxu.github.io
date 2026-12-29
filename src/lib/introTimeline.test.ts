@@ -17,7 +17,7 @@ describe('holding the reveal for the desktop picture', () => {
   });
 
   it('glides to a stop just short of the reveal, at any speed', () => {
-    for (const rate of [1, 3.2]) {
+    for (const rate of [1, 1.5]) {
       let t = 3000;
       let speed = rate;
       let biggestDrop = 0;

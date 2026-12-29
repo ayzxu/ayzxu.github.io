@@ -5,7 +5,7 @@
    Two 1-bit canvases sandwich the machine, one behind it and one in front.
    Nothing here has a clock of its own: App calls `paint` once per frame, and
    the spiral is a pure function of how far the camera has got, so the two can
-   never drift apart, however the film is skipped, paused or reversed.
+   never drift apart, however the film is held, paused or reversed.
 
    They're the last thing to be got ready, a piece at a time between frames:
    the page is still loading, and the title card's coming up.
@@ -44,9 +44,8 @@ import {
 } from '../lib/orbitScene';
 
 export type OrbitHandle = {
-  /** `gone` (0–1) is how far everything in orbit has been dissolved: by a
-      skip (sped up, the swirl would whip past in a strobe of dithered
-      streaks), or because the computer can't keep up. `spare`: let it go by
+  /** `gone` (0–1) is how far everything in orbit has been dissolved, because
+      the computer can't keep up. `spare`: let it go by
       this time, drawn as it was a frame ago. */
   paint: (f: IntroFrame, layout: StartupLayout, ambient: number, gone?: number, spare?: boolean) => void;
 };
