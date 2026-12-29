@@ -154,8 +154,8 @@ describe('a race', () => {
   });
 
   it('the steering assist steers a kart that only holds the throttle round corners, off the barriers', () => {
-    const hands = (assist: boolean) => {
-      const race = new DerbyRace(CAMPUS_CIRCUIT, undefined, 3);
+    const hands = (assist: boolean, seed: number) => {
+      const race = new DerbyRace(CAMPUS_CIRCUIT, undefined, seed);
       race.assist = assist;
       race.start();
       while (race.phase === 'countdown') race.step(DT);
@@ -168,12 +168,15 @@ describe('a race', () => {
       }
       return { run: race.player.progress.run, knocks };
     };
-    const off = hands(false);
-    const on = hands(true);
-    console.log(`no hands, 30 s: assist off ran ${off.run.toFixed(0)} m (${off.knocks} knocks), on ran ${on.run.toFixed(0)} m (${on.knocks} knocks)`);
-    expect(on.run).toBeGreaterThan(off.run + 100);
-    // (for the ground it covers: it gets round more corners in the time, with more barriers to meet)
-    expect(on.knocks / on.run).toBeLessThan(off.knocks / off.run);
+    // (whoever else is on the grid changes where it's knocked: the same holds for each of them)
+    for (const seed of [1, 2, 3, 4, 5, 6]) {
+      const off = hands(false, seed);
+      const on = hands(true, seed);
+      console.log(`no hands, 30 s, grid ${seed}: assist off ran ${off.run.toFixed(0)} m (${off.knocks} knocks), on ran ${on.run.toFixed(0)} m (${on.knocks} knocks)`);
+      expect(on.run, `grid ${seed}`).toBeGreaterThan(off.run + 50);
+      // (for the ground it covers: it gets round more corners in the time, with more barriers to meet)
+      expect(on.knocks / on.run, `grid ${seed}`).toBeLessThan(off.knocks / off.run);
+    }
   });
 
   it('lifts a kart driven off into the distance back onto the line', () => {

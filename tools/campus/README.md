@@ -73,6 +73,14 @@ node tools/campus/shoot.mjs views.json --out shots --season summer --time aftern
 
 The season setting "today" shows winter in December, so pass `--season` for summer shots.
 
+### `audit-ground.mjs`: how bumpy the roads are
+
+```sh
+node tools/campus/audit-ground.mjs [--world pittsburgh|sanjose|sanfrancisco]
+```
+
+Measures, in the page, what it's like to be on the roads: how sharply the floor's slope changes along them and how big its steps are, how far the floor is from the road that's drawn, how much each road folds from one strip to the next, whether the ground stands over a road's edge (or the edge hangs over the ground), and whether two chunks of a city agree on the ground along the edge between them. With no world it's the campus's own roads and paths; with one, the chunks drawn round where that world sets you down. Run it before and after anything that moves the ground or the roads.
+
 ### `race.mjs`: buggy race autopilot
 
 ```sh
