@@ -277,10 +277,10 @@ export function force(c: Circumstances): number {
 
 /** What a hit on the head puts on the bar nobody sees, for a point of it; how long it's left alone for, and how fast it goes down after (s, a second) */
 export const STUNS = 3.6;
-export const STUN_WAITS = 0.45;
-export const STUN_DRAINS = 26;
+export const STUN_WAITS = 0.35;
+export const STUN_DRAINS = 34;
 /** Full at this much, for that much chin (and them being as hard as they are) */
-export const stunnedAt = (chin: number, tough: number) => (46 + 46 * chin) * tough;
+export const stunnedAt = (chin: number, tough: number) => (76 + 70 * chin) * tough;
 
 export type Severity = 'flash' | 'count' | 'cold';
 /** Down they go: how badly. `d` what it did, `head` what's left of them there, `luck` −1 … 1 */

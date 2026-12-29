@@ -333,6 +333,23 @@ describe('on their feet', () => {
       expect(hips - chest, id).toBeGreaterThan(0.5);
     }
   });
+  it('a punch that misses from a long way off does not fold them flat over their front knee', () => {
+    const most: string[] = [];
+    for (const id of Object.keys(STRIKES) as StrikeId[]) {
+      if (STRIKES[id].limb !== 'hand' || STRIKES[id].path === 'spin') continue;
+      const b = pair(STRIKES[id].reach * 1.22);
+      const { body } = b.actors[0];
+      let lean = 0;
+      thrown(b, id, 'missed', 0.6, () => {
+        const up = body.neck.clone().sub(body.hips);
+        lean = Math.max(lean, Math.atan2(Math.hypot(up.x, up.z), up.y));
+      });
+      endFight();
+      most.push(`${id} ${lean.toFixed(2)}`);
+      expect(lean, id).toBeLessThan(STRIKES[id].zone === 'body' ? FOLDED_LOW : FOLDED);
+    }
+    tell(`missed, the most they're leant off straight up (rad): ${most.join(', ')}`);
+  });
   it('a hand is not through their own leg when it is up, nor a leg through the other: whoever they are, either foot in front', () => {
     const bad_: string[] = [];
     let deepestOfAll = 0;
@@ -407,6 +424,131 @@ describe('an arm that is hanging loose', () => {
     endFight();
     tell(`a loose arm, its hand by its shoulder: the most the elbow goes in a frame ${(most * 100).toFixed(1)} cm`);
     expect(most).toBeLessThan(ELBOW_SWUNG);
+  });
+});
+
+describe('caught with a hand up by their own head', () => {
+  it('has the glove on the outside of it: the head is not knocked through it, on guard or in the middle of one of their own', () => {
+    let [n, bad, most, what] = [0, 0, 0, ''];
+    for (const id of ['jab', 'cross', 'rearHook', 'leadUpper', 'overhand'] as StrikeId[])
+      for (const theirs of [null, 'jab', 'cross', 'leadHook'] as (StrikeId | null)[])
+        for (const early of [2, 6, 10])
+          for (const power of [0.6, 0.95]) {
+            if (!theirs && early > 2) continue;
+            const back = 0.04 + 0.01 * early;
+            const b = pair(near(id));
+            if (theirs) Object.assign(b.them, { act: 'strike', t: 0, strike: { id: theirs, n: 9000 + n, t: 0, pace: 1, landed: null, feint: false, load: 0, loading: false } });
+            for (let k = 0; k < Math.max(0, Math.round(STRIKES[id].hit / DT) - early); k++) if (!theirs) b.step();
+            thrown(b, id, 'clean', power, (t) => {
+              // (and throwing one of their own straight after, with their head still where it was knocked to)
+              if (b.them.act === 'hit' && t < back) b.them.strike = null;
+              else if (theirs && t >= back && b.them.act !== 'strike') Object.assign(b.them, { act: 'strike', t: 0, strike: { id: theirs, n: 9500 + n, t: 0, pace: 1, landed: null, feint: false, load: 0, loading: false } });
+              if (t < 0 || t > 0.5) return;
+              const rods = rodsOf(b.actors[1]);
+              const head = rods.find((r) => r.name === 'head')!;
+              n++;
+              let deep = 0;
+              for (const g of rods) if (g.name.endsWith('glove')) deep = Math.max(deep, head.r + g.r - between(head, g));
+              if (deep > 0.03) bad++;
+              if (deep > most) [most, what] = [deep, `${id} at ${power} on ${theirs ?? 'guard'} ${early}, ${t.toFixed(2)}s after`];
+            });
+            endFight();
+          }
+    tell(`a glove in their own head, caught: over 3 cm ${((100 * bad) / n).toFixed(1)}% of ${n} frames, ${(most * 100).toFixed(1)} cm the most (${what})`);
+    expect(bad / n).toBeLessThan(GLOVE_IN_HEAD);
+    expect(most).toBeLessThan(GLOVE_IN_HEAD_MOST);
+  });
+});
+
+describe('kicking straight after being hit', () => {
+  it('has the leg that goes up round the one they are stood on, not through it: off their feet as they are', () => {
+    let [n, bad, most, what] = [0, 0, 0, ''];
+    const per: Record<string, number> = {};
+    const perWhat: Record<string, string> = {};
+    for (const id of ['jab', 'cross', 'leadHook', 'rearLegKick', 'leadBodyHook'] as StrikeId[])
+      for (const theirs of (Object.keys(STRIKES) as StrikeId[]).filter((k) => STRIKES[k].limb === 'leg'))
+        for (const power of [0.6, 0.95])
+          for (const back of [0.1, 0.2, 0.3]) {
+            const b = pair(near(id));
+            thrown(b, id, 'clean', power, (t) => {
+              if (t >= back && b.them.act !== 'strike' && t < back + DT * 1.5) Object.assign(b.them, { act: 'strike', t: 0, strike: { id: theirs, n: 9700 + n, t: 0, pace: 1, landed: null, feint: false, load: 0, loading: false } });
+              if (b.them.strike && b.them.strike.t >= STRIKES[theirs].hit && !b.them.strike.landed) b.them.strike.landed = 'missed';
+              if (b.them.strike && b.them.strike.t >= STRIKES[theirs].end) Object.assign(b.them, { act: 'guard', t: 0, strike: null });
+              if (t < back) return;
+              const rods = rodsOf(b.actors[1]);
+              let deep = 0;
+              let which = '';
+              for (const p of rods)
+                for (const q of rods) {
+                  if (p.limb !== 3 || q.limb !== 4 || (p.name.endsWith('foot') && q.name.endsWith('foot')) || (p.name.endsWith('thigh') && q.name.endsWith('thigh'))) continue;
+                  const d = p.r + q.r - between(p, q);
+                  if (d > deep) [deep, which] = [d, `${p.name} in ${q.name}`];
+                }
+              n++;
+              if (deep > 0.03) bad++;
+              if (deep > most) [most, what] = [deep, `${theirs} ${back}s after a ${id} at ${power}: ${which}, ${t.toFixed(2)}`];
+              if (deep > (per[theirs] ?? 0)) { per[theirs] = deep; perWhat[theirs] = `${back}s after ${id} ${power}: ${which} ${t.toFixed(2)}`; }
+            }, 1.2);
+            endFight();
+          }
+    for (const k in per) tell(`  ${k}: ${(per[k] * 100).toFixed(1)} cm (${perWhat[k]})`);
+    tell(`kicking straight after being hit, a leg in the other: over 3 cm ${((100 * bad) / n).toFixed(1)}% of ${n} frames, ${(most * 100).toFixed(1)} cm the most (${what})`);
+    expect(bad / n).toBeLessThan(KICK_HIT_LEGS);
+    expect(most).toBeLessThan(KICK_HIT_LEGS_MOST);
+  });
+});
+
+describe('a kick stopped on a guard that has only just come up', () => {
+  it('is not flicked up onto it in a frame: the foot goes after it', () => {
+    const said: string[] = [];
+    let most = 0;
+    for (const id of ['teep', 'leadBodyKick', 'rearBodyKick', 'leadHeadKick', 'rearHeadKick', 'spinBackKick'] as StrikeId[])
+      for (const late of [1, 3, 6]) {
+        const b = pair(near(id));
+        const { body } = b.actors[0];
+        const i = body.isLead(0) === (STRIKES[id].side === 'lead') ? 0 : 1;
+        const was = body.ankle[i].clone();
+        const speed = { v: 0 };
+        let [jump, n] = [0, 0];
+        thrown(b, id, 'blocked', 0.6, (t) => {
+          // (their hands are down till it's nearly there)
+          if (t >= -late * DT - 1e-6) Object.assign(b.them, { block: 1, low: STRIKES[id].zone !== 'head' });
+          const went = body.ankle[i].distanceTo(was);
+          was.copy(body.ankle[i]);
+          // (how much further than the frame before, or the one after: a foot that's quick is quick for more than a frame)
+          if (n++ > 2 && t > -0.06 && t < 0.12) jump = Math.max(jump, went - speed.v);
+          speed.v = went;
+        });
+        endFight();
+        said.push(`${id} ${late}: ${(jump * 100).toFixed(1)}`);
+        most = Math.max(most, jump);
+      }
+    tell(`a kick blocked late, the most its ankle goes further in a frame than the frame before (cm): ${said.join(', ')}`);
+    expect(most).toBeLessThan(BLOCKED_LATE);
+  });
+});
+
+describe('kicked in the leg', () => {
+  it('gives at the knee over a few frames: their hips are not dropped a hand in one', () => {
+    const said: string[] = [];
+    let most = 0;
+    for (const id of ['leadLegKick', 'rearLegKick'] as StrikeId[])
+      for (const power of [0.55, 0.95]) {
+        const b = pair(near(id));
+        const { body } = b.actors[1];
+        let [was, drop, sunk] = [body.hips.y, 0, 0];
+        const stood = body.hips.y;
+        thrown(b, id, 'clean', power, (t) => {
+          if (t >= 0) drop = Math.max(drop, was - body.hips.y);
+          sunk = Math.max(sunk, stood - body.hips.y);
+          was = body.hips.y;
+        });
+        endFight();
+        said.push(`${id} ${power}: ${(drop * 100).toFixed(1)} a frame, ${(sunk * 100).toFixed(1)} in all`);
+        most = Math.max(most, drop);
+      }
+    tell(`kicked in the leg, the most their hips drop (cm): ${said.join('; ')}`);
+    expect(most).toBeLessThan(BUCKLES);
   });
 });
 
@@ -1009,6 +1151,10 @@ describe('every blow, however it goes', () => {
 const JUMPS = 0.2;
 /** and a knee of whoever's throwing, not spent (m) */
 const KNEE_JUMPS = 0.175;
+/** How much of being caught a glove may be in their own head (a share of the frames), and how far (m): it was 11.8% of them, and
+    12.2 cm, throwing one straight after a hard one had knocked their head round */
+const GLOVE_IN_HEAD = 0.02;
+const GLOVE_IN_HEAD_MOST = 0.05;
 /** How far the elbow of a loose arm goes in a frame, at the most (m): 5 cm, and 22.5 cm with nothing holding it to that */
 const ELBOW_SWUNG = 0.07;
 /** How much of being down they may be in the shins or the feet of whoever's stood over them (a share of the frames): it was 3%,
@@ -1595,3 +1741,16 @@ describe('a whole fight', () => {
     expect(armed / kicks).toBeLessThan(0.03);
   }, 120000);
 });
+// (a punch that's missed from out of reach: how far off straight up, hips to neck, the most (rad). The overhand was 0.75 before a miss
+// stopped folding it further than it's drawn; one at the body's thrown from down there)
+const FOLDED = 0.68;
+const FOLDED_LOW = 0.68;
+// (a kick thrown straight after being hit: a leg over 3 cm into the other, the share of frames, and the most (m). 0.3% and 10.0 cm:
+// all of it the spin back kick, its thigh by the shin it turns on for a couple of frames; none of the others are in at all)
+const KICK_HIT_LEGS = 0.006;
+const KICK_HIT_LEGS_MOST = 0.12;
+// (a kick that's blocked by a guard that came up in its last frames: how much further its ankle goes in one frame than in the one before (m))
+// (10.8 with a leg let re-aim as fast as a hand does, 7.0 as it is)
+const BLOCKED_LATE = 0.09;
+// (kicked in the leg: the most their hips drop in a frame (m). 5 to 6 cm with the leg snapped to where it gives; 3.4 eased)
+const BUCKLES = 0.045;

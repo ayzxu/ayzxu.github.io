@@ -584,6 +584,7 @@ export class Body {
   /** Not through their own chest: out in front of it, or round the side, if that's nearer; `now`, it's this frame's drawing of it */
   clearOf(to: THREE.Vector3, i: 0 | 1, now = false) {
     this.clearOfChest(to, i);
+    this.clearOfHead(to, i);
     // nor through a leg that's up in the air: a kick's own hand, thrown down past the hip, goes by the outside of the thigh
     const out = b7.set(0, 0, 0);
     for (const j of [0, 1] as const) {
@@ -635,6 +636,20 @@ export class Body {
   /** How far round a knee's to be turned out of somebody else's leg (rad): as it's asked for, and as it is */
   readonly splay: Two<number> = [0, 0];
   private readonly splayed: Two<number> = [0, 0];
+  /** Nor through their own head: one that's been knocked round to where a hand was, or is, on its way out. Out the way it is from the
+      middle of it, and to that hand's own side where there's no saying */
+  clearOfHead(to: THREE.Vector3, i: 0 | 1) {
+    const k = this.leg;
+    a3.set(0, 0.13 * k, 0.025 * k).applyQuaternion(this.qHead).add(this.neck);
+    const need = HEAD_AND_GLOVE * k;
+    b6.subVectors(to, a3);
+    const d = b6.length();
+    if (d >= need) return;
+    // (a little to its own side and to the front of them always, so it's never one side of it in one frame and the other the next)
+    a5.set(i === 0 ? 0.3 : -0.3, 0, 0.3).applyQuaternion(this.qChest);
+    b6.addScaledVector(a5, need - d).normalize();
+    to.copy(a3).addScaledVector(b6, need);
+  }
   private clearOfChest(to: THREE.Vector3, i: 0 | 1) {
     qc.copy(this.qChest).invert();
     a3.subVectors(to, this.waist).applyQuaternion(qc);
@@ -1122,6 +1137,8 @@ const CARRIES = 0.36;
 const EASES = 1.0;
 /** How much room a leg's given by the other, going by it (m); how far off it it starts being put round it (of a leg); and the most
     it's put aside (m) */
+/** A head and a glove, middle to middle, as near as they get (of a leg) */
+const HEAD_AND_GLOVE = 0.128;
 /** How fast the upper arm of a loose arm's swung round its shoulder (rad/s) */
 const ARM_SWINGS = 12;
 /** How fast one ankle's going by the other for it to be put round it (m/s) */
