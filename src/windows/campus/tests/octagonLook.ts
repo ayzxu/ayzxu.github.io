@@ -97,10 +97,11 @@ export function inSelf(rods: Rod[]): Deep {
   return worst;
 }
 /** And into somebody else */
-export function inOther(mine: Rod[], theirs: Rod[]): Deep {
+export function inOther(mine: Rod[], theirs: Rod[], only: (r: Rod) => boolean = () => true): Deep {
   let worst: Deep = { by: 0, what: '' };
   for (const p of mine)
     for (const q of theirs) {
+      if (!only(p) || !only(q)) continue;
       const by = p.r + q.r - between(p, q);
       if (by > worst.by) worst = { by, what: `${p.name} in their ${q.name}` };
     }
@@ -221,3 +222,6 @@ export function strip(stills: Still[], per = 8, scale = 105, end = false): Buffe
   return sheet.png();
 }
 const depth = (rods: Rod[], end: boolean) => rods.reduce((s, r) => s + (end ? -r.a.x : r.a.z), 0);
+
+/** What of them's never meant to be in the other one, whatever's being thrown: their head, their trunk and their thighs */
+export const isTrunk = (r: Rod) => r.limb === 0 || r.name.endsWith('thigh');
