@@ -132,7 +132,7 @@ describe('a road through a building', () => {
   });
 
   it('takes a building full of roads for a car park: all of it over the ground', () => {
-    const park: Opened = { p: dm([0, 0], [120, 0], [120, 60], [0, 60]), h: 15, y: 10, n: 'Garage' };
+    const park: Opened = { p: dm([0, 0], [120, 0], [120, 60], [0, 60]), h: 15, y: 10, n: 'Garage', k: 'parking' };
     const aisles = [10, 25, 40, 50].map((z) => ({ p: dm([-10, z], [130, z]), w: 6 }));
     const out = openWays([park], aisles, flatGround);
     expect(out.length).toBe(1);
@@ -152,6 +152,15 @@ describe('a road through a building', () => {
     expect(out[0].m).toBeCloseTo(2.7, 6);
     expect(out[0].h).toBeGreaterThan(out[0].m!);
     for (let z = -2; z <= 22; z += 1) expect(solid(out, 3.5, z, 0.5)).toBe(false);
+  });
+
+  it('cuts a hall with drives all through it along them: only a car park or a low roof is raised whole', () => {
+    const aisles = [10, 25, 40, 50].map((z) => ({ p: dm([-10, z], [130, z]), w: 6 }));
+    const out = openWays([{ p: dm([0, 0], [120, 0], [120, 60], [0, 60]), h: 15, y: 10, n: 'Hall', k: 'works' }], aisles, flatGround);
+    expect(out.length).toBeGreaterThan(5);
+    expect(solid(out, 60, 25, 0.5)).toBe(false);
+    expect(solid(out, 60, 32.5, 0.5)).toBe(true);
+    expect(solid(out, 60, 25, HEADROOM + 1)).toBe(true);
   });
 
   it('keeps every building’s place in the list, and puts what it’s cut into on the end', () => {
@@ -223,7 +232,7 @@ describe('a building with a court in it', () => {
 
   it('raises a car park with a court in it whole, court and all', () => {
     const aisles = [5, 12, 48, 52, 56].map((z) => ({ p: dm([-10, z], [70, z]), w: 5 }));
-    const out = openWays([block()], aisles, flatGround);
+    const out = openWays([block({ k: 'parking' })], aisles, flatGround);
     expect(out.length).toBe(1);
     expect(out[0].q).toEqual(block().q);
     expect(out[0].m).toBeCloseTo(HEADROOM, 6);

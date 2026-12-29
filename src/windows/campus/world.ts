@@ -729,14 +729,17 @@ function makeBuilding(b: RawBuilding): Building {
 /* (Where a road runs through a building, a way's opened through it for the
    road: passages.ts. Hamerschlag Drive under three halls, Henry Street under
    the Software Engineering Institute, a hotel's porch or two.) */
+// (each in the stone it's known by before it's cut: what it's cut into has no name to be known by)
+const whole = data.buildings.map((b) => (b.n && SKINS[b.n] ? { ...b, s: SKINS[b.n] } : b));
 const opened = openWays(
-  data.buildings,
+  whole,
   data.paths.filter((p) => p.k === 'road' && !p.b),
   groundAt,
 );
 export const BUILDINGS: Building[] = opened.map(makeBuilding);
-/** (what's over a road's way through: it starts above the ground because the road's under it) */
-const overWays = new Set(BUILDINGS.filter((_, i) => opened[i] !== data.buildings[i]));
+/** (what a building was cut into for a road: the parts of it that stand, and those over the road,
+    which start above the ground because the road's under them) */
+const overWays = new Set(BUILDINGS.filter((_, i) => opened[i] !== whole[i]));
 
 /** Buildings from beyond the campus (outskirts.ts): each stood on the lowest
     ground under its walls, and solid from now on */
@@ -1486,7 +1489,7 @@ for (const s of STRIPS) fileStrip(s);
       const t = (k + 0.5) / steps;
       const [x, z] = [s.ax + (s.bx - s.ax) * t, s.az + (s.bz - s.az) * t];
       for (const b of BUILDINGS) {
-        if (b.name || b.bottom > b.base || x < b.box[0] || x > b.box[2] || z < b.box[1] || z > b.box[3] || !inRing(x, z, b.ring)) continue;
+        if (b.name || overWays.has(b) || b.bottom > b.base || x < b.box[0] || x > b.box[2] || z < b.box[1] || z > b.box[3] || !inRing(x, z, b.ring)) continue;
         const o = over.get(b) ?? { run: 0, top: -Infinity };
         o.run += len / steps;
         o.top = Math.max(o.top, s.ya + (s.yb - s.ya) * t);

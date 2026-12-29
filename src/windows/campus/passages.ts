@@ -40,6 +40,8 @@ const SLAB = 0.8;
 /** How much road in a building makes it a car park, or a roof over a yard (m), and how many roads */
 const YARD = 160;
 const AISLES = 4;
+/** How high a thing with roads all through it can be and still be taken for a roof over them, where nothing says what it is (m) */
+const ROOFED = 6;
 /** How far past its kerbs a road's way through is cut (m), and how far a way runs past its ends */
 const MARGIN = 0.9;
 const PAST = 1.5;
@@ -300,7 +302,8 @@ export function openWays<T extends Opened>(buildings: T[], roads: Way[], ground:
       const up = Math.round((over + LOW) * 10) / 10;
       return { ...rest, y: base, m: up, h: Math.max(b.h, up + SLAB) };
     };
-    if (through.reduce((n, t) => n + t.length, 0) > YARD || through.length > AISLES) {
+    // (only what's known for a car park or a shed, or is low enough to be a roof: a hall with drives through it is cut along them)
+    if ((b.k === undefined ? b.h <= ROOFED : b.k === 'parking' || b.k === 'minor' || b.h <= ROOFED) && (through.reduce((n, t) => n + t.length, 0) > YARD || through.length > AISLES)) {
       const made = roof();
       if (made) {
         out[at] = made;
