@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import * as THREE from 'three';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { bodiesIn, type HumanModel } from '../humans';
 import { Actor, drawPair } from '../octagonActor';
 import { autopilot, endFight, RISE, startFight, stepFight } from '../octagonGame';
@@ -153,6 +153,9 @@ function thrown(b: Bout, id: StrikeId, how: Landed, power: number, each: (t: num
 const near = (id: StrikeId) => Math.max(STRIKES[id].near + 0.1, STRIKES[id].reach * 0.82);
 const SAY = !!process.env.OCTAGON_SAY;
 const tell = (s: string) => SAY && process.stderr.write(`  ${s}\n`);
+
+// (these throw every blow at everybody, a frame at a time: seconds each here, and several times that on a machine that's shared)
+vi.setConfig({ testTimeout: 180_000 });
 
 describe('one that misses', () => {
   /** How far past their own hips their neck gets (the way they face), at the most; whether a foot's moved; and how far off where
