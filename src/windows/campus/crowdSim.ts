@@ -12,6 +12,7 @@
    pavements and cross at its corners (cityWalks.ts, cityCrowd.ts); a city's
    people who stay put are cityStay.ts's. Crowd.tsx draws them all. */
 
+import { getUp, satDown, stepAfoot, type Afoot } from './seats';
 import type { Kit } from './kits';
 import * as THREE from 'three';
 import { LANDMARKS, clearOfBuildings, floorAt, groundAt, isFree, standAt } from './world';
@@ -172,8 +173,11 @@ export type Person = {
   kerb?: number;
   /** seconds held back by a car stood in their way */
   barred?: number;
-  /** sat on a chair or a bench this high (m), and not on the ground */
+  /** sat on a chair or a bench this high (m), and not on the ground; and it's pulled up to a table */
   seat?: number;
+  tucked?: boolean;
+  /** somebody who'd be sat, up off it (seats.ts): for now they're stood, as far as anything else goes */
+  afoot?: Afoot;
   /** out with a dog (dogs.ts) */
   dog?: Dog;
   /** how much more they can take (health.ts; without it, all there is) */
@@ -280,6 +284,8 @@ const WALK_OFF = 2.4;
 /** how fast someone knocked off their spot goes back to it, m/s; and a game's player */
 const BACK_WALK = 1.6;
 const BACK_JOG = 3.2;
+/** and how far off it somebody sat down only shuffles back (m) */
+const SCOOTS = 0.14;
 
 function laneFor(half: number) {
   // keeping right, mostly; on a broad walk, anywhere
@@ -362,6 +368,7 @@ export function depart(w: Person) {
     w.far = Infinity;
     return;
   }
+  satDown(w);
   const other = randomLook();
   // (in a game, or playing something: dressed for it, the same as they were)
   w.look = w.play || w.busk ? { ...look, skin: other.skin, hair: other.hair, shoes: other.shoes, style: look.style === 3 ? 3 : other.style === 3 ? 0 : other.style } : other;
@@ -572,6 +579,9 @@ function advance(net: Network, w: Person, dist: number) {
 /** Whether someone is down (or going down, or getting up) and can't do anything else */
 export const floored = (w: Person) => w.react === Act.Knocked || w.react === Act.Down || w.react === Act.GetUp;
 
+/** How much of a shove goes into moving them along: sat down, there's all of them on the ground, and it's mostly only a jolt */
+const givesWay = (w: Person) => (w.kind === 'sit' ? 0.3 : 1);
+
 /** A snowball hit someone, going (vx, vz): they flinch, then react */
 export function hitPerson(w: Person, vx: number, vz: number) {
   if (floored(w)) return;
@@ -588,8 +598,9 @@ export function hitPerson(w: Person, vx: number, vz: number) {
 /** Punched, going back at (vx, vz) for it: their head goes with it, to one `side`, and the rest of them after (brawl.ts) */
 export function punchPerson(w: Person, vx: number, vz: number, side: 1 | -1, hard: number, reels = 0, legs = false, low = false) {
   if (floored(w)) return;
-  w.vx = vx;
-  w.vz = vz;
+  const give = givesWay(w);
+  w.vx = vx * give;
+  w.vz = vz * give;
   // (hit from in front they rock back, from behind forward)
   const front = Math.sin(w.yaw) * vx + Math.cos(w.yaw) * vz;
   w.rocked = { side, hard, front: vx || vz ? (front < 0 ? 1 : -1) : (w.rocked?.front ?? 1), reels, legs, low };
@@ -633,8 +644,8 @@ export function knockPerson(w: Person, vx: number, vz: number, hard: boolean, so
     w.thrown = true; // no snowball from this one: they'll run or shake a fist
   } else {
     // shoved along, stumbling
-    w.vx += vx * 0.6;
-    w.vz += vz * 0.6;
+    w.vx += vx * 0.6 * givesWay(w);
+    w.vz += vz * 0.6 * givesWay(w);
     w.rocked = null;
     w.react = Act.Stagger;
     w.spinRate = 0;
@@ -1073,7 +1084,7 @@ export function stepCrowd(dt: number, s: PlayerState, unseen: (x: number, z: num
     } else {
       w.rx = w.home[0];
       w.rz = w.home[1];
-      if (!facePlayer && w.react === Act.None && far(w.ox, w.oz) < 0.4) w.yaw += wrap(w.home[2] - w.yaw) * Math.min(1, dt * (w.play ? 7 : 2));
+      if (!facePlayer && !w.afoot && w.react === Act.None && far(w.ox, w.oz) < 0.4) w.yaw += wrap(w.home[2] - w.yaw) * Math.min(1, dt * (w.play ? 7 : 2));
       w.pace = w.play?.pace ?? 0;
     }
     if (facePlayer) w.yaw += wrap(Math.atan2(px - w.x, pz - w.z) - w.yaw) * Math.min(1, dt * 8);
@@ -1109,6 +1120,11 @@ export function stepCrowd(dt: number, s: PlayerState, unseen: (x: number, z: num
     }
     // back to their path (or their spot), at a walk: not while sprawled
     w.gait = w.pace;
+    // (sat, and moved off it, or with something to get up for: up. And off the ground, they're up already)
+    if (w.kind === 'sit' && !w.play && !w.aloft) {
+      if (w.react === Act.Down || w.react === Act.GetUp) getUp(w, 1);
+      else if ((w.react !== Act.None && w.react !== Act.Wave && w.react !== Act.Knocked) || far(w.ox, w.oz) > SCOOTS) getUp(w);
+    }
     const off = far(w.ox, w.oz);
     // (not while their spot's on ground a game has taken: they wait off it)
     const held = taken && !playing.has(w) && onTaken(w.rx, w.rz, OFF_EDGE);
@@ -1124,7 +1140,10 @@ export function stepCrowd(dt: number, s: PlayerState, unseen: (x: number, z: num
       }
       // (a step into a punch, or back from one, isn't walking: that's fightBody.ts's)
       w.gait = w.scrap!.mode === 'throw' || w.react === Act.Stagger ? 0 : far(vx, vz);
-    } else if (!flat && off > 1e-3 && !held) {
+    } else if (w.afoot && !flat) {
+      // (somebody who'd be sat, on their feet: on their way back to it, and down)
+      stepAfoot(w, dt, w.react !== Act.None || held || !!w.vx || !!w.vz || w.hop > 0, w.react === Act.Dodge || w.react === Act.Stagger);
+    } else if (!flat && off > 1e-3 && !held && !w.afoot) {
       // (at a proper walk, easing up as they get there. A game's player
       // jogs back from far enough off that their game has stopped moving
       // them, fieldPlay's `free`; nearer than that it has them again, and

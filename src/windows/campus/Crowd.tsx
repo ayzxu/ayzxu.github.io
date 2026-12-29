@@ -17,7 +17,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { Act, GROUP_ROOM, palette, people, populate, stepCrowd, type Person } from './crowdSim';
+import { Act, GROUP_ROOM, floored, palette, people, populate, stepCrowd, type Person } from './crowdSim';
 import { HumanCrowd, Joint, loadHumans, type HumanSet, type Skeleton } from './humans';
 import { TUCKED, type PlayerState } from './runner';
 import { sim, stepOf } from './sim';
@@ -73,7 +73,7 @@ import { castOf, film, filmThem } from './film';
 import { CrowdFists } from './fists';
 import { clenched, endScraps, scrapPose } from './scrap';
 import { courtEyes, inside } from './courtEyes';
-import { CHEST, FORE, HIP, NECK, SHIN, SHOULDER, THIGH, UPPER, LYING, fallenTilt, finishPlayer, floorLimbs, limb, poseOf, rise, type Pose } from './crowdPose';
+import { CHEST, FORE, HIP, NECK, SHIN, SHOULDER, THIGH, UPPER, LYING, fallenTilt, finishPlayer, floorLimbs, limb, offSeat, poseOf, rise, type Pose } from './crowdPose';
 import { sendOnly } from './sendOnly';
 
 function parts() {
@@ -427,10 +427,16 @@ export function Crowd({ player, walkers, near, still }: Props) {
       const f = w.fall * w.fall * (3 - 2 * w.fall);
       // getting up: sat up (or pushed up), the hips over the feet, then stood
       const up = w.react === Act.GetUp ? rise(pose, 1 - w.fall, w.fallBack, w.seed) : null;
+      // (up off where they were sat, or down onto it: seats.ts)
+      if (w.afoot && w.afoot.u < 1 && !floored(w)) {
+        const along = offSeat(w, pose, w.afoot.u, t, size, sk ? sk.hip[1] : HIP[1], sk ?? undefined) * size;
+        gx += Math.sin(w.yaw + w.spin) * along;
+        gz += Math.cos(w.yaw + w.spin) * along;
+      }
       // (no arm or shin through the ground they're lying on)
       if (!up) floorLimbs(pose, f, w.fallBack);
       // (from what they were doing into what they're doing now)
-      if (!w.play && !w.busk) easePose(w, pose, dt, w.fall);
+      if (!w.play && (!w.busk || w.busk.role === 'listen')) easePose(w, pose, dt, w.fall);
       // (hands up, or just been hit: a body that goes about it properly)
       if (w.scrap) {
         const lg = tmp.legs;

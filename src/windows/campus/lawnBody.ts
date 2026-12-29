@@ -367,7 +367,7 @@ export function finishLawn(w: Person, o: Pose, dt: number, size: number, arms: A
   /* off the ground, and back on it */
   // (once they've jumped they come down in their own time, whatever they do next)
   b.fly = p.move === 'spike' && p.t >= 0 ? p.t : b.fly + dt;
-  const jump = spikeLift(b.fly);
+  const jump = spikeLift(b.fly) * (p.spring ?? 1);
   const up = w.hop + jump;
   const air = up > 0.015;
   if (dt > 0) {

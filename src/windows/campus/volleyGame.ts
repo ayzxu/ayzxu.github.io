@@ -50,7 +50,7 @@ import { pitchLocal, pitchWorld } from './pitches';
 import { inPatch, lawnCourts, VOLLEY, volleyNetAt, type LawnCourt } from './lawn';
 import { balls, flyBall, gripBall, makeBall, quirk, rollBall, spinAlong, stillBall, turnBall, type Ball } from './ballPhysics';
 import { isSeat, within } from './duelProtocol';
-import { SPIKE_AIR, SPIKE_HIT } from './lawnBody';
+import { SPIKE_AIR, SPIKE_HIT, SPIKE_UP } from './lawnBody';
 import { openTo, smooth01, turnBody, type Turning } from './volleyBits';
 import { free, holdAt, LIFE_T, player, setMove, yawTo, type Move } from './fieldPlay';
 import { beatHard, isHard } from './hardMode';
@@ -340,6 +340,8 @@ type Plan = {
   dive: boolean;
   jumped: boolean;
   done: boolean;
+  /** hard mode: where it's going, settled as they leave the ground (and they turn to it: watch their shoulders) */
+  shot?: { u: number; v: number; tip: boolean; spd: number };
 };
 
 type Slot = {
@@ -398,10 +400,11 @@ type Skill = {
 const MATE: Skill = { pass: 0.32, shank: 0.02, set: 0.18, badSet: 0.02, miss: 0.06, spike: [15, 18.5], dig: [0.9, 0.06, 0.3], fault: 0.05, block: 0.15, tip: 0.1, leave: 0.95, stuff: [0.35, 0.55], dive: 0.85, leap: 0.25 };
 /** the two across the net when you play: beatable */
 const THEM: Skill = { pass: 0.6, shank: 0.07, set: 0.35, badSet: 0.06, miss: 0.09, spike: [14.5, 18.5], dig: [1.5, 0.06, 0.35], fault: 0.08, block: 0.4, tip: 0.15, leave: 0.88, stuff: [0.3, 0.58], dive: 0.45, leap: 0.35 };
-/** and in hard mode (hardMode.ts): they pass to where it's wanted, set it on the hitter's hand, get a hand to
+/** and in hard mode (hardMode.ts): they get up a hand higher (PRO_UP), hit it nearly as hard as you can, to wherever
+    you can't be in time (pickShot), pass to where it's wanted, set it on the hitter's hand, get a hand to
     most of what isn't hit well, and there's nearly always somebody up in front of you. (A hammered spike,
     a tip in behind the block, a ball off the edge of their hands, and a long rally still get the better of them) */
-const PRO: Skill = { pass: 0.24, shank: 0.012, set: 0.13, badSet: 0.006, miss: 0.035, spike: [18.5, 23], dig: [1.95, 0.05, 0.7], fault: 0.03, block: 0.95, tip: 0.2, leave: 0.98, stuff: [0.5, 0.42], dive: 0.95, leap: 0.65 };
+const PRO: Skill = { pass: 0.24, shank: 0.012, set: 0.13, badSet: 0.006, miss: 0.03, spike: [23, 28], dig: [1.95, 0.05, 0.7], fault: 0.03, block: 0.95, tip: 0.2, leave: 0.98, stuff: [0.5, 0.42], dive: 0.95, leap: 0.65 };
 /** the four on their own: a fair pickup game */
 const PICKUP: Skill = { pass: 0.5, shank: 0.06, set: 0.3, badSet: 0.05, miss: 0.12, spike: [13, 17], dig: [0.95, 0.06, 0.25], fault: 0.07, block: 0.35, tip: 0.15, leave: 0.9, stuff: [0.3, 0.55], dive: 0.7, leap: 0.3 };
 
@@ -487,7 +490,9 @@ const YOUR_SPOT = 0.8;
 const YOU_SPIKE = 3.6;
 const NPC_SPIKE = 3.0;
 /** and where one of the others is, by how tall they are */
-const hitsAt = (i: number) => NPC_SPIKE * (S.slots[i].w?.look.size ?? 1);
+const hitsAt = (i: number) => NPC_SPIKE * (S.slots[i].w?.look.size ?? 1) + (pro(i) ? PRO_UP : 0);
+/** how much higher the good ones get, to hit it and to block it (m: six inches) */
+const PRO_UP = 0.15;
 
 /* --- The game ------------------------------------------------------------------------------- */
 
@@ -716,7 +721,11 @@ const S = {
   camFov: 0,
   sinceCheck: 0,
   /** hard mode: what they make of you, going up to hit one (since when, whether they're right, and where they think it's going) */
-  read: null as { t: number; right: boolean; u: number; v: number; set: boolean } | null,
+  read: null as { t: number; right: boolean; u: number; v: number; set: boolean; who: number } | null,
+  /** and where you've been putting them this match: how many, how far over the net, and how far across the court from where you hit it (m; −: down the line) */
+  habit: { n: 0, u: 0, across: 0 },
+  /** hard mode: the one up at the net's taking it across the court, and the other has it down the line */
+  angle: false,
   /** your hands up at the net this frame */
   youBlock: false,
   /** between points: who has the ball in their hands (a slot, −1 nobody),
@@ -1354,11 +1363,13 @@ export function rematchVolley() {
 function newMatch(serveTeam: Team) {
   // (as you've asked for it; with other people, everyone's the same)
   volley.hard = volley.on && !net && isHard('volley');
+  for (const [i, sl] of S.slots.entries()) if (sl.w?.play) sl.w.play.spring = pro(i) ? 1 + PRO_UP / (SPIKE_UP * sl.w.look.size) : undefined;
   volley.beat = null;
   S.score = [0, 0];
   S.winner = -1;
   S.serveTeam = serveTeam;
   S.server = serveTeam === 0 ? (S.you >= 0 ? partner(S.you) : 0) : 2 + (Math.random() < 0.5 ? 0 : 1);
+  S.habit.n = 0;
   S.lastServer = [-1, -1];
   S.lastServer[serveTeam] = S.server;
   Object.assign(volley.stats, { kills: 0, aces: 0, blocks: 0, digs: 0, perfect: 0, rally: 0 });
@@ -2130,7 +2141,8 @@ function stepServe(dt: number, you: LawnYou) {
     const K = skillOf(i);
     const q = pro(i) ? rand(0.82, 1) : rand(0.55, 1);
     const fault = Math.random() < K.fault ? pick(['net', 'long'] as const) : null;
-    serveFrom(i, q, rand(-1, 1), rand(-0.6, 1), false, fault);
+    const [ax, ay] = pro(i) ? serveAim(sl.team) : [rand(-1, 1), rand(-0.6, 1)];
+    serveFrom(i, q, ax, ay, false, fault);
   }
 }
 
@@ -2224,7 +2236,8 @@ function leapServe(dt: number, i: number) {
   struck(w, 'palm', px, py, pz, R, -1, b);
   const K = skillOf(i);
   const fault = Math.random() < K.fault * 1.7 ? pick(['net', 'long'] as const) : null;
-  serveFrom(i, pro(i) ? rand(0.7, 1) : rand(0.35, 1), rand(-1, 1), rand(-0.4, 1), true, fault);
+  const [ax, ay] = pro(i) ? serveAim(sl.team) : [rand(-1, 1), rand(-0.4, 1)];
+  serveFrom(i, pro(i) ? rand(0.8, 1) : rand(0.35, 1), ax, ay, true, fault);
 }
 
 /** Your high toss: run up under it, jump, and hit it as you would a set */
@@ -2859,7 +2872,7 @@ function serveFrom(i: number, q: number, aimX: number, aimY: number, jump: boole
   const err = 0.3 + (1 - q) * 1.1 + (jump ? 0.2 : 0);
   tu += rand(-err, err);
   tv += rand(-err, err);
-  const spd = 10.5 + q * 4.5 + (jump ? (i === S.you && q > PERFECT ? 8 : 4) : 0);
+  const spd = 10.5 + q * 4.5 + (jump ? (i === S.you && q > PERFECT ? 8 : pro(i) ? 6 : 4) : 0);
   touchBy(i, 'serve');
   if (fault === 'net') send(a * 0.3, clamp(tv * 0.3, -3, 3), netTop(0) - 0.55, { T: Math.abs(f.u) / spd });
   else {
@@ -2868,7 +2881,7 @@ function serveFrom(i: number, q: number, aimX: number, aimY: number, jump: boole
       else tv = Math.sign(tv || 1) * (HV + rand(0.4, 1.8));
     }
     // (all that topspin brings a jump serve down into the court, however hard it's hit)
-    send(a * tu, tv, R, { T: Math.hypot(a * tu - f.u, tv - f.v) / spd, clear: jump ? 0.12 : 0.25, dip: jump ? (i === S.you && q > PERFECT ? 17 : 11) : 0 });
+    send(a * tu, tv, R, { T: Math.hypot(a * tu - f.u, tv - f.v) / spd, clear: jump ? 0.12 : 0.25, dip: jump ? (i === S.you && q > PERFECT ? 17 : pro(i) ? 14 : 11) : 0 });
   }
   // (hit flat, without spin, it floats; a jump serve's topspin doesn't)
   f.wob = jump ? 0 : rand(0.06, 0.2);
@@ -3387,7 +3400,7 @@ function tryBlock(bl: Hands): boolean {
   } else {
     [stuff, soft] = skillOf(bl.i).stuff;
     // (a hammered spike mostly goes through their hands: off them and out)
-    if (slam) [stuff, soft] = [stuff * SLAM_STUFF, soft * 0.6];
+    if (slam) [stuff, soft] = pro(bl.i) ? [stuff * 0.76, soft * 0.9] : [stuff * SLAM_STUFF, soft * 0.6];
     const [bx, bz] = toWorld(f.u, f.v);
     struck(S.slots[bl.i].w!, 'wall', bx, court.y + f.h, bz, b.r, 0, b);
   }
@@ -3591,9 +3604,10 @@ function replan() {
   }
   const mate = partner(who);
   // the partner: up to set if this is the pass, out to approach if it's the set, cover if it's the attack
-  const mv = posOf(mate)[1];
-  S.slots[mate].spot = n === 1 ? [s * 2.3, S.slots[mate].lane * 0.9] : n === 2 ? [s * 3.6, clamp(mv, -3, 3)] : [s * 3, clamp(-mv * 0.4, -2, 2)];
   const k = c.r.k;
+  // (the hitter clear of the setter to one side; and once it's set, the setter out of the hitter's way, and on their own side of it)
+  const hv = n === 2 ? hitLane(mate, k < 0 ? posOf(who)[1] : pred.v[k]) : k < 0 ? 0 : pred.v[k];
+  S.slots[mate].spot = n === 1 ? [s * 2.3, S.slots[mate].lane * 0.9] : n === 2 ? [s * 3.6, hv] : [s * 2.5, clearOf(mate, hv)];
   if (k < 0) return;
   let at = pred.t[k];
   let u = pred.u[k];
@@ -3661,20 +3675,42 @@ function replan() {
           }
         }
         if (S.upNet >= 0) {
-          S.slots[S.upNet].spot = [d * 1.15, clamp(mv, -HV, HV) * 0.5];
+          S.slots[S.upNet].spot = [d * 1.15, hv * 0.5];
           S.slots[partner(S.upNet)].spot = [d * 5.2, 0];
         }
       }
     } else {
       const bi = S.upNet;
       if (bi >= 0) {
-        S.slots[bi].plan = { kind: 'block', at, u: d * 0.4, v, h, su: d * 0.36, sv: clamp(v + (pro(bi) ? 0.3 : 1) * rand(-0.3, 0.3), -HV, HV), miss: false, dive: false, jumped: false, done: false };
+        // (the good ones split it: one of them has it straight ahead and the other across the court, or the other way about)
+        S.angle = pro(bi) && Math.abs(v) > 0.9 && Math.random() < 0.3 + 0.45 * usual() * smooth01(S.habit.across / 2);
+        const bv = S.angle ? v - Math.sign(v) * ANGLE : v;
+        S.slots[bi].plan = { kind: 'block', at, u: d * 0.4, v: bv, h, su: d * 0.36, sv: clamp(bv + (pro(bi) ? 0.3 : 1) * rand(-0.3, 0.3), -HV, HV), miss: false, dive: false, jumped: false, done: false };
         // the other one digs: back, toward the open side
         S.slots[partner(bi)].spot = [d * 5.6, clamp(-v * 0.5, -2.5, 2.5)];
       }
       if (def === 1 && volley.on && volley.hard) readHit(across, u, v);
     }
   }
+}
+
+/** Room between a setter and whoever's going up to hit it: along the net, from one's middle to the other's (m); and at the least, yours, who can see where it's going */
+const LANE = 2.1;
+const YOUR_LANE = 1.3;
+/** Where along the net it's to be hit by `i`, set from `from`: where they are, or as near to it as is clear of the setter */
+function hitLane(i: number, from: number, room = LANE): number {
+  const at = clamp(posOf(i)[1], -3.3, 3.3);
+  const way = Math.abs(at - from) > 0.4 ? Math.sign(at - from) : S.slots[i].lane;
+  if ((at - from) * way >= room) return at;
+  const v = from + way * room;
+  return Math.abs(v) <= 3.3 ? v : clamp(from - way * room, -3.3, 3.3);
+}
+/** and where the setter goes, once it's up, with it to be hit at `hv`: to the side they're on, out of the way of the run at it, there to cover */
+function clearOf(i: number, hv: number): number {
+  const at = posOf(i)[1];
+  const way = Math.abs(at - hv) > 0.25 ? Math.sign(at - hv) : S.slots[i].lane;
+  const v = hv + way * Math.max(LANE, Math.min(Math.abs(at - hv), 2.8));
+  return Math.abs(v) <= HV + 0.4 ? v : hv - way * LANE;
 }
 
 /** Whether a touch is taken overhead, at this height */
@@ -3744,11 +3780,32 @@ function readHit(across: number[], u: number, v: number) {
   const up = S.upNet;
   const back = across.filter((j) => j !== up);
   if (back.length === 1) {
-    // (the one behind a block: the way it leaves open, across the court from where it's hit)
-    S.slots[back[0]].spot = [d * 5.4, clamp(-v * 0.75, -2.6, 2.6)];
+    // (the one behind a block: the way it leaves open, across the court from where it's hit, and up for one hit down sharp.
+    // And over to wherever you've been putting them: the same one again and again, they're stood on it)
+    const w = usual();
+    if (S.angle) {
+      // (that's what's being blocked: the line, then, and in behind)
+      S.slots[back[0]].spot = [d * (4.4 + (S.habit.u + 1 - 4.4) * w), clamp(v * 0.95, -3, 3)];
+      return;
+    }
+    const across = 1.9 + (S.habit.across - 1.9) * w;
+    S.slots[back[0]].spot = [d * (4.6 + (S.habit.u + 0.5 - 4.6) * w), clamp(-Math.sign(v || 1) * across * Math.min(1, Math.abs(v) / 1.4), -3.4, 3.4)];
     return;
   }
   for (const j of back) S.slots[j].spot = [d * (5 + 0.12 * Math.abs(u)), clamp(S.slots[j].lane * 1.9 - v * 0.35, -3.2, 3.2)];
+}
+/** How far in from straight ahead they're up, to block one hit across the court (m) */
+const ANGLE = 1.2;
+/** How much they go by where you've been putting them (0 … 1): two or three, and they've noticed */
+const usual = () => 0.75 * Math.min(1, S.habit.n / 3);
+/** That's another, hit from `from` (along the net) and down at (u, v) */
+function noticed(from: number, u: number, v: number) {
+  const h = S.habit;
+  const k = h.n ? 0.4 : 1;
+  const across = -v * Math.sign(from || 1);
+  h.u += (u - h.u) * k;
+  h.across += (across - h.across) * k;
+  h.n++;
 }
 /**
  * You're up to hit one, and they're watching you do it: whichever of them's
@@ -3763,14 +3820,23 @@ function readYou() {
     return;
   }
   // (from how you're going up, a beat in: not the moment you leave the ground)
-  if (!S.read) S.read = { t: S.clock, right: Math.random() < PRO_READS, u: 0, v: 0, set: false };
+  if (!S.read) S.read = { t: S.clock, right: Math.random() < PRO_READS, u: 0, v: 0, set: false, who: -1 };
   const r = S.read;
   if (S.clock - r.t < PRO_SEES) return;
   if (!r.set) {
     r.set = true;
     const across = r.right ? me.aimX : -me.aimX;
     r.u = clamp(4.5 + me.aimY * 2.8, 2.4, 7);
+    r.u += (S.habit.u + 0.5 - r.u) * usual();
     r.v = clamp(across * 3.3, -3.4, 3.4);
+    // (and whoever's up at the net, over to where that'd come through)
+    const p = S.upNet >= 0 ? S.slots[S.upNet].plan : null;
+    if (p?.kind === 'block') {
+      const [cu, cv] = toLocal(c.x, c.z);
+      const [, bv] = posOf(S.upNet);
+      p.v = p.sv = clamp(cv + ((r.v - cv) * -cu) / (r.u - cu), bv - SLIDES, bv + SLIDES);
+      if (p.jumped) S.slots[S.upNet].blockV = p.v;
+    }
   }
   let best = -1;
   let bd = Infinity;
@@ -3784,16 +3850,22 @@ function readYou() {
     }
   }
   if (best < 0) return;
+  // (one of them, and the same one all the way)
+  if (r.who < 0) r.who = best;
+  best = r.who;
   const [u, v] = posOf(best);
   // (toward it, not onto it: there's still what you do)
   S.slots[best].spot = [u + (r.u - u) * 0.8, v + (r.v - v) * 0.8];
 }
-const PRO_READS = 0.64;
+const PRO_READS = 0.8;
 const PRO_SEES = 0.12;
+/** and how far along the net they'll go after one, on their way up or up already (m), and how fast (m/s) */
+const SLIDES = 0.95;
+const SLIDE = 3;
 
 /** how fast the good ones run (m/s: you go at 6.2), and how much of their chance they keep of a hammered one */
 const PRO_RUN = 6;
-const PRO_SLAM = 0.7;
+const PRO_SLAM = 0.85;
 
 /** Which part of them meets the ball, for each touch */
 const ARMS_FOR: Record<Touch, TouchKind> = { pass: 'forearms', set: 'fingers', spike: 'palm', tip: 'fingers', over: 'forearms', serve: 'palm', block: 'palm' };
@@ -3816,6 +3888,8 @@ function drift(w: Person, u: number, v: number, by: number) {
 /** An NPC's block: how long before the ball's struck across the net they jump (s), and how hard (m/s) */
 const BLOCK_GO = 0.3;
 const BLOCK_VY = 4.3;
+/** (and that much higher: √(4.3² + 2·9.81·PRO_UP)) */
+const PRO_BLOCK_VY = 4.63;
 
 const armsFor = (kind: Touch, h: number): TouchKind => (kind === 'over' && overhead(kind, h) ? 'fingers' : ARMS_FOR[kind]);
 
@@ -3852,7 +3926,9 @@ function stepNpcs(dt: number) {
     if (!followThrough(w, dt) && sl.block > 0) wall(w, sl.team, sl.blockV);
     const p = sl.plan;
     if (!p || p.done) {
-      walkTo(i, sl.spot[0], sl.spot[1], 4.6, dt);
+      // (off to where they've read it going, before it's gone)
+      if (S.read?.set && S.read.who === i) walkTo(i, sl.spot[0], sl.spot[1], PRO_RUN, dt, BURST);
+      else walkTo(i, sl.spot[0], sl.spot[1], 4.6, dt);
       continue;
     }
     const s = side(sl.team);
@@ -3870,7 +3946,7 @@ function stepNpcs(dt: number) {
     if (p.kind === 'spike') {
       if (p.jumped) {
         // up: carried on a little toward the net by the run in
-        walkTo(i, p.u + s * 0.3, p.sv, 1.6, dt, DEC, [px, pz]);
+        walkTo(i, p.u + s * 0.3, p.sv, 1.6, dt, DEC, p.shot ? toWorld(p.shot.u, p.shot.v) : [px, pz]);
       } else if (left > APPROACH) {
         // waiting for the set a few strides back from where it's to be hit
         walkTo(i, s * clamp(s * p.su + 2.1, 1.2, HU - 0.5), p.sv - 0.25 * Math.sign(p.sv || 1), 4.6, dt, ACC, [px, pz]);
@@ -3886,7 +3962,7 @@ function stepNpcs(dt: number) {
       const [nx, nz] = toWorld(0, p.v);
       walkTo(i, p.su, p.sv, NPC_RUN, dt, BURST, [nx, nz]);
       // (up, and still going the way they were: in to the net, along it)
-      if (p.jumped && w.hop > 0) drift(w, p.su, p.sv, 2.2 * dt);
+      if (p.jumped && w.hop > 0) drift(w, p.su, p.sv, (S.read?.set && pro(i) ? SLIDE : 2.2) * dt);
     } else {
       // (square to it, or to whoever it's being set to, as it comes)
       let look: [number, number] | undefined;
@@ -3901,6 +3977,8 @@ function stepNpcs(dt: number) {
     }
     if (p.kind === 'spike' && !p.jumped && left <= TAKEOFF) {
       p.jumped = true;
+      // (and your partner's as good at picking one, against them: they'd be hitting it into that block all day)
+      if (volley.on && volley.hard) p.shot = pickShot(sl.team, rand(...skillOf(i).spike), p);
       if (w.play!.move !== 'spike') setMove(w, 'spike');
       sfx('jump', w.x, w.y, w.z, 0.6);
     }
@@ -3934,7 +4012,7 @@ function stepNpcs(dt: number) {
       sl.block = 0.9;
       sl.blockV = p.v;
       if (w.play!.move !== 'block') setMove(w, 'block');
-      w.vy = BLOCK_VY;
+      w.vy = pro(i) ? PRO_BLOCK_VY : BLOCK_VY;
       w.hop = 0.01;
       sfx('jump', w.x, w.y, w.z, 0.5);
     }
@@ -3988,6 +4066,99 @@ function openSpot(team: Team, deep = false): [number, number] {
   return best;
 }
 
+/** A tip from one of the good ones is poked over, and not lobbed: how long it's on its way (s) */
+const POKE = 0.7;
+/** How much of a good one's spike is topspin: pulled down this much harder than its weight (m/s²), so it can be hit that fast and still go down inside the lines */
+const TOPSPIN = 9;
+const topspin = (team: Team) => (team === 1 && volley.hard ? TOPSPIN : 0);
+/** How long before anyone's off after it, having seen it hit (s) */
+const SEES = 0.24;
+/**
+ * Where a good one's going to put it, off the ground to hit it at `spd` from `f`: of everywhere it can be put down, the place
+ * the two of them will be furthest from getting to in time. That's not where
+ * they aren't, but where they aren't going to be, all the way there (deep, past one of them, goes by at the
+ * height of their arms): they're watched, on the move, and it's hit behind them; round a block, not into it; between the two of them if they're both out wide, and dropped in
+ * short (`tip`) if they're both sat deep for it. But that's it settled, a third of a second and more before it's hit: be
+ * where it's going by then and it's yours
+ */
+function pickShot(team: Team, spd: number, f: Spot): { u: number; v: number; tip: boolean; spd: number } {
+  const a = -side(team);
+  const dip = topspin(team);
+  const them = (team === 0 ? [2, 3] : [0, 1]).map((i) => {
+    const [u, v] = posOf(i);
+    const me = i === S.you ? S.me : null;
+    const [mu, mv] = toLocal(court.c!.x + (me ? me.vx : S.slots[i].vel.vx), court.c!.z + (me ? me.vz : S.slots[i].vel.vz));
+    // (at the net already: up to block it, they'd say)
+    const up = Math.abs(u) < 1.3;
+    return { u: u + mu * SEES, v: v + mv * SEES, runs: i === S.you ? RUN : NPC_RUN, arms: i === S.you ? REACH * 0.85 : NPC_REACH, up, at: v };
+  });
+  let best = { u: a * 6, v: 0, tip: false, spd };
+  let bs = -Infinity;
+  for (const tip of [false, true])
+    for (const u of tip ? [1.5, 2.3, 3] : [4, 5, 5.8, 6.6, 7.4])
+      for (const v of [-3.5, -2.4, -1.2, 0, 1.2, 2.4, 3.5]) {
+        // (a sharp one's across the court and out wide: hit straight down in front of them it'd be a hammered one)
+        if (!tip && u < 5 && (Math.abs(v) < 2 || v * f.v > 0)) continue;
+        // how long it's on its way
+        const T = overIn(f, a * u, v, tip ? POKE : Math.hypot(a * u - f.u, v - f.v) / spd, tip ? 0.15 : 0.08, tip ? 0 : dip);
+        const [vu, vv, vh] = velocityFor(a * u - f.u, v - f.v, R - f.h, T, tip ? G : G + dip);
+        const line = f.v + ((v - f.v) * -f.u) / (a * u - f.u);
+        let short = Infinity;
+        for (const d of them) {
+          if (d.up) {
+            // (into their hands, or as near as makes no difference)
+            if (Math.abs(line - d.at) < 0.85) short = Math.min(short, -1.5);
+            // (and up there they're not getting down to anything)
+            continue;
+          }
+          for (let k = 0; k <= 6; k++) {
+            const t = T * (0.4 + 0.1 * k);
+            if (rise(f.h, vh, t, tip ? G : G + dip) > PASS_H[1]) continue;
+            short = Math.min(short, Math.hypot(f.u + (vu * decay(t)) / DRAG - d.u, f.v + (vv * decay(t)) / DRAG - d.v) - d.arms - cover(t - SEES, d.runs, BURST));
+          }
+        }
+        if (short === Infinity) short = 3;
+        // (all but sure of it is sure enough: and then it's any of those, and not always the same one)
+        const score = Math.min(short, 0.9) + Math.random() * 0.6 - (tip ? (team === 1 ? 0.25 : 0.7) : 0);
+        if (score > bs) {
+          bs = score;
+          best = { u: a * u, v, tip, spd };
+        }
+      }
+  best.u += rand(-0.3, 0.3);
+  best.v += rand(-0.3, 0.3);
+  return best;
+}
+/** How long a ball hit from `f` to the grass at (u, v) takes: `T`, or as much longer as it needs to be `clear` of the tape */
+type Spot = { u: number; v: number; h: number };
+function overIn(f: Spot, u: number, v: number, T: number, clear: number, dip = 0): number {
+  T = Math.max(0.08, T);
+  for (let k = 0; k < 30; k++) {
+    const [vu, vv, vh] = velocityFor(u - f.u, v - f.v, R - f.h, T, G + dip);
+    const tn = netTime(f.u, vu);
+    if (tn < 0 || tn > T || rise(f.h, vh, tn, G + dip) > netTop(f.v + (vv * decay(tn)) / DRAG) + R + clear) break;
+    T *= dip ? 1.02 : 1.06;
+  }
+  return T;
+}
+/** and where one of them serves it: deep to a corner, down the middle between the two, or short, whichever they're furthest from (aimX, aimY: as serveFrom has them) */
+function serveAim(team: Team): [number, number] {
+  const ds = defenders(team);
+  const a = -side(team);
+  let best: [number, number] = [0, 0.8];
+  let bs = -Infinity;
+  for (const y of [-0.7, 0.1, 0.9])
+    for (const x of [-1, -0.5, 0, 0.5, 1]) {
+      const near = Math.min(...ds.map(([u, v]) => Math.hypot(a * (4.6 + y * 2.4) - u, x * 3.1 - v)));
+      const score = near + Math.random() * 1.1;
+      if (score > bs) {
+        bs = score;
+        best = [x, y];
+      }
+    }
+  return best;
+}
+
 /** An NPC plays the ball: the touch the moment wants */
 /** An NPC's arms for a touch, unless they're mid-dive: a dig at full
     stretch plays out, back up onto the feet, and isn't cut off by the touch */
@@ -4016,7 +4187,6 @@ function npcTouch(i: number, kind: Touch) {
   const b = volley.ball!;
 
   const mate = partner(i);
-  const mv = posOf(mate)[1];
   if (kind === 'pass') {
     // (dug off the grass at full stretch: it goes up, but not well)
     const hard = clamp((incoming - 9) / 10, 0, 1.2) + (incomingKind === 'block' ? 0.4 : 0) + (scrambled ? 0.9 : 0);
@@ -4032,7 +4202,7 @@ function npcTouch(i: number, kind: Touch) {
     sfx('volley', b.x, b.y, b.z, 0.5);
   } else if (kind === 'set') {
     const youHit = mate === S.you;
-    const tv = clamp(youHit ? S.yv : mv, -3, 3);
+    const tv = hitLane(mate, posOf(i)[1], youHit ? YOUR_LANE : LANE);
     if (Math.random() < K.badSet) send(s * pick([rand(0.15, 0.4), rand(2.5, 3.6)]), tv + rand(-1, 1), 2.6, { top: rand(3.4, 4.2) });
     else {
       const err = K.set;
@@ -4043,11 +4213,13 @@ function npcTouch(i: number, kind: Touch) {
     sfx('volley', b.x, b.y, b.z, 0.3);
   } else if (kind === 'spike') {
     volleyStats.spikes++;
-    const [ou, ov] = openSpot(sl.team, true);
-    const spd = rand(K.spike[0], K.spike[1]);
+    const shot = sl.plan?.shot;
+    const spd = shot?.spd ?? rand(K.spike[0], K.spike[1]);
+    const [ou, ov] = shot ? [shot.u, shot.v] : openSpot(sl.team, true);
     if (f.h < 2.4) over(sl.team, 0.5);
-    else if (Math.random() < K.tip) {
-      send(a * rand(1.4, 3), clamp(ov, -3, 3), R, { top: f.h + 0.5, clear: 0.15 });
+    else if (shot ? shot.tip : Math.random() < K.tip) {
+      if (shot) send(ou, clamp(ov, -3.6, 3.6), R, { T: POKE, clear: 0.15 });
+      else send(a * rand(1.4, 3), clamp(ov, -3, 3), R, { top: f.h + 0.5, clear: 0.15 });
       f.kind = 'tip';
     } else if (Math.random() < K.miss + tired()) {
       if (Math.random() < 0.5) send(a * 0.3, f.v, netTop(f.v) - 0.5, { T: Math.max(0.08, Math.abs(f.u) / spd) });
@@ -4057,7 +4229,7 @@ function npcTouch(i: number, kind: Touch) {
         const tv = long ? ov : Math.sign(ov || 1) * (HV + rand(0.4, 1.4));
         send(tu, tv, R, { T: Math.hypot(tu - f.u, tv - f.v) / spd, clear: 0.1 });
       }
-    } else send(ou, ov, R, { T: Math.hypot(ou - f.u, ov - f.v) / spd, clear: 0.08 });
+    } else send(ou, ov, R, { T: Math.hypot(ou - f.u, ov - f.v) / spd, clear: 0.08, dip: shot && topspin(sl.team) });
     sfx('volley', b.x, b.y, b.z, f.kind === 'tip' ? 0.3 : f.kind === 'over' ? 0.6 : 1.4);
   } else {
     over(sl.team, 0.7);
@@ -4960,7 +5132,7 @@ function yourSet(you: LawnYou, n: number, stretch: number, rel: number) {
     return;
   }
   if (!yours('set', 'set', 0.3)) return;
-  const [, mv] = posOf(partner(S.you));
+  const mv = hitLane(partner(S.you), S.yv);
   const err = (0.2 + stretch * 0.4 + (rel < 1.2 ? 0.4 : 0)) * trueness();
   send(-clamp(HIT_SPOT + rand(-err, err), 0.45, 2.5), clamp(mv + rand(-err, err), -3, 3), hitsAt(partner(S.you)), { top: rand(4.3, 4.6) });
 }
@@ -5023,9 +5195,13 @@ function yourSpike(you: LawnYou, rel: number, stretch: number, standing = false)
   if (perfect) {
     const v = clamp(you.aimX * 2.8, -3, 3) + rand(-0.12, 0.12);
     const { u, T } = steepest(v);
+    noticed(f.v, u, v);
     send(u, v, R, { T, clear: STEEP_CLEAR * 0.5 });
   } else if (!standing && q < 0.2 && Math.random() < 0.3) send(0.3, f.v, netTop(f.v) - 0.5, { T: Math.max(0.08, Math.abs(f.u) / spd) });
-  else send(tu, tv, R, { T: Math.hypot(tu - f.u, tv - f.v) / spd, clear: 0.06 });
+  else {
+    noticed(f.v, tu, tv);
+    send(tu, tv, R, { T: Math.hypot(tu - f.u, tv - f.v) / spd, clear: 0.06 });
+  }
   f.kind = 'spike';
   if (!standing) punchIn(0.05 + 0.2 * q);
   if (perfect) {
