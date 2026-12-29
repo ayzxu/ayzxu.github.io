@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import { Marks, paint } from './groundPaint';
 import { quickNormals } from './quickNormals';
 import raw from '../../data/campus.json';
+import { openWays } from './passages';
 import yards from '../../data/campusYards.json';
 import { sfx } from './sfx';
 import { addBlock, blockTop, blocksNear } from './blocks';
@@ -725,7 +726,20 @@ function makeBuilding(b: RawBuilding): Building {
   };
 }
 
-export const BUILDINGS: Building[] = data.buildings.map(makeBuilding);
+/* (Where a road runs through a building, a way's opened through it for the
+   road: passages.ts. Hamerschlag Drive under three halls, Henry Street under
+   the Software Engineering Institute, a hotel's porch or two.) */
+// (each in the stone it's known by before it's cut: what it's cut into has no name to be known by)
+const whole = data.buildings.map((b) => (b.n && SKINS[b.n] ? { ...b, s: SKINS[b.n] } : b));
+const opened = openWays(
+  whole,
+  data.paths.filter((p) => p.k === 'road' && !p.b),
+  groundAt,
+);
+export const BUILDINGS: Building[] = opened.map(makeBuilding);
+/** (what a building was cut into for a road: the parts of it that stand, and those over the road,
+    which start above the ground because the road's under them) */
+const overWays = new Set(BUILDINGS.filter((_, i) => opened[i] !== whole[i]));
 
 /** Buildings from beyond the campus (outskirts.ts): each stood on the lowest
     ground under its walls, and solid from now on */
@@ -751,7 +765,7 @@ export function removeBuildings(list: Building[]) {
   const inside = (o: Building, x: number, z: number) =>
     x >= o.box[0] && x <= o.box[2] && z >= o.box[1] && z <= o.box[3] && inRing(x, z, o.ring) && !o.holes.some((h) => inRing(x, z, h));
   for (const b of BUILDINGS) {
-    if (b.bottom <= b.base || b.loggia) continue;
+    if (b.bottom <= b.base || b.loggia || overWays.has(b)) continue;
     let area = 0;
     let edge = 0;
     for (let i = 0; i < b.ring.length; i++) {
@@ -1475,7 +1489,7 @@ for (const s of STRIPS) fileStrip(s);
       const t = (k + 0.5) / steps;
       const [x, z] = [s.ax + (s.bx - s.ax) * t, s.az + (s.bz - s.az) * t];
       for (const b of BUILDINGS) {
-        if (b.name || b.bottom > b.base || x < b.box[0] || x > b.box[2] || z < b.box[1] || z > b.box[3] || !inRing(x, z, b.ring)) continue;
+        if (b.name || overWays.has(b) || b.bottom > b.base || x < b.box[0] || x > b.box[2] || z < b.box[1] || z > b.box[3] || !inRing(x, z, b.ring)) continue;
         const o = over.get(b) ?? { run: 0, top: -Infinity };
         o.run += len / steps;
         o.top = Math.max(o.top, s.ya + (s.yb - s.ya) * t);
