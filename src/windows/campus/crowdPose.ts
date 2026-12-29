@@ -13,6 +13,7 @@ import { aloftPose } from './wheelRiders';
 import { finishPose, holdHeld, type Arms } from './npcMotion';
 import { applyTouch, notePalms, type Legs } from './contact';
 import { finishLawn } from './lawnBody';
+import { behindOf, feetAhead, kneesUp, satLean } from './seats';
 
 /* the skeleton, for a person 1.75 m tall; +x is their left, +z ahead */
 export const HIP: [number, number] = [0.09, 0.935];
@@ -116,7 +117,7 @@ export function poseOf(w: Person, t: number, out: Pose, hipY = HIP[1], legs?: { 
   if (w.kind === 'sit' && w.seat !== undefined) {
     // on a chair: thighs along it, shins down, a little back; talking with a hand now and then,
     // or a cup to the mouth, or something to read
-    out.lean = -0.06;
+    out.lean = satLean(w);
     set(legL, -1.5 - out.lean, 0.07, 1.42, 0);
     set(legR, -1.46 - out.lean, -0.09, 1.3 + 0.16 * Math.sin(seed), 0);
     out.lift = w.seat + 0.1 - hipY * Math.cos(out.lean);
@@ -141,16 +142,15 @@ export function poseOf(w: Person, t: number, out: Pose, hipY = HIP[1], legs?: { 
       out.turn *= 0.4;
     }
   } else if (w.kind === 'sit') {
-    if (Math.floor(w.seed * 13) % 2 === 0) {
+    out.lean = satLean(w);
+    if (kneesUp(w)) {
       // knees up, forearms resting on them
-      out.lean = 0.1;
       set(legL, -2.32 - out.lean, 0.1, 2.05, 0);
       set(legR, -2.28 - out.lean, -0.1, 2.0, 0);
       set(armL, -0.85, 0.14, -0.85, -0.25);
       set(armR, -0.85, -0.14, -0.85, 0.25);
     } else {
       // legs out in front, leaning back on the hands
-      out.lean = -0.38;
       set(legL, -1.5 - out.lean, 0.08, 0.3, 0);
       set(legR, -1.5 - out.lean, -0.12, 0.08, 0);
       set(armL, 0.45 - out.lean, 0.28, -0.1, 0);
@@ -371,6 +371,33 @@ const RISE_FRONT: RiseKey[] = [
   [1, 0, 0, HIP[1]],
 ];
 
+/** An ankle's height, stood (m, size 1) */
+const ANKLE = HIP[1] - THIGH - SHIN;
+
+/** The legs, bent to have the hips `behind` the feet and `h` up, the body tipped `tilt`, with the ankles at `footY`; the soles this `flat` on the ground */
+function legsUnder(pose: Pose, tilt: number, behind: number, h: number, footY: number, flat: number, u: number, seed: number) {
+  const legs = [pose.legL, pose.legR];
+  for (let n = 0; n < 2; n++) {
+    const leg = legs[n];
+    // (one foot a little ahead of the other, whichever it is for them)
+    const lead = (n === Math.floor(seed * 7) % 2 ? 0.07 : -0.03) * Math.sin(Math.PI * u);
+    // from the hip to the ankle, in the plane they face along: z forward, y up
+    const vz = lead + behind;
+    const vy = footY - h;
+    const L = Math.min(THIGH + SHIN - 0.0005, Math.max(0.12, Math.hypot(vz, vy)));
+    // (angles from straight down, + behind: as the limbs' own)
+    const to = Math.atan2(-vz, -vy);
+    const atHip = Math.acos(Math.max(-1, Math.min(1, (THIGH * THIGH + L * L - SHIN * SHIN) / (2 * THIGH * L))));
+    const knee = Math.PI - Math.acos(Math.max(-1, Math.min(1, (THIGH * THIGH + SHIN * SHIN - L * L) / (2 * THIGH * SHIN))));
+    const thigh = to - atHip;
+    leg.rx = thigh - tilt;
+    leg.rz = (n === 0 ? 1 : -1) * 0.1;
+    leg.bend = knee;
+    // the sole flat on the ground once it's under them (lying, the foot's as the shin is)
+    leg.end = -(thigh + knee) * flat;
+  }
+}
+
 /**
  * Someone getting up off the ground, `u` of the way (0 flat … 1 stood),
  * off their back (`back` +1) or their front (−1). Their feet stay where
@@ -392,28 +419,8 @@ export function rise(pose: Pose, u: number, back: number, seed = 0): { tilt: num
   const behind = a[2] + (b[2] - a[2]) * k;
   const h = a[3] + (b[3] - a[3]) * k;
   // the ankles: level with the body lying, at their own height once the feet are under it
-  const ankle = HIP[1] - THIGH - SHIN;
-  const footY = LYING + (ankle - LYING) * ease(u, 0, 0.3);
-  const legs = [pose.legL, pose.legR];
-  for (let n = 0; n < 2; n++) {
-    const leg = legs[n];
-    // (one foot a little ahead of the other, whichever it is for them)
-    const lead = (n === Math.floor(seed * 7) % 2 ? 0.07 : -0.03) * Math.sin(Math.PI * u);
-    // from the hip to the ankle, in the plane they face along: z forward, y up
-    const vz = lead + behind;
-    const vy = footY - h;
-    const L = Math.min(THIGH + SHIN - 0.0005, Math.max(0.12, Math.hypot(vz, vy)));
-    // (angles from straight down, + behind: as the limbs' own)
-    const to = Math.atan2(-vz, -vy);
-    const atHip = Math.acos(Math.max(-1, Math.min(1, (THIGH * THIGH + L * L - SHIN * SHIN) / (2 * THIGH * L))));
-    const knee = Math.PI - Math.acos(Math.max(-1, Math.min(1, (THIGH * THIGH + SHIN * SHIN - L * L) / (2 * THIGH * SHIN))));
-    const thigh = to - atHip;
-    leg.rx = thigh - tilt;
-    leg.rz = (n === 0 ? 1 : -1) * 0.1;
-    leg.bend = knee;
-    // the sole flat on the ground once it's under them (lying, the foot's as the shin is)
-    leg.end = -(thigh + knee) * ease(u, 0.08, 0.34);
-  }
+  const footY = LYING + (ANKLE - LYING) * ease(u, 0, 0.3);
+  legsUnder(pose, tilt, behind, h, footY, ease(u, 0.08, 0.34), u, seed);
   // the arms, from straight down (+ behind): propping them up, then out for balance, then by their sides
   const prop = ease(u, 0, 0.14) * (1 - ease(u, 0.3, 0.6));
   const bal = ease(u, 0.3, 0.55) * (1 - ease(u, 0.72, 1));
@@ -432,6 +439,81 @@ export function rise(pose: Pose, u: number, back: number, seed = 0): { tilt: num
   pose.nod = -0.25 * (1 - ease(u, 0.1, 0.5)) + 0.15 * bal;
   pose.turn = 0;
   return { tilt, along: -behind - Math.sin(tilt) * HIP[1], lift: h - Math.cos(tilt) * HIP[1] };
+}
+
+/** Up off a chair: leant forward over the feet, and then up; and down onto it the same way back */
+const riseSeat = (seat: number, behind: number): RiseKey[] => [
+  [0, 0.05, behind, seat + 0.1],
+  [0.3, 0.52, behind * 0.86, seat + 0.11],
+  [0.62, 0.46, behind * 0.32, seat + 0.27],
+  [1, 0, 0, HIP[1]],
+];
+/** How much of getting up off the ground there is to do, already sat up (rise: from where their knees are drawn up) */
+const SAT_UP = 0.36;
+const mixLimb = (l: Limb, a: Limb, b: Limb, k: number) => {
+  l.rx = a.rx + (b.rx - a.rx) * k;
+  l.rz = a.rz + (b.rz - a.rz) * k;
+  l.bend = a.bend + (b.bend - a.bend) * k;
+  l.end = a.end + (b.end - a.end) * k;
+};
+const LIMBS = ['legL', 'legR', 'armL', 'armR'] as const;
+const newPose = (): Pose => ({ legL: limb(), legR: limb(), armL: limb(), armR: limb(), nod: 0, turn: 0, lean: 0, lift: 0 });
+const between = newPose();
+const satAs = newPose();
+
+/**
+ * Somebody getting up off where they were sat, or down onto it, `u` of the
+ * way (0 sat … 1 stood; seats.ts): `pose` is them stood, as they'd be
+ * (poseOf), and comes out as they are. Out of however they sit, their feet
+ * drawn in under them; the hips brought over them, and up. Returns how far
+ * ahead (− behind) of where they are (their feet) it's to be drawn (m, for somebody
+ * of size 1); `size` is how big they're drawn.
+ */
+export function offSeat(w: Person, pose: Pose, u: number, t: number, size: number, hipY = HIP[1], legs?: { thigh: number; shin: number }): number {
+  const { kind } = w;
+  w.kind = 'sit';
+  poseOf(w, t, satAs, hipY, legs);
+  w.kind = kind;
+  const r = between;
+  let along: number;
+  if (w.seat === undefined) {
+    const up = rise(r, SAT_UP + (1 - SAT_UP) * u, 1, w.seed);
+    r.lean = up.tilt;
+    r.lift = up.lift;
+    along = up.along;
+  } else {
+    const keys = riseSeat(w.seat / size, behindOf(w));
+    let i = 0;
+    while (i < keys.length - 2 && u > keys[i + 1][0]) i++;
+    const [a, b] = [keys[i], keys[i + 1]];
+    const k = ease(u, a[0], b[0]);
+    const [tilt, behind, h] = [1, 2, 3].map((q) => a[q] + (b[q] - a[q]) * k);
+    legsUnder(r, tilt, behind, h, ANKLE, 1, u, w.seed);
+    // (hands on the knees, to push off them; and then by their sides)
+    const on = 1 - ease(u, 0.42, 0.85);
+    for (const [arm, side] of [[r.armL, 1], [r.armR, -1]] as const) set(arm, (-0.62 - tilt * 0.5) * on + 0.04 * (1 - on), side * (0.14 * on + 0.08), -0.75 * on - 0.15, 0);
+    r.nod = -0.2 * on;
+    r.turn = 0;
+    r.lean = tilt;
+    r.lift = h - Math.cos(tilt) * HIP[1];
+    along = -behind - Math.sin(tilt) * HIP[1];
+  }
+  // out of how they sit, and into how they stand
+  const out = ease(u, 0, 0.34);
+  const into = ease(u, 0.74, 1);
+  for (const key of LIMBS) {
+    mixLimb(r[key], satAs[key], r[key], out);
+    mixLimb(pose[key], r[key], pose[key], into);
+  }
+  for (const key of ['nod', 'turn', 'lean', 'lift'] as const) {
+    const v = satAs[key] + (r[key] - satAs[key]) * out;
+    pose[key] = v + (pose[key] - v) * into;
+  }
+  for (const key of ['bend', 'twist', 'side', 'roll', 'yaw'] as const) pose[key] = (pose[key] ?? 0) * into;
+  // (drawn in along the ground, and not through it)
+  if (out < 1) restFeet(pose, hipY, legs?.thigh ?? THIGH, legs?.shin ?? SHIN);
+  const from = -feetAhead(w) / size;
+  return (from + (along - from) * out) * (1 - into);
 }
 
 /**

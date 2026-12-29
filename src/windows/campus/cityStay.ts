@@ -27,7 +27,7 @@ const OUT = 330;
 const CHAIR = 0.465;
 const BENCH = 0.505;
 
-type Spot = { kind: 'sit' | 'stand'; x: number; z: number; /** facing (sin, cos) */ yaw: number; seat?: number; y?: number; /** who they're with: a number to a group */ party: number };
+type Spot = { kind: 'sit' | 'stand'; x: number; z: number; /** facing (sin, cos) */ yaw: number; seat?: number; tucked?: boolean; y?: number; /** who they're with: a number to a group */ party: number };
 type Place = Omit<Spot, 'party'>;
 
 /** Something at (u, v) in a stand's own frame, out in the world */
@@ -71,7 +71,7 @@ export function staysOf(chunk: Chunk, routes: CityRoute[], things: { table: Stan
     if (c > (dark ? 0.3 : 0.66)) continue;
     together((c < (dark ? 0.2 : 0.46) ? [1, -1] : [c < 0.56 ? 1 : -1]).map((side): Place => {
       const [x, z] = from(t, side * 0.57, 0);
-      return { kind: 'sit', x, z, yaw: facing(x, z, t.x, t.z), seat: CHAIR, y: t.y };
+      return { kind: 'sit', x, z, yaw: facing(x, z, t.x, t.z), seat: CHAIR, tucked: true, y: t.y };
     }));
   }
   // waiting for a bus: sat on the bench, or stood out by the kerb looking up the street
@@ -224,6 +224,7 @@ export function keepStays(dt: number, x: number, z: number, dark: boolean) {
     w.yaw = p.yaw;
     if (p.seat !== undefined) {
       w.seat = p.seat;
+      w.tucked = p.tucked;
       // (a bag's on the floor by them, not through the back of the chair)
       w.look.pack = -1;
     }
