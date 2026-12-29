@@ -222,7 +222,8 @@ export function gradeStreets(streets: Street[], base: (x: number, z: number) => 
       if (held <= 0) continue;
       const here = base(x, z);
       const by = Math.max(-MOST, Math.min(MOST, to - here)) * w * held;
-      if (Math.abs(by) < 0.005) continue;
+      // (less than a kerb's worth of a kerb: not worth drawing the ground fine for)
+      if (Math.abs(by) < 0.02) continue;
       out[i] = by;
       moved = true;
     }
