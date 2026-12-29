@@ -1,9 +1,9 @@
 /* introTimeline — the startup film as pure functions of one clock.
 
    Nothing here is stateful: every frame is computed from the elapsed time
-   alone, so the picture can never jump between states — speeding the clock up
-   (a skip), pausing it (a background tab) or resizing mid-shot all stay
-   continuous. Beats overlap on smoothstep windows, so one thing is always
+   alone, so the picture can never jump between states — slowing the clock
+   (waiting on the desktop's picture), pausing it (a background tab) or
+   resizing mid-shot all stay continuous. Beats overlap on smoothstep windows, so one thing is always
    fading out as the next fades in.
 
    cold     → first visit: title card, the machine rises out of the dark, the
@@ -20,11 +20,11 @@
 
    Things orbit the machine whenever the camera is back (see lib/orbitScene).
    Their fall into the screen is driven by the camera's own landing, not by the
-   clock, so it speeds up, reverses and skips exactly as the zoom does.
+   clock, so it slows, holds and reverses exactly as the zoom does.
 
    The machine floats the whole time: a slow bob and roll on a second,
    ambient clock (so it never stops, even while the film is paused or
-   skipping), damped to nothing as the camera lands so the desktop arrives
+   held), damped to nothing as the camera lands so the desktop arrives
    perfectly still. Power arrives as a pulse of light up the cable, and the
    tube switches on the moment it reaches the machine. */
 

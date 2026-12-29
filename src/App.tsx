@@ -26,9 +26,10 @@
    The machine floats throughout, on a second clock that never stops or
    speeds up, and the float dies away exactly as the camera lands.
 
-   Any click, key or scroll during the intro fast-forwards the clock (it never
-   jumps), and a hidden tab pauses it. Deep links and reduced-motion visitors
-   start on the desktop. */
+   The intro can't be skipped or hurried: it plays through at one brisk pace
+   whatever is clicked, pressed or scrolled (sped up, it dropped frames), and
+   a hidden tab pauses it. Deep links and reduced-motion visitors start on
+   the desktop. */
 
 import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -81,17 +82,13 @@ const inOrbit = (phase: Phase): phase is OrbitMode => phase.startsWith('orbit');
 
 const DESKTOP_PATHS = ['/projects', '/fun', '/about', '/resume', '/chess', '/writings', '/cmu', '/derby', '/desktop'];
 
-/** How much faster the film runs once the visitor asks to skip */
-const FAST_FORWARD = 3.2;
 /** How fast the startup film plays, against the clock its beats are written
-    on (introTimeline.ts): the whole opening, a fifth quicker */
-const PLAY_RATE = 1.2;
-/** Time constant (ms) of the ease into fast-forward, so the speed-up is felt
-    as an acceleration rather than a lurch */
-const FAST_FORWARD_EASE_MS = 90;
+    on (introTimeline.ts): the whole opening, half as quick again. It's the
+    only speed there is: nothing the visitor does hurries it */
+const PLAY_RATE = 1.5;
 /** Time constant (ms) of the dissolve that clears the things in orbit away
-    once the visitor skips, instead of whipping them in at speed */
-const SKIP_DISSOLVE_MS = 110;
+    on a computer that can't keep up with them */
+const LEAN_DISSOLVE_MS = 110;
 /** Longest frame step the clock will take, so a stalled or hidden tab
     resumes where it left off instead of skipping ahead */
 const MAX_STEP_MS = 48;
@@ -245,9 +242,9 @@ export default function App() {
     // Reduced motion: the orbit moves are cuts, straight to their last frame.
     const cut = inOrbit(phase) && prefersReducedMotion();
     let t = cut ? Infinity : mode === 'warm' ? WARM_START : 0;
-    /** How far a skip has dissolved the things in orbit (0–1), or the
-        computer not keeping up has */
-    let skipped = 0;
+    /** How far the things in orbit have been dissolved (0–1), on a computer
+        that isn't keeping up */
+    let dissolved = 0;
     /** How long frames took behind the title card, and how long they've been
         taking lately (ms) over how many; and what's been done about it */
     const quiet: number[] = [];
@@ -315,7 +312,7 @@ export default function App() {
         cover.style.visibility = f.cover > 0 ? '' : 'hidden';
       }
       odd = !odd;
-      orbitRef.current?.paint(f, lay, ambient.current, skipped, lean === 'half' && odd);
+      orbitRef.current?.paint(f, lay, ambient.current, dissolved, lean === 'half' && odd);
       if (caretRef.current) caretRef.current.style.visibility = f.caret ? '' : 'hidden';
       if (typedRef.current && restRef.current && f.typed !== typedShown.current) {
         typedShown.current = f.typed;
@@ -328,14 +325,13 @@ export default function App() {
         waiting for its picture */
     let paintedFor = 0;
     let waited = 0;
-    /** The startup films (not shutdown or orbit): they can be skipped, and
+    /** The startup films (not shutdown or orbit): they play quicker, and
         they hold the reveal for the desktop's picture */
-    const skippable = mode === 'cold' || mode === 'warm';
+    const opening = mode === 'cold' || mode === 'warm';
     // (shutting down and the orbit moves keep their own pace)
-    const playRate = skippable ? PLAY_RATE : 1;
+    const playRate = opening ? PLAY_RATE : 1;
+    /** It only ever leaves that pace to wait for the picture, and eases back */
     let rate = playRate;
-    let targetRate = playRate;
-    let easeMs = FAST_FORWARD_EASE_MS;
     let last: number | null = null;
     let running = mode !== 'cold';
     let chimed = !(mode === 'cold' || mode === 'warm');
@@ -379,7 +375,7 @@ export default function App() {
     const tick = (now: number) => {
       const dt = last === null ? 0 : Math.min(now - last, MAX_STEP_MS);
       // (a tab that's been away isn't slow)
-      if (last !== null && now - last < 400 && running && skippable && lean !== 'none') {
+      if (last !== null && now - last < 400 && running && opening && lean !== 'none') {
         if (t < LEAN_FROM) quiet.push(now - last);
         else {
           pace += (now - last - pace) / Math.min(PACE_FRAMES, ++paced);
@@ -393,19 +389,18 @@ export default function App() {
       }
       ambient.current += dt;
       if (running) {
-        rate += (targetRate - rate) * (1 - Math.exp(-dt / easeMs));
-        if (targetRate > playRate || lean === 'none') skipped += (1 - skipped) * (1 - Math.exp(-dt / SKIP_DISSOLVE_MS));
+        rate += (playRate - rate) * (1 - Math.exp(-dt / RESUME_EASE_MS));
+        if (lean === 'none') dissolved += (1 - dissolved) * (1 - Math.exp(-dt / LEAN_DISSOLVE_MS));
         let step = dt * rate;
         if (t >= DESK_PAINT) paintedFor += dt;
         const ready = pictureReady.current && paintedFor >= PAINT_LEAD_MS;
-        if (skippable && !ready && waited < PICTURE_WAIT_MS && dt > 0) {
+        if (opening && !ready && waited < PICTURE_WAIT_MS && dt > 0) {
           const held = heldStep(t, step, dt);
           if (held < step) {
             // Carry on from the speed it slowed to, never with a lurch
             waited += dt;
             step = held;
             rate = held / dt;
-            easeMs = RESUME_EASE_MS;
           }
         }
         t += step;
@@ -439,27 +434,11 @@ export default function App() {
       }
     }
 
-    // Asking to skip speeds the film up; it never cuts. The gesture also
-    // unlocks audio, so the chime still lands if the tube isn't on yet.
-    const skip = () => {
-      start(document.fonts?.check(TITLE_FONT) ?? false);
-      targetRate = FAST_FORWARD;
-      easeMs = FAST_FORWARD_EASE_MS;
-    };
-    if (skippable) {
-      window.addEventListener('pointerdown', skip);
-      window.addEventListener('keydown', skip);
-      window.addEventListener('wheel', skip, { passive: true });
-    }
-
     draw();
     frame = requestAnimationFrame(tick);
     return () => {
       cancelAnimationFrame(frame);
       window.clearTimeout(fontTimer);
-      window.removeEventListener('pointerdown', skip);
-      window.removeEventListener('keydown', skip);
-      window.removeEventListener('wheel', skip);
       finished = true;
     };
   }, [phase, film, geometry, compact]);
