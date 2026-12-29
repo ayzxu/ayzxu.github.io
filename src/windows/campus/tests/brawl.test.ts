@@ -223,6 +223,64 @@ describe('a punch', () => {
     }
   });
 
+  it('goes on landing on somebody who’s a ragdoll on the ground: a fist jolts them where they lie, a kick sends them off again, and they’re not up while you’re at it', () => {
+    // (put down)
+    on(4, (f) => {
+      if (!w.limp && f % 9 === 0) askBlow();
+    });
+    expect(w.limp).toBeTruthy();
+    for (let f = 0; f < 600 && w.react !== Act.Down; f++) on(DT);
+    expect(w.react).toBe(Act.Down);
+    endBrawl();
+    brawl.hits.length = 0;
+    /** stood over them, facing them */
+    const over = () => {
+      const yaw = Math.atan2(-(w.x - (w.x - 0.9)), 0);
+      Object.assign(s, { x: w.x - 0.9, z: w.z, y: groundAt(w.x - 0.9, w.z), vx: 0, vz: 0, vy: 0, airborne: false, yaw, facing: yaw });
+      // (and it's not the end of them, for this)
+      Object.assign(w, { far: 0.9, hp: undefined });
+    };
+    // a jab: it lands, down where they are, and they're not sent anywhere
+    over();
+    const [x0, z0] = [w.x, w.z];
+    askBlow();
+    let high = 0;
+    on(0.6, () => (high = Math.max(high, w.hop)));
+    expect(brawl.blow).toBe('jab');
+    expect(brawl.hits.length).toBe(1);
+    expect(brawl.hits[0].y - w.y).toBeLessThan(0.6);
+    expect(high).toBeLessThan(0.35);
+    expect(Math.hypot(w.x - x0, w.z - z0)).toBeLessThan(1);
+    expect(w.limp).toBeTruthy();
+    // and on, and on: every one of them lands, and they stay down for it
+    let ups = 0;
+    const count = () => (ups += w.react === Act.GetUp || !w.limp ? 1 : 0);
+    for (let k = 0; k < 6; k++) {
+      // (once they've come to rest from the last)
+      for (let f = 0; f < 600 && w.react !== Act.Down; f++) on(DT, count);
+      over();
+      const n = brawl.hits.length;
+      askBlow();
+      on(0.1, count);
+      for (let f = 0; f < 90 && brawl.on; f++) on(DT, count);
+      expect(brawl.hits.length, `${k}`).toBeGreaterThan(n);
+    }
+    expect(ups).toBe(0);
+    // three, quickly: the kick at the end of it has them off across the grass again
+    for (let f = 0; f < 600 && w.react !== Act.Down; f++) on(DT);
+    endBrawl();
+    over();
+    const [x1, z1] = [w.x, w.z];
+    high = 0;
+    on(6, (f) => {
+      if (high < 0.5 && f % 9 === 0) askBlow();
+      w.hp = undefined;
+      high = Math.max(high, w.hop);
+    });
+    expect(high).toBeGreaterThan(0.5);
+    expect(Math.hypot(w.x - x1, w.z - z1)).toBeGreaterThan(2);
+  });
+
   it('is only ever a jab if you leave it too long', () => {
     const thrown: string[] = [];
     let n = brawl.n;
