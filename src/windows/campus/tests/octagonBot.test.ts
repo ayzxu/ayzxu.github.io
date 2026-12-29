@@ -17,7 +17,7 @@ afterAll(() => {
 });
 
 const SEEDS = seedsFor('OCTAGON_FIGHTS', Array.from({ length: 12 }, (_, i) => i + 1));
-type Fought = { winner: 0 | 1 | null; how: Finish; rounds: number; thrown: Record<string, number>; downs: number };
+type Fought = { winner: 0 | 1 | null; how: Finish; rounds: number; thrown: Record<string, number>; downs: number; /** times you were rocked, and how long it went on (s, of fighting) */ rocked: number; secs: number };
 
 /** One of them, right through, watching for anything that shouldn't be */
 function bout(foe: number, hard: boolean, level: number, seed: number): Fought {
@@ -26,6 +26,7 @@ function bout(foe: number, hard: boolean, level: number, seed: number): Fought {
   startFight(foe, hard);
   const thrown: Record<string, number> = {};
   let last = 0;
+  let [rocked, secs] = [0, 0];
   let still = 0;
   let was = '';
   for (let n = 0; fight.phase !== 'result'; n++) {
@@ -34,6 +35,8 @@ function bout(foe: number, hard: boolean, level: number, seed: number): Fought {
     const s = since(last);
     last = s.now;
     for (const e of s.fresh) if (e.kind === 'throw' && e.by === 1) thrown[e.strike!] = (thrown[e.strike!] ?? 0) + 1;
+    for (const e of s.fresh) if (e.kind === 'rocked' && e.on === 0) rocked++;
+    if (fight.phase === 'fight') secs += 1 / 60;
     // (no phase goes on for ever: the longest's a round)
     const now = `${fight.phase} ${fight.round}`;
     still = now === was ? still + 1 : 0;
@@ -49,10 +52,12 @@ function bout(foe: number, hard: boolean, level: number, seed: number): Fought {
     }
     if (fight.phase === 'fight' && a.act !== 'down' && b.act !== 'down' && Math.hypot(a.x - b.x, a.z - b.z) < BODIES - 0.03) throw new Error('in the same place');
   }
-  const out = { winner: fight.winner, how: fight.how!, rounds: fight.round, thrown, downs: fight.fighters[0].downsAll + fight.fighters[1].downsAll };
+  const out = { winner: fight.winner, how: fight.how!, rounds: fight.round, thrown, downs: fight.fighters[0].downsAll + fight.fighters[1].downsAll, rocked, secs };
   endFight();
   return out;
 }
+/** How often a middling stand-in's rocked, at the most (times a minute of fighting) */
+const ROCKED = 0.6;
 const wins = (all: Fought[]) => all.filter((f) => f.winner === 0).length / all.length;
 
 describe('the card', () => {
@@ -93,6 +98,9 @@ describe('fought', () => {
     const flat = all.flat();
     const hows = new Set(flat.map((f) => f.how));
     for (const h of ['ko', 'tko', 'cards'] as const) expect(hows.has(h), [...hows].join()).toBe(true);
+    // (and it takes some doing to have you on bad legs: it was 0.83 times a minute of fighting, and inside ten seconds of some of them)
+    const rocked = (flat.reduce((n, f) => n + f.rocked, 0) * 60) / flat.reduce((n, f) => n + f.secs, 0);
+    expect(rocked, `rocked ${rocked.toFixed(2)} times a minute`).toBeLessThan(ROCKED);
     const rounds = flat.reduce((n, f) => n + f.rounds, 0) / flat.length;
     expect(rounds).toBeGreaterThan(1.6);
     expect(rounds).toBeLessThan(3.4);

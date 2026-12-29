@@ -71,8 +71,12 @@ const SHINS = { r: 0.08, top: 0.5, soft: 0.3 };
 const [ANKLE_L, ANKLE_R] = [11, 13];
 /** The furthest anybody's knocked off where the fight has them stood (m) */
 const REELS = 0.3;
+/** How fast a loose hand's put out of their own head (m/s) */
+const OFF_HEAD = 4;
 /** How fast one that's missed takes them on after it, the heaviest of them: a kick, and a punch (m/s) */
 const MISSED = { leg: 3.1, hand: 3.9 };
+/** How much of the fold that a miss puts into a straight one goes into one thrown over the top */
+const OVER_BENT = 0.25;
 /** Getting up: on the canvas till here; over their feet by here; and from here it's their own body again (parts of the whole of it) */
 const GETS = { floor: 0.2, feet: 0.62, stood: 0.8 };
 
@@ -302,8 +306,9 @@ export class Actor {
       for (const h of [C.LZ, C.RZ]) body.push(h, -0.6 * k);
     } else {
       // (the leg's kicked in under them)
-      body.push(C.FKnee, -9 * k);
-      body.push(C.PD, 1.6 * k);
+      // (a knee's worth, not a seat: the hips went down a quarter of a metre under one that was only fair)
+      body.push(C.FKnee, -6.5 * k);
+      body.push(C.PD, 1.0 * k);
       body.push(C.PX, 1.1 * k * lx);
       body.push(C.PRoll, -3 * k * lx);
       body.push(C.CRoll, -4.6 * k * lx);
@@ -504,6 +509,8 @@ export class Actor {
   private free = [1, 1];
   /** Where each arm's elbow and hand are held, and where they're hanging */
   private readonly armHeld = [[v3(), v3()], [v3(), v3()]];
+  /** How far each hand's put out of their own head, hanging loose */
+  private readonly offHead = [v3(), v3()];
   private readonly armHung = [[v3(), v3()], [v3(), v3()]];
   /** How long they've been loose (s) */
   private softFor = 0;
@@ -577,7 +584,21 @@ export class Actor {
       // eased back to it after)
       for (const again of [false, true]) {
         const k = much * this.limpArm[i] * this.free[i];
-        body.armAt(i, roundThem(t1, kept[i][0], hung[i][0], k, body), roundThem(t2, kept[i][1], hung[i][1], k, body), this.softFor <= dt);
+        roundThem(t2, kept[i][1], hung[i][1], k, body);
+        // (nor through their own head, that's been knocked to where the hand is)
+        // (come to at a hand's pace: the head's knocked into it in a frame, and the hand's not thrown out of it in one)
+        const off = this.offHead[i];
+        r1.copy(t2);
+        body.clearOfHead(r1, i);
+        r1.sub(t2);
+        if (!again) {
+          r2.subVectors(r1, off);
+          const far = r2.length();
+          const most = OFF_HEAD * dt;
+          off.addScaledVector(r2, far > most ? most / far : 1);
+        }
+        t2.add(off);
+        body.armAt(i, roundThem(t1, kept[i][0], hung[i][0], k, body), t2, this.softFor <= dt);
         if (again) break;
         const deep = body.inChest(i, true);
         // (nor through a leg: one that's come up under it, kicking, or that it's dropped onto. That's quicker)
@@ -790,7 +811,8 @@ export class Actor {
       want[front ? C.LY : C.RY] -= 0.18 * give;
     }
     if (key !== this.key) {
-      if (this.started) body.turnTo(over, act === 'hit');
+      // (snapped to, for one to the head or the body. A kicked leg gives under them: that's let go into, and not sprung to)
+      if (this.started) body.turnTo(over, act === 'hit' && this.caught.zone !== 'leg');
       this.key = key;
     }
     // (their feet are where they're throwing it from, till it's on its way home)
@@ -830,11 +852,13 @@ export class Actor {
       want[C.PD] += 0.04 * e;
       if (m.limb === 'leg') want[m.side === 'rear' ? C.FYaw : C.BYaw] += way * 0.4 * e;
     } else {
-      want[C.PZ] += 0.075 * e;
-      want[C.CPitch] += (m.path === 'up' ? -0.1 : 0.22) * e;
+      // (one over the top is bent well over already, as it's drawn: it's not folded any further for having missed)
+      const bent = m.path === 'over' ? OVER_BENT : 1;
+      want[C.PZ] += 0.075 * e * bent;
+      want[C.CPitch] += (m.path === 'up' ? -0.1 : 0.22 * bent) * e;
       want[C.HPitch] -= 0.1 * e;
       want[C.CYaw] += way * 0.2 * e;
-      want[C.PD] += (m.path === 'up' ? -0.02 : 0.045) * e;
+      want[C.PD] += (m.path === 'up' ? -0.02 : 0.045 * bent) * e;
       want[m.limb === 'leg' ? C.PPitch : C.BHeel] += (m.limb === 'leg' ? 0.12 : 0.2) * e;
     }
     // (and off balance by it, once: on after it, or round with it, and their feet have to follow)
@@ -843,7 +867,8 @@ export class Actor {
     const [fx, fz] = [Math.sin(body.yaw), Math.cos(body.yaw)];
     const across = m.path === 'round' || m.path === 'spin' ? -way * body.lead * 0.7 : 0;
     // (far enough that a foot has to be put down under them for it: the heavier it was, the further)
-    const push = (m.limb === 'leg' ? MISSED.leg : MISSED.hand) * Math.max(w, 0.55);
+    // (one over the top has them bent well over it already: less of the rest)
+    const push = (m.limb === 'leg' ? MISSED.leg : MISSED.hand) * Math.max(w, 0.55) * (m.path === 'over' ? 0.75 : 1);
     reel.vx += (fx * (1 - Math.abs(across) * 0.4) + fz * across) * push;
     reel.vz += (fz * (1 - Math.abs(across) * 0.4) - fx * across) * push;
   }
@@ -1324,7 +1349,8 @@ export class Actor {
     if (this.aimed.n === st.n && dt > 0 && past < 0 && m.path !== 'spin') aim.off.lerpVectors(this.aimed.off, aim.off, 1 - Math.exp(-dt * SETTLES));
     if (this.aimed.n === st.n && dt > 0 && (m.path !== 'spin' || done)) {
       const far = t3.subVectors(aim.off, this.aimed.off).length();
-      const most = (done ? CHASES + (LEAVES - CHASES) * smooth(hold, hold + 0.12, past) : CHASES) * dt;
+      const chases = CHASES[m.limb];
+      const most = (done ? chases + (LEAVES - chases) * smooth(hold, hold + 0.12, past) : chases) * dt;
       if (far > most) aim.off.copy(this.aimed.off).addScaledVector(t3, most / far);
     }
     this.aimed.n = st.n;
@@ -1637,8 +1663,8 @@ const BACK = 0.05;
 const COMES_BACK = { hand: 30, leg: 14 };
 /** How near its own shoulder a hand lands, of the arm's length, for it to be left where it landed and not taken after them: all of it, to none */
 const JAMMED = [0.24, 0.5];
-/** How fast what a blow's bent by, to land, can change (m/s) */
-const CHASES = 14;
+/** How fast what a blow's bent by, to land, can change (m/s): a leg's not flicked from their belt up onto a guard that's only just come up in a frame */
+const CHASES = { hand: 14, leg: 8 };
 /** How quickly it comes round to where it's to be bent to, on its way there (1/s) */
 const SETTLES = 36;
 /** And how fast, once it's landed and is coming back from them (m/s) */
