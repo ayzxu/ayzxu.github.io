@@ -121,6 +121,10 @@ Every world shares the campus's one frame of metres, so a world that isn't round
 
 For work on this machine, `public/world-data` is a link (gitignored) to the checkout of `world-data`.
 
+## Roads against buildings
+
+`node tools/world/audit-walls.mjs <world-data> [--campus] <world…> [--json out.json]` reads the chunks as built (and the campus's own map) and lists three things: roads that run through buildings standing on the ground, streets that stop at a building's wall and start again at the wall opposite (the builder leaves out every tunnel), and bridge decks inside buildings. The site opens a way through the first two as each chunk comes in (`src/windows/campus/passages.ts`); the audit is how to see what the data has, and what a new city will need.
+
 ## Not yet
 
 A world away from the campus is a place in the campus's own scene: you get there by Go to… or a link, with the same runner, rides, jetpack, photo mode and flyover, and the campus's own people (`cityCrowd.ts`) and traffic (`cityTraffic.ts`) brought along. The window is still titled Carnegie Mellon. A viewer with no campus in it at all needs the campus scene to run without `campus.json`.

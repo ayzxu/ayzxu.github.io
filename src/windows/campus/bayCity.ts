@@ -1013,6 +1013,8 @@ function massing(c: Ctx, p: Planned) {
             for (let j = 0, n = Math.min(5, Math.floor(e.len / 7)); j < n; j++) part(S, e, 'dock', ((j + 0.5) * e.len) / n, base, some(NEW, seed, 153), 0, Math.min(3.6, y1 - base - 0.4) * 1, Math.min(3.6, y1 - base - 0.4), 0.05, seed);
         } else units(S, e, 0, e.len, base, y1, m.ground, m.base, m.ground === m.upper ? Math.max(1, Math.round((y1 - base) / m.fh)) : 1, 0, 1, seed + 3);
       }
+      // (a raised part too thin for a floor, the slab over a way through: a wall all the same)
+      if (raised && !upper && eave > lo) plain(S, e, 0, e.len, lo, eave, m.wall, m.body, 0, 1, seed);
       if (upper) {
         const from = Math.max(y1, lo);
         const left = Math.max(1, Math.round(((eave - from) / (eave - y1)) * upper));

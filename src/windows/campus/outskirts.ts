@@ -15,6 +15,7 @@
    or a link, never by walking. */
 
 import { CLEAR, ROOF, TERMINAL, onRoof, under } from './bayTerminal';
+import { missingWays, openWays } from './passages';
 import { CORE, addBuildings, addPaths, groundAt, removeBuildings, removePaths, setOuterGround, type Building, type Rect, type Strip } from './world';
 import type { Climate } from './graphics';
 import type { V2 } from './bayMesh';
@@ -433,10 +434,6 @@ export function chunkFromRaw(key: string, raw: RawChunk, w: World): Chunk {
   const place = (flat: number[]) => flat.map((v, k) => v + (k % 2 ? z0 : x0) * 10);
   onChunk(chunk, () => {
     // (a roof's wing is [kind, four corners, eaves, ridge]: only the corners are places)
-    // (the Transit Center stands over its streets, not across them, and what
-    // the laser took for more of it on its roof is the park's trees: bayTerminal.ts)
-    const list = raw.b ?? [];
-    chunk.buildings = addBuildings(list.map((b, at) => ({ ...b, ...(w.def.bay && b.k === 'pier' && !b.n ? afloat(place(b.p), w.sea ?? 0) : {}), ...(w.def.bay && b.n === TERMINAL ? { m: CLEAR } : w.def.bay && b.o && list[at - b.o]?.n === TERMINAL ? { h: 0.02 } : {}), p: place(b.p), q: b.q?.map(place), ...(b.z ? { z: b.z.map(([x, z, k, n]): [number, number, number, string] => [...(place([x, z]) as [number, number]), k, n]) } : {}), r: b.r?.map((wing) => [wing[0], ...place(wing.slice(1, 9)), ...wing.slice(9)]) })));
     // a bridge's ends that sit on the ground meet the ground as it is here,
     // where that's this chunk's to say (near the campus it's eased into the campus's)
     const mine = (x: number, z: number) => x >= x0 - CELL && x <= x0 + w.chunk + CELL && z >= z0 - CELL && z <= z0 + w.chunk + CELL;
@@ -471,6 +468,18 @@ export function chunkFromRaw(key: string, raw: RawChunk, w: World): Chunk {
     });
     // (a road that ends on the chunk's edge was cut there: the next chunk has the rest of it)
     const cut = (x: number, z: number) => x <= x0 + 0.15 || x >= x0 + w.chunk - 0.15 || z <= z0 + 0.15 || z >= z0 + w.chunk - 0.15;
+    // (the Transit Center stands over its streets, not across them, and what
+    // the laser took for more of it on its roof is the park's trees: bayTerminal.ts)
+    const list = raw.b ?? [];
+    const placed = list.map((b, at) => ({ ...b, ...(w.def.bay && b.k === 'pier' && !b.n ? afloat(place(b.p), w.sea ?? 0) : {}), ...(w.def.bay && b.n === TERMINAL ? { m: CLEAR } : w.def.bay && b.o && list[at - b.o]?.n === TERMINAL ? { h: 0.02 } : {}), p: place(b.p), q: b.q?.map(place), ...(b.z ? { z: b.z.map(([x, z, k, n]): [number, number, number, string] => [...(place([x, z]) as [number, number]), k, n]) } : {}), r: b.r?.map((wing) => [wing[0], ...place(wing.slice(1, 9)), ...wing.slice(9)]) }));
+    // Where a road runs through a building, a way's opened through it; and a
+    // street that stops at a building's wall and starts again at the wall
+    // opposite gets the stretch between, which the builder leaves out as it
+    // does every tunnel (passages.ts)
+    const roads = paths.filter((p) => p.k === 'road' && !p.b).map((p) => ({ p: p.p, w: p.w }));
+    const left = missingWays(placed, roads, (x, z) => cut(x, z)).map((p) => ({ ...p, k: 'road' as const, exact: true, ...(w.def.bay && p.w >= 6.4 ? { kerb: p.w >= 15.5 ? 4.4 : 3.4 } : {}) }));
+    paths.push(...left);
+    chunk.buildings = addBuildings(openWays(placed, [...roads, ...left], groundAt));
     const strips = addPaths(paths, cut);
     chunk.strips = strips.flat();
     chunk.trusses = strips.filter((_, k) => paths[k].t === 1);

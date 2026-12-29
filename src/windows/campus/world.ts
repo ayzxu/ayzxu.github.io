@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import { Marks, paint } from './groundPaint';
 import { quickNormals } from './quickNormals';
 import raw from '../../data/campus.json';
+import { openWays } from './passages';
 import yards from '../../data/campusYards.json';
 import { sfx } from './sfx';
 import { addBlock, blockTop, blocksNear } from './blocks';
@@ -725,7 +726,17 @@ function makeBuilding(b: RawBuilding): Building {
   };
 }
 
-export const BUILDINGS: Building[] = data.buildings.map(makeBuilding);
+/* (Where a road runs through a building, a way's opened through it for the
+   road: passages.ts. Hamerschlag Drive under three halls, Henry Street under
+   the Software Engineering Institute, a hotel's porch or two.) */
+const opened = openWays(
+  data.buildings,
+  data.paths.filter((p) => p.k === 'road' && !p.b),
+  groundAt,
+);
+export const BUILDINGS: Building[] = opened.map(makeBuilding);
+/** (what's over a road's way through: it starts above the ground because the road's under it) */
+const overWays = new Set(BUILDINGS.filter((_, i) => opened[i] !== data.buildings[i]));
 
 /** Buildings from beyond the campus (outskirts.ts): each stood on the lowest
     ground under its walls, and solid from now on */
@@ -751,7 +762,7 @@ export function removeBuildings(list: Building[]) {
   const inside = (o: Building, x: number, z: number) =>
     x >= o.box[0] && x <= o.box[2] && z >= o.box[1] && z <= o.box[3] && inRing(x, z, o.ring) && !o.holes.some((h) => inRing(x, z, h));
   for (const b of BUILDINGS) {
-    if (b.bottom <= b.base || b.loggia) continue;
+    if (b.bottom <= b.base || b.loggia || overWays.has(b)) continue;
     let area = 0;
     let edge = 0;
     for (let i = 0; i < b.ring.length; i++) {
