@@ -433,8 +433,8 @@ const JUMP = 6.0;
 const PLANT = 1.6;
 /** the scene's gravity, on you (m/s²) */
 const GRAVITY = 20;
-/** and going up to hit one, off a run at it: about 1.35 m, so it's met well over the tape and can be hit straight down */
-const LEAP = 7.35;
+/** and going up to hit one, off a run at it: about 1.25 m, so it's met well over the tape and can be hit straight down */
+const LEAP = 7.07;
 /** your reach: sideways, and up over your feet (hands up); a press this early still counts */
 const REACH = 1.6;
 const REACH_UP = 2.55;
@@ -487,7 +487,7 @@ const HIT_SPOT = 1.0;
 /** yours is set a little tighter: the nearer the net it's met, the steeper it goes down */
 const YOUR_SPOT = 0.8;
 /** the ball's height over the grass where you're best off spiking it (the top of your leap) */
-const YOU_SPIKE = 3.6;
+const YOU_SPIKE = 3.5;
 const NPC_SPIKE = 3.0;
 /** and where one of the others is, by how tall they are */
 const hitsAt = (i: number) => NPC_SPIKE * (S.slots[i].w?.look.size ?? 1) + (pro(i) ? PRO_UP : 0);
@@ -3555,7 +3555,7 @@ function replan() {
   const mates = team === 0 ? [0, 1] : [2, 3];
   const across = team === 0 ? [2, 3] : [0, 1];
   // across the net: back to defend
-  for (const j of across) S.slots[j].spot = [-s * 5.2, S.slots[j].lane * 2];
+  for (const j of across) S.slots[j].spot = [-s * 5.2, halfOf(j) * 2];
   if (n > 3) {
     // they've had their three: it'll drop
     for (const j of mates) S.slots[j].spot = [s * 4, S.slots[j].lane * 2];
@@ -3711,6 +3711,12 @@ function clearOf(i: number, hv: number): number {
   const way = Math.abs(at - hv) > 0.25 ? Math.sign(at - hv) : S.slots[i].lane;
   const v = hv + way * Math.max(LANE, Math.min(Math.abs(at - hv), 2.8));
   return Math.abs(v) <= HV + 0.4 ? v : hv - way * LANE;
+}
+
+/** The half across they're to look after: theirs; but your partner has whichever you're not in */
+function halfOf(i: number): number {
+  const { lane } = S.slots[i];
+  return S.you >= 0 && i === partner(S.you) && Math.abs(S.yv) > 0.6 ? -Math.sign(S.yv) : lane;
 }
 
 /** Whether a touch is taken overhead, at this height */

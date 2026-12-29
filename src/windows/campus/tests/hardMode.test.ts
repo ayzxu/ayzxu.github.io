@@ -72,7 +72,7 @@ describe('is what it says', () => {
     });
   }, 60000);
   it('volleyball', () => {
-    isWhatItSays('volley', [2, 5, 9], (seed) => {
+    isWhatItSays('volley', [2, 5, 9, 12, 15, 18, 21, 24], (seed) => {
       const g = playVolley(seed, true);
       expect(g.beat).toBe(isHard('volley') && g.us > g.them ? g.beat : null);
       return [g.us, g.them];

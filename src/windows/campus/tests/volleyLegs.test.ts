@@ -456,7 +456,7 @@ describe('which way you face', () => {
 
 describe('a spike timed just right', () => {
   /** near the top of your jump (m off the grass) */
-  const TOP = 1.25;
+  const TOP = 1.15;
   /** how far the ball drops while your arm gets to it (m) */
   const DROP = 0.03;
   /** A spike of yours, met `off` (m) from where it's best met, from `back` m off the net, holding (aimX, aimY) */
@@ -544,7 +544,7 @@ describe('a spike timed just right', () => {
     stepVolley(DT, me);
     const up = arena.jump ** 2 / 40;
     expect(up).toBeGreaterThan(1.2);
-    expect(up).toBeLessThan(1.5);
+    expect(up).toBeLessThan(1.3);
     // (square to the net going up for it, even with the ball a step behind you)
     volleyInside.place(-2.8, 0, 3.6, 0, 0, 0, 1 - volleyInside.you());
     stepVolley(DT, { ...me, y: me.y + 0.6, up: 0.6, airborne: true });
