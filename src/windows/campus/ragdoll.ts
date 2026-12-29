@@ -192,6 +192,10 @@ export type Ragdoll = {
   drive: Drive | null;
   /** looked at closely, the whole time (a fighter on the canvas): kept out of themselves as carefully as somebody driven is */
   whole: boolean;
+  /** let go of from a pose that was drawn, and not one a body gets into (a fighter put down with an arm out, throwing): however far
+      past how far a joint goes each was then (rad, by joint and which of its limits), which it's allowed for `over` seconds, less
+      and less. Without it they're put back to what's allowed in the one step, and the arm's somewhere else. Nobody else has one */
+  twisted?: { by: number[]; over: number };
 };
 
 /** A string on a part: from a place on it (from its joint, in its own space) to somewhere, pulling this hard (N/m) */
@@ -431,6 +435,48 @@ const APART_HELD: [number, number][] = [
   // (and somebody folded up on their knees is lying on their thighs, not in them)
   [SPOT.thighL, SPOT.belly],
   [SPOT.thighR, SPOT.belly],
+];
+
+/** and, for a fighter on the canvas, an arm kept out of their own legs: curled up, or sat, it's lying on a thigh and not in it */
+const APART_WHOLE: [number, number][] = [
+  [SPOT.elbowL, SPOT.thighL],
+  [SPOT.elbowR, SPOT.thighR],
+  [SPOT.elbowL, SPOT.kneeL],
+  [SPOT.elbowR, SPOT.kneeR],
+  [SPOT.handL, SPOT.kneeL],
+  [SPOT.handR, SPOT.kneeR],
+  [SPOT.handL, SPOT.thighR],
+  [SPOT.handR, SPOT.thighL],
+  // (and folded right over, their chest is on their thighs)
+  [SPOT.thighL, SPOT.shoulderL],
+  [SPOT.thighL, SPOT.shoulderR],
+  [SPOT.thighR, SPOT.shoulderL],
+  [SPOT.thighR, SPOT.shoulderR],
+];
+/** and sat up, or lying curled: a leg crossed over the other one, a foot on a foot, a hand down by a shin */
+const APART_MORE: [number, number][] = [
+  [SPOT.calfL, SPOT.thighR],
+  [SPOT.calfR, SPOT.thighL],
+  [SPOT.ankleL, SPOT.thighR],
+  [SPOT.ankleR, SPOT.thighL],
+  [SPOT.ankleL, SPOT.calfR],
+  [SPOT.ankleR, SPOT.calfL],
+  [SPOT.toeL, SPOT.toeR],
+  [SPOT.heelL, SPOT.heelR],
+  [SPOT.toeL, SPOT.heelR],
+  [SPOT.toeR, SPOT.heelL],
+  [SPOT.toeL, SPOT.calfR],
+  [SPOT.toeR, SPOT.calfL],
+  [SPOT.handL, SPOT.calfL],
+  [SPOT.handR, SPOT.calfR],
+  [SPOT.handL, SPOT.calfR],
+  [SPOT.handR, SPOT.calfL],
+  [SPOT.handL, SPOT.ankleL],
+  [SPOT.handR, SPOT.ankleR],
+  [SPOT.elbowL, SPOT.calfL],
+  [SPOT.elbowR, SPOT.calfR],
+  [SPOT.elbowL, SPOT.head],
+  [SPOT.elbowR, SPOT.head],
 ];
 
 /* --- Put together ------------------------------------------------------------------------ */
@@ -719,7 +765,10 @@ function outOf(r: Ragdoll, s: Spot, nx: number, ny: number, nz: number, deep: nu
   // how fast it was coming in, before it was stopped
   const coming = nx * (b.vx + b.wy * rz - b.wz * ry - sx) + ny * (b.vy + b.wz * rx - b.wx * rz) + nz * (b.vz + b.wx * ry - b.wy * rx - sz);
   // (something they're found well inside of lets them out gently, not like a cork)
-  const p = Math.min(deep, Math.max(0, -coming) * h + 5 * h) / w;
+  // (but a fighter's feet, which they're looked at standing on: with the weight of them coming down on a leg that's been kicked from
+  // under them, the foot's put back out by less than it's pushed in, and is in the canvas to the ankle as they go)
+  const firm = r.whole && s.part >= Part.FootL && s.part <= Part.FootR;
+  const p = (firm ? deep : Math.min(deep, Math.max(0, -coming) * h + 5 * h)) / w;
   shove(b, rx, ry, rz, nx * p, ny * p, nz * p);
   const t = (touches[touched] ??= {} as Touching);
   touched++;
@@ -766,6 +815,15 @@ function pin(r: Ragdoll, i: number) {
 }
 
 /** Kept to where that joint goes, and pulled by the muscles */
+/** How far past what it's allowed a joint's still to be put back by: less whatever it was past it when they were let go of, for as
+    long as that's allowed (the way it was, and no further back than to where it's allowed) */
+function allowed(r: Ragdoll, let_: NonNullable<Ragdoll['twisted']>, key: number, over: number) {
+  if (let_.by[key] === undefined) let_.by[key] = over;
+  const still = let_.by[key] * Math.max(0, 1 - r.t / let_.over);
+  // (only the way it was past it: gone past the other end of what it's allowed since, it's put back from there like anybody's, and not
+  // left till this has run out and then put back all at once)
+  return still > 0 && over > 0 ? Math.max(0, over - still) : still < 0 && over < 0 ? Math.min(0, over - still) : over;
+}
 function limit(r: Ragdoll, i: number, h: number, firm: number) {
   const j = JOINTS[i]!;
   const b = r.bodies[i];
@@ -797,7 +855,8 @@ function limit(r: Ragdoll, i: number, h: number, firm: number) {
     const at = Math.atan2((py * v.z - pz * v.y) * hx + (pz * v.x - px * v.z) * hy + (px * v.y - py * v.x) * hz, px * v.x + py * v.y + pz * v.z);
     const [lo, hi] = j.fold;
     // (past straight the wrong way round is past `hi`, or `lo`, whichever it's nearer)
-    const over = at > hi ? at - hi : at < lo ? at - lo : 0;
+    let over = at > hi ? at - hi : at < lo ? at - lo : 0;
+    if (r.twisted) over = allowed(r, r.twisted, PARTS * 3 + i, over);
     if (over) twistApart(a, b, hx, hy, hz, over, soft);
   }
   if (j.cones) {
@@ -813,7 +872,8 @@ function limit(r: Ragdoll, i: number, h: number, firm: number) {
       const s = Math.sqrt(nx * nx + ny * ny + nz * nz);
       if (s < 1e-6) continue;
       const at = Math.atan2(s, px * v.x + py * v.y + pz * v.z);
-      const over = at > c.hi ? at - c.hi : at < c.lo ? at - c.lo : 0;
+      let over = at > c.hi ? at - c.hi : at < c.lo ? at - c.lo : 0;
+      if (r.twisted) over = allowed(r, r.twisted, PARTS * (1 + j.cones.indexOf(c)) + i, over);
       if (!over) continue;
       nx /= s;
       ny /= s;
@@ -848,7 +908,8 @@ function limit(r: Ragdoll, i: number, h: number, firm: number) {
       const wy = v.y - ny * k;
       const wz = v.z - nz * k;
       const at = Math.atan2((uy * wz - uz * wy) * nx + (uz * wx - ux * wz) * ny + (ux * wy - uy * wx) * nz, ux * wx + uy * wy + uz * wz);
-      const over = at > j.twist ? at - j.twist : at < -j.twist ? at + j.twist : 0;
+      let over = at > j.twist ? at - j.twist : at < -j.twist ? at + j.twist : 0;
+      if (r.twisted) over = allowed(r, r.twisted, i, over);
       if (over) twistApart(a, b, nx, ny, nz, over * Math.min(1, (l - 0.35) * 2), soft);
     }
   }
@@ -887,7 +948,7 @@ function limit(r: Ragdoll, i: number, h: number, firm: number) {
 }
 
 /** Two of their own spots kept from going through each other */
-function apart(r: Ragdoll, i: number, k: number) {
+function apart(r: Ragdoll, i: number, k: number, most = Infinity) {
   const s = r.spots[i];
   const q = r.spots[k];
   const a = r.bodies[s.part];
@@ -910,34 +971,37 @@ function apart(r: Ragdoll, i: number, k: number) {
   dy /= d;
   dz /= d;
   // (a little at a time: they may have been let go of with a hand in a pocket)
-  const p = ((need - d) * 0.2) / (gives(a, ax, ay, az, dx, dy, dz) + gives(b, bx, by, bz, dx, dy, dz));
+  const p = Math.min((need - d) * 0.2, most) / (gives(a, ax, ay, az, dx, dy, dz) + gives(b, bx, by, bz, dx, dy, dz));
   shove(a, ax, ay, az, dx * p, dy * p, dz * p);
   shove(b, bx, by, bz, -dx * p, -dy * p, -dz * p);
 }
 
 /** A forearm kept out of their own ribs, for somebody holding themselves up: the whole length of it, elbow to glove, off the length of
     their chest (the spots alone leave the middle of both open, and an arm that's swinging finds it) */
-function ribs(r: Ragdoll, hand: number) {
+function ribs(r: Ragdoll, hand: number, most = Infinity) {
   const s = r.spots[hand];
   const lo = r.spots[SPOT.belly];
   const hi = r.spots[SPOT.shoulderL];
   const a = r.bodies[s.part];
   const b = r.bodies[lo.part];
-  // (the forearm, from its elbow; and the chest, from its belly to between its shoulders: both as they lie)
-  let v = turn(a, s.x, s.y, s.z);
-  const [ux, uy, uz] = [v.x, v.y, v.z];
+  // (the forearm, from its elbow, which is where it hangs from and not where it's reckoned from; and the chest, from its belly to
+  // between its shoulders: both as they lie)
+  let v = turn(a, -a.cx, -a.cy, -a.cz);
+  const [ex, ey, ez] = [v.x, v.y, v.z];
+  v = turn(a, s.x, s.y, s.z);
+  const [ux, uy, uz] = [v.x - ex, v.y - ey, v.z - ez];
   v = turn(b, lo.x, lo.y, lo.z);
   const [cx, cy, cz] = [v.x, v.y, v.z];
   v = turn(b, 0, hi.y, hi.z);
   const [wx, wy, wz] = [v.x - cx, v.y - cy, v.z - cz];
-  const [ox, oy, oz] = [a.x - b.x - cx, a.y - b.y - cy, a.z - b.z - cz];
+  const [ox, oy, oz] = [a.x + ex - b.x - cx, a.y + ey - b.y - cy, a.z + ez - b.z - cz];
   // (the nearest the two lines come)
   const [uu, ww, uw, uo, wo] = [ux * ux + uy * uy + uz * uz, wx * wx + wy * wy + wz * wz, ux * wx + uy * wy + uz * wz, ux * ox + uy * oy + uz * oz, wx * ox + wy * oy + wz * oz];
   const den = uu * ww - uw * uw;
   let t = den > 1e-9 ? Math.min(1, Math.max(0, (uw * wo - uo * ww) / den)) : 0;
   const k = Math.min(1, Math.max(0, (wo + t * uw) / ww));
   t = Math.min(1, Math.max(0, (k * uw - uo) / uu));
-  const [ax, ay, az] = [ux * t, uy * t, uz * t];
+  const [ax, ay, az] = [ex + ux * t, ey + uy * t, ez + uz * t];
   const [bx, by, bz] = [cx + wx * k, cy + wy * k, cz + wz * k];
   let dx = a.x + ax - b.x - bx;
   let dy = a.y + ay - b.y - by;
@@ -948,10 +1012,152 @@ function ribs(r: Ragdoll, hand: number) {
   dx /= d;
   dy /= d;
   dz /= d;
-  const p = ((need - d) * 0.3) / (gives(a, ax, ay, az, dx, dy, dz) + gives(b, bx, by, bz, dx, dy, dz));
+  // (let go of as they were drawn, with an arm across them: it's out of them over a moment, and not thrown out in a step)
+  const eased = r.twisted ? Math.min(1, r.t / r.twisted.over) ** 2 : 1;
+  const p = Math.min((need - d) * 0.3 * eased, most) / (gives(a, ax, ay, az, dx, dy, dz) + gives(b, bx, by, bz, dx, dy, dz));
   shove(a, ax, ay, az, dx * p, dy * p, dz * p);
   shove(b, bx, by, bz, -dx * p, -dy * p, -dz * p);
 }
+/** A fighter on the canvas: the whole length of one arm or leg bone kept out of the whole length of another (each from its joint to
+    the spot on the end of it; `need`, how far apart their middles are to be). A little at a time, and no faster than `most` */
+function lengths(r: Ragdoll, i: number, k: number, need: number, most: number) {
+  const s = r.spots[i];
+  const q = r.spots[k];
+  const a = r.bodies[s.part];
+  const b = r.bodies[q.part];
+  let v = turn(a, -a.cx, -a.cy, -a.cz);
+  const [ex, ey, ez] = [v.x + a.x, v.y + a.y, v.z + a.z];
+  v = turn(a, s.x, s.y, s.z);
+  const [d1x, d1y, d1z] = [v.x + a.x - ex, v.y + a.y - ey, v.z + a.z - ez];
+  v = turn(b, -b.cx, -b.cy, -b.cz);
+  const [hx, hy, hz] = [v.x + b.x, v.y + b.y, v.z + b.z];
+  v = turn(b, q.x, q.y, q.z);
+  const [d2x, d2y, d2z] = [v.x + b.x - hx, v.y + b.y - hy, v.z + b.z - hz];
+  const [ox, oy, oz] = [ex - hx, ey - hy, ez - hz];
+  const [uu, ww, uw, uo, wo] = [d1x * d1x + d1y * d1y + d1z * d1z, d2x * d2x + d2y * d2y + d2z * d2z, d1x * d2x + d1y * d2y + d1z * d2z, d1x * ox + d1y * oy + d1z * oz, d2x * ox + d2y * oy + d2z * oz];
+  if (uu < 1e-9 || ww < 1e-9) return;
+  const den = uu * ww - uw * uw;
+  let t = den > 1e-9 ? Math.min(1, Math.max(0, (uw * wo - uo * ww) / den)) : 0;
+  const w = Math.min(1, Math.max(0, (wo + t * uw) / ww));
+  t = Math.min(1, Math.max(0, (w * uw - uo) / uu));
+  const [ax, ay, az] = [ex + d1x * t - a.x, ey + d1y * t - a.y, ez + d1z * t - a.z];
+  const [bx, by, bz] = [hx + d2x * w - b.x, hy + d2y * w - b.y, hz + d2z * w - b.z];
+  let dx = a.x + ax - b.x - bx;
+  let dy = a.y + ay - b.y - by;
+  let dz = a.z + az - b.z - bz;
+  const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+  need *= r.size;
+  if (d >= need || d < 1e-5) return;
+  dx /= d;
+  dy /= d;
+  dz /= d;
+  const p = Math.min((need - d) * 0.2, most) / (gives(a, ax, ay, az, dx, dy, dz) + gives(b, bx, by, bz, dx, dy, dz));
+  shove(a, ax, ay, az, dx * p, dy * p, dz * p);
+  shove(b, bx, by, bz, -dx * p, -dy * p, -dz * p);
+}
+/** Which, by the spot on the end of each, and how far apart (m, of a figure of size 1): shin and shin, a shin and the other thigh,
+    forearm and forearm, an arm and a shin, an upper arm and a thigh */
+const [SHIN, UPPER, FORE, THICK] = [0.043, 0.04, 0.035, 0.065];
+const LENGTHS: [number, number, number][] = [
+  [SPOT.ankleL, SPOT.ankleR, SHIN + SHIN],
+  [SPOT.ankleL, SPOT.kneeR, SHIN + THICK],
+  [SPOT.ankleR, SPOT.kneeL, SHIN + THICK],
+  [SPOT.handL, SPOT.handR, FORE + FORE],
+  [SPOT.handL, SPOT.ankleL, FORE + SHIN],
+  [SPOT.handL, SPOT.ankleR, FORE + SHIN],
+  [SPOT.handR, SPOT.ankleL, FORE + SHIN],
+  [SPOT.handR, SPOT.ankleR, FORE + SHIN],
+  [SPOT.elbowL, SPOT.ankleL, UPPER + SHIN],
+  [SPOT.elbowL, SPOT.ankleR, UPPER + SHIN],
+  [SPOT.elbowR, SPOT.ankleL, UPPER + SHIN],
+  [SPOT.elbowR, SPOT.ankleR, UPPER + SHIN],
+  [SPOT.elbowL, SPOT.kneeL, UPPER + THICK],
+  [SPOT.elbowR, SPOT.kneeR, UPPER + THICK],
+  [SPOT.elbowL, SPOT.handR, UPPER + FORE],
+  [SPOT.elbowR, SPOT.handL, UPPER + FORE],
+];
+/** A fighter on the canvas: the length of a forearm, elbow to glove, kept off one of their spots (the two ends of it are spots, and are
+    already: this is the middle of it) */
+function shaft(r: Ragdoll, hand: number, k: number, most: number) {
+  const s = r.spots[hand];
+  const q = r.spots[k];
+  const a = r.bodies[s.part];
+  const b = r.bodies[q.part];
+  let v = turn(a, -a.cx, -a.cy, -a.cz);
+  const [ex, ey, ez] = [v.x, v.y, v.z];
+  v = turn(a, s.x, s.y, s.z);
+  const [ux, uy, uz] = [v.x - ex, v.y - ey, v.z - ez];
+  v = turn(b, q.x, q.y, q.z);
+  const [bx, by, bz] = [v.x, v.y, v.z];
+  const uu = ux * ux + uy * uy + uz * uz;
+  if (uu < 1e-9) return;
+  // (the nearest of it to the middle of that spot)
+  const t = Math.min(1, Math.max(0, ((b.x + bx - a.x - ex) * ux + (b.y + by - a.y - ey) * uy + (b.z + bz - a.z - ez) * uz) / uu));
+  const [ax, ay, az] = [ex + ux * t, ey + uy * t, ez + uz * t];
+  let dx = a.x + ax - b.x - bx;
+  let dy = a.y + ay - b.y - by;
+  let dz = a.z + az - b.z - bz;
+  const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+  const need = (s.r + q.r) * 0.92;
+  if (d >= need || d < 1e-5) return;
+  dx /= d;
+  dy /= d;
+  dz /= d;
+  const p = Math.min((need - d) * 0.2, most) / (gives(a, ax, ay, az, dx, dy, dz) + gives(b, bx, by, bz, dx, dy, dz));
+  shove(a, ax, ay, az, dx * p, dy * p, dz * p);
+  shove(b, bx, by, bz, -dx * p, -dy * p, -dz * p);
+}
+/** A fighter on the canvas: a forearm, elbow to glove, kept out of a thigh, hip to knee, the whole length of both (the spots leave
+    the middle of each open, and somebody curled up or sat has an arm lying in a leg). A little at a time: it's lain on, not sprung off */
+function limbs(r: Ragdoll, hand: number, knee: number, most: number) {
+  const s = r.spots[hand];
+  const q = r.spots[knee];
+  const a = r.bodies[s.part];
+  const b = r.bodies[q.part];
+  // (each from its joint: the elbow, and the hip)
+  let v = turn(a, s.x, s.y, s.z);
+  const [ux, uy, uz] = [v.x + a.x, v.y + a.y, v.z + a.z];
+  v = turn(a, -a.cx, -a.cy, -a.cz);
+  const [ex, ey, ez] = [v.x + a.x, v.y + a.y, v.z + a.z];
+  v = turn(b, q.x, q.y, q.z);
+  const [kx, ky, kz] = [v.x + b.x, v.y + b.y, v.z + b.z];
+  v = turn(b, -b.cx, -b.cy, -b.cz);
+  const [hx, hy, hz] = [v.x + b.x, v.y + b.y, v.z + b.z];
+  const [d1x, d1y, d1z] = [ux - ex, uy - ey, uz - ez];
+  const [d2x, d2y, d2z] = [kx - hx, ky - hy, kz - hz];
+  const [ox, oy, oz] = [ex - hx, ey - hy, ez - hz];
+  const [uu, ww, uw, uo, wo] = [d1x * d1x + d1y * d1y + d1z * d1z, d2x * d2x + d2y * d2y + d2z * d2z, d1x * d2x + d1y * d2y + d1z * d2z, d1x * ox + d1y * oy + d1z * oz, d2x * ox + d2y * oy + d2z * oz];
+  if (uu < 1e-9 || ww < 1e-9) return;
+  const den = uu * ww - uw * uw;
+  let t = den > 1e-9 ? Math.min(1, Math.max(0, (uw * wo - uo * ww) / den)) : 0;
+  const k = Math.min(1, Math.max(0, (wo + t * uw) / ww));
+  t = Math.min(1, Math.max(0, (k * uw - uo) / uu));
+  const [ax, ay, az] = [ex + d1x * t - a.x, ey + d1y * t - a.y, ez + d1z * t - a.z];
+  const [bx, by, bz] = [hx + d2x * k - b.x, hy + d2y * k - b.y, hz + d2z * k - b.z];
+  let dx = a.x + ax - b.x - bx;
+  let dy = a.y + ay - b.y - by;
+  let dz = a.z + az - b.z - bz;
+  const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+  const need = s.r + THIGH;
+  if (d >= need || d < 1e-5) return;
+  dx /= d;
+  dy /= d;
+  dz /= d;
+  const eased = r.twisted ? Math.min(1, r.t / r.twisted.over) ** 2 : 1;
+  const p = Math.min((need - d) * 0.2 * eased, most) / (gives(a, ax, ay, az, dx, dy, dz) + gives(b, bx, by, bz, dx, dy, dz));
+  shove(a, ax, ay, az, dx * p, dy * p, dz * p);
+  shove(b, bx, by, bz, -dx * p, -dy * p, -dz * p);
+}
+/** How fast a fighter's arms and legs are let be pushed out of each other, and their legs out of their chest (m/s) */
+const GENTLY = 2.5;
+/** How many spots anyone has, and how big the one on the point of a fighter's shoulder is (m) */
+const SPOTS = 22;
+const SHOULDER = 0.045;
+/** How much more of a fighter's glove there is than of the hand in it, for the canvas, and of their chest (m) */
+const GLOVE = 0.015;
+const CHEST = 0.025;
+/** How thick a thigh is, for that (m) */
+const THIGH = 0.07;
 /** How far out from the middle of them their ribs are (m) */
 const RIBS = 0.125;
 
@@ -1062,6 +1268,13 @@ export function stepRagdoll(r: Ragdoll, dt: number, around: Around) {
   if (!upper) feel(r, around, dt);
   if (held) hold(r, d!, dt);
   const { bodies, spots } = r;
+  // (a fighter on the canvas is on their shoulders too: on their side, the point of one is the lowest of them, and it's in the canvas
+  // without something there. After all the others, so none of those is somewhere else in the list)
+  if (r.whole && spots.length === SPOTS)
+    for (const part of [Part.ArmL, Part.ArmR]) {
+      const b = bodies[part];
+      spots.push({ part, x: -b.cx, y: -b.cy, z: -b.cz, r: SHOULDER * r.size, nx: 0, ny: 1, nz: 0, d: -Infinity, walled: false, mx: 0, mz: 0, md: 0 });
+    }
   let onGround = false;
   for (let n = 0; n < steps; n++) {
     r.t += h;
@@ -1125,6 +1338,18 @@ export function stepRagdoll(r: Ragdoll, dt: number, around: Around) {
       ribs(r, SPOT.handL);
       ribs(r, SPOT.handR);
     }
+    if (r.whole) {
+      // (no faster than this, any of it: they're eased out of themselves, lying there or being got up, and nothing is flung out)
+      const most = GENTLY * h * (r.twisted ? Math.min(1, r.t / r.twisted.over) ** 2 : 1);
+      for (const [i, k] of APART_WHOLE) apart(r, i, k, most);
+      for (const [i, k] of APART_MORE) apart(r, i, k, most);
+      // (and the length of a forearm off their head: an arm thrown over their face)
+      for (const hand of [SPOT.handL, SPOT.handR]) shaft(r, hand, SPOT.head, most);
+      for (const [i, k, need] of LENGTHS) lengths(r, i, k, need, most);
+      for (const hand of [SPOT.handL, SPOT.handR]) for (const knee of [SPOT.kneeL, SPOT.kneeR]) limbs(r, hand, knee, most);
+      // (and a thigh out of their chest, the same way an arm is)
+      for (const leg of [SPOT.kneeL, SPOT.kneeR, SPOT.thighL, SPOT.thighR]) ribs(r, leg, most);
+    }
     for (let i = 1; i < PARTS; i++) if (!(upper && LOWER[i])) pin(r, i);
     for (let i = PARTS - 1; i > 0; i--) if (!(upper && LOWER[i])) pin(r, i);
 
@@ -1137,7 +1362,10 @@ export function stepRagdoll(r: Ragdoll, dt: number, around: Around) {
       const x = b.x + v.x;
       const y = b.y + v.y;
       const z = b.z + v.z;
-      const d = s.nx * x + s.ny * y + s.nz * z - s.d - s.r;
+      // (a fighter's gloves are bigger than the hands in them, and their chest than what's kept out of the rest of them: on the canvas
+      // they're lying on the outside of those, not in it up to the wrist)
+      const more = !r.whole ? 0 : s === spots[SPOT.handL] || s === spots[SPOT.handR] ? GLOVE * r.size : s.part === Part.Chest ? CHEST * r.size : 0;
+      const d = s.nx * x + s.ny * y + s.nz * z - s.d - s.r - more;
       if (d < 0) {
         outOf(r, s, s.nx, s.ny, s.nz, -d, h, 0, 0, GRIP, BOUNCE);
         if (s.part <= Part.Head) down = true;

@@ -14,10 +14,14 @@ import { autopilot, endFight, RISE, startFight, stepFight } from '../octagonGame
 import { STRIKES, type StrikeId, type Zone } from '../octagonMoves';
 import { fight, hands, say, since } from '../octagonState';
 import { buildRunner, fitRig } from '../runner';
-import { inFloor, inOther, inSelf, overFloor, rodsOf, strip, type Deep, type Still } from './octagonLook';
+import { inFloor, inOther, inSelf, isTrunk, overFloor, rodsOf, strip, type Deep, type Still } from './octagonLook';
 
 const OUT = process.env.OCTAGON_OUT ?? join(tmpdir(), 'octagon-audit');
 const DT = 1 / 60;
+/** How big the pictures are (pixels a metre) */
+const SCALE = Number(process.env.OCTAGON_SCALE ?? 105);
+/** OCTAGON_END=1: every blow from behind whoever's throwing it, down the line of them, and not from the side */
+const END = !!process.env.OCTAGON_END;
 
 let bodies: Record<'m' | 'f', HumanModel>;
 beforeAll(async () => {
@@ -65,6 +69,8 @@ function scene(name: string, id: StrikeId, then: (b: ReturnType<typeof pair>, t:
   const stills: Still[] = [];
   let [t0, next] = [-1, from];
   const worst: Record<string, Deep> = {};
+  // (and how much of the time they're in themselves, by what they're doing)
+  const share: Record<string, [number, number]> = {};
   for (let t = 0; t0 < 0 || t - t0 < secs; t += DT) {
     if (you.strike && t0 < 0 && you.strike.t + DT >= m.hit) {
       you.strike.landed = 'clean';
@@ -81,12 +87,16 @@ function scene(name: string, id: StrikeId, then: (b: ReturnType<typeof pair>, t:
     if (t0 < 0 && from >= 0) continue;
     const rods = actors.map(rodsOf);
     for (const [k, d] of [['floor', inFloor(rods[1])], ['self', inSelf(rods[1])], ['other', inOther(rods[1], rods[0])]] as const) if (d.by > (worst[k]?.by ?? 0)) worst[k] = { by: d.by, what: `${d.what} ${since.toFixed(2)} ${them.act}` };
+    const sh = (share[them.act] ??= [0, 0]);
+    sh[1]++;
+    if (inSelf(rods[1]).by > 0.03) sh[0]++;
     if (since >= next - 1e-6) {
       next += every;
       stills.push({ rods, label: `${since.toFixed(2)} ${them.act}`, x: actors[1].body.hips.x, z: actors[1].body.hips.z });
     }
   }
   writeFileSync(join(OUT, `${name}.png`), strip(stills, 8, 105, end));
+  if (process.env.OCTAGON_SAY) process.stderr.write(`${name}: ${Object.entries(share).map(([k, [n, of]]) => `${k} ${((100 * n) / of).toFixed(0)}% of ${of}`).join(', ')}; ${Object.entries(worst).map(([k, d]) => `${k} ${(d.by * 100).toFixed(1)}cm (${d.what})`).join('; ')}\n`);
   console.log(name, Object.entries(worst).map(([k, d]) => `${k} ${(d.by * 100).toFixed(1)}cm (${d.what})`).join('; '));
   endFight();
 }
@@ -151,6 +161,92 @@ describe.skipIf(!process.env.OCTAGON_AUDIT)('a look at them', () => {
     scene('folded', 'rearBodyHook', ({ them }, t) => t === 0 && Object.assign(them, { act: 'folded', t: 0 }) && void 0, 2.4, 0.15);
   });
 
+  /** One of them thrown, and how it went: eight pictures of it, from as it starts to just after they're back on guard */
+  const thrown = (id: StrikeId, how: 'clean' | 'blocked' | 'missed', power = 0.6, times = [0.3, 0.62, 0.85, 1, 1.12, 1.3, 1.62, 2.05]): Still[] => {
+    const m = STRIKES[id];
+    const b = pair(how === 'missed' ? m.reach * 1.22 : Math.max(m.near + 0.1, m.reach * 0.82));
+    const { you, them, step, actors } = b;
+    if (how === 'blocked') Object.assign(them, { block: 1, low: m.zone !== 'head' });
+    for (let i = 0; i < 20; i++) step();
+    Object.assign(you, { act: 'strike', t: 0, strike: { id, n: ++nth, t: 0, pace: 1, landed: null, feint: false, load: 0, loading: false } });
+    const stills: Still[] = [];
+    const total = m.end + 0.16;
+    let [done, shown] = [false, 0];
+    for (let t = 0; t < total + 1e-6; t += DT) {
+      if (you.strike && !done && you.strike.t + DT >= m.hit) {
+        done = true;
+        you.strike.landed = how;
+        step();
+        say({ kind: 'land', by: 0, on: 1, strike: id, zone: m.zone, landed: how, power });
+        if (how === 'clean') Object.assign(them, { act: 'hit', t: 0 });
+      } else step();
+      if (them.act === 'hit' && them.t > 0.32) Object.assign(them, { act: 'guard', t: 0 });
+      if (you.strike && you.strike.t >= m.end) Object.assign(you, { act: 'guard', t: 0, strike: null });
+      // (thick about when it lands: that's where there's most to see)
+      const at = times[shown];
+      const when = at <= 1 ? at * m.hit : m.hit + ((at - 1) / 1) * (m.end - m.hit);
+      if (shown < 8 && t + DT > when) {
+        shown++;
+        stills.push({ rods: actors.map(rodsOf), label: `${how} ${power} ${t.toFixed(2)}`, x: (actors[0].body.hips.x + actors[1].body.hips.x) / 2, z: 0 });
+      }
+    }
+    endFight();
+    return stills;
+  };
+  it('every blow: clean, blocked, and missed', () => {
+    const only = process.env.OCTAGON_ONLY?.split(',');
+    for (const id of Object.keys(STRIKES) as StrikeId[]) {
+      if (only && !only.includes(id)) continue;
+      writeFileSync(join(OUT, `blow-${id}.png`), strip([...thrown(id, 'clean'), ...thrown(id, 'blocked'), ...thrown(id, 'missed')], 8, SCALE, END));
+    }
+  }, 120000);
+
+  it('taking one: a light one, a fair one, and a hard one, wherever it lands', () => {
+    const AFTER = [0.9, 1, 1.1, 1.25, 1.45, 1.7, 2, 2.3];
+    for (const id of ['jab', 'leadHook', 'rearUpper', 'overhand', 'bodyCross', 'leadBodyHook', 'rearBodyKick', 'rearLegKick', 'rearHeadKick', 'teep'] as StrikeId[]) {
+      writeFileSync(join(OUT, `took-${id}.png`), strip([0.2, 0.55, 0.95].flatMap((p) => thrown(id, 'clean', p, AFTER)), 8, SCALE));
+    }
+  }, 120000);
+
+  it('getting about, and getting out of the way', () => {
+    /** They do `what`, with a jab coming at them or nothing; a picture every `every` */
+    const shown = (name: string, secs: number, every: number, what: (b: ReturnType<typeof pair>, t: number) => void, jab = false) => {
+      const b = pair(1.25);
+      const { you, them, step, actors } = b;
+      const stills: Still[] = [];
+      let next = 0;
+      for (let t = 0; t < secs; t += DT) {
+        if (jab && Math.abs(t - 0.1) < DT / 2) Object.assign(you, { act: 'strike', t: 0, strike: { id: 'jab', n: ++nth, t: 0, pace: 1, landed: 'slipped', feint: false, load: 0, loading: false } });
+        if (you.strike && you.strike.t >= STRIKES.jab.end) Object.assign(you, { act: 'guard', t: 0, strike: null });
+        what(b, t);
+        for (const f of [you, them]) {
+          f.x += f.vx * DT;
+          f.z += f.vz * DT;
+        }
+        step();
+        if (t >= next - 1e-6) {
+          next += every;
+          stills.push({ rods: actors.map(rodsOf), label: `${name} ${t.toFixed(2)} ${them.act}`, x: actors[1].body.hips.x - 0.3, z: actors[1].body.hips.z });
+        }
+      }
+      endFight();
+      return stills;
+    };
+    const dodge = (act: 'slip' | 'duck' | 'pull', to: 1 | -1 = 1) => ({ them }: ReturnType<typeof pair>, t: number) => {
+      if (Math.abs(t - 0.14) < DT / 2) Object.assign(them, { act, t: 0, slipTo: to });
+      if (them.act === act && them.t > 0.42) Object.assign(them, { act: 'guard', t: 0 });
+    };
+    writeFileSync(join(OUT, 'move-dodges.png'), strip([...shown('slip', 0.8, 0.1, dodge('slip', 1), true), ...shown('slip', 0.8, 0.1, dodge('slip', -1), true), ...shown('duck', 0.8, 0.1, dodge('duck'), true), ...shown('pull', 0.8, 0.1, dodge('pull'), true)], 8, 105));
+    const walk = (vx: number, vz: number) => ({ them }: ReturnType<typeof pair>, t: number) => {
+      const on = t > 0.2 && t < 1.2;
+      // (eased on and off, as the fight does it)
+      them.vx += ((on ? vx : 0) - them.vx) * 0.25;
+      them.vz += ((on ? vz : 0) - them.vz) * 0.25;
+    };
+    writeFileSync(join(OUT, 'move-walks.png'), strip([...shown('back', 0.8, 0.05, walk(1.6, 0)), ...shown('in', 0.5, 0.05, walk(-1.6, 0)).slice(0, 8), ...shown('round', 0.8, 0.05, walk(0, 1.6))], 8, 105));
+    writeFileSync(join(OUT, 'move-guard.png'), strip([...shown('guard', 2.4, 0.15, () => {}), ...shown('hands up', 1.6, 0.2, ({ them }, t) => void (them.block = t > 0.3 && t < 1.1 ? 1 : 0))], 8, 105));
+  }, 120000);
+
   it('whole fights: how far into anything anybody ever is, by what they were doing', () => {
     const random = Math.random;
     let seed = 7;
@@ -189,6 +285,8 @@ describe.skipIf(!process.env.OCTAGON_AUDIT)('a look at them', () => {
             note(`floor ${f.act}`, inFloor(rods[w]), what, 0.02);
             note(`self ${f.act}${f.act === 'strike' ? ' ' + f.strike!.id : ''}`, inSelf(rods[w]), what, 0.03);
             if (w === 0) note(`other ${f.act}/${o.act}`, inOther(rods[0], rods[1]), what, 0.04);
+            if (w === 0) note(`trunks ${f.act}/${o.act}`, inOther(rods[0], rods[1], isTrunk), what, 0.04);
+            if (w === 0 && fight.phase === 'fight') note('trunks, all the fight', inOther(rods[0], rods[1], isTrunk), what, 0.04);
             if (f.act === 'down' || f.act === 'out' || f.act === 'rise') note(`hover ${f.act}`, { by: Math.max(0, overFloor(rods[w])), what: '' }, what, 0.03);
           });
         }

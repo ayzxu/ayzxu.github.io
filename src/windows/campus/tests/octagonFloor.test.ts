@@ -10,6 +10,7 @@ import { Actor, drawPair } from '../octagonActor';
 import { endFight, RISE, startFight } from '../octagonGame';
 import { STRIKES, type StrikeId } from '../octagonMoves';
 import { fight, say } from '../octagonState';
+import { letGo, Part, spotAt, stance, stepRagdoll, type Around, type Build, type Ragdoll } from '../ragdoll';
 import { buildRunner, fitRig } from '../runner';
 import { inFloor, overFloor, rodsOf } from './octagonLook';
 
@@ -173,5 +174,32 @@ describe('rocked, and still on their feet', () => {
     expect(far).toBeGreaterThan(0.12);
     expect(jump).toBeLessThan(0.2);
     expect(end().y).toBeGreaterThan(1.3);
+  });
+});
+
+describe('a fighter on the canvas, with a hand in their own leg', () => {
+  // (ragdoll.ts's spots: a left hand, and the middle of a left thigh)
+  const [HAND, THIGH] = [19, 6];
+  const B: Build = { hip: [0.09, 0.93, 0], thigh: 0.42, shin: 0.42, waist: 0.12, shoulder: [0.19, 1.42, 0], upper: 0.28, fore: 0.25, neck: [0, 1.5, 0] };
+  const flat: Around = { floor: () => 0, wall: () => false, hulls: [], poles: [] };
+  const gap = (r: Ragdoll) => {
+    const [a, b] = [spotAt(r, HAND), spotAt(r, THIGH)];
+    return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) - a[3] - b[3];
+  };
+  /** The furthest it's let be put out of it in a frame (m): 10.9 cm as it is, and 17.2 with nothing holding it to GENTLY */
+  const OUT_BY = 0.13;
+  it('has it put out of it, and no faster than they are eased out of themselves: it is not thrown out', () => {
+    const s = stance();
+    s.y = B.hip[1];
+    // (the arm swung in across them, about the way they are facing: the hand is in the top of the thigh)
+    [s.turns[Part.ArmL * 4 + 2], s.turns[Part.ArmL * 4 + 3]] = [Math.sin(-0.1), Math.cos(-0.1)];
+    const r = letGo(B, 1, s, 0, 0, 0, 0.5);
+    r.whole = true;
+    const from = gap(r);
+    expect(from).toBeLessThan(0);
+    stepRagdoll(r, DT, flat);
+    const to = gap(r);
+    expect(to).toBeGreaterThan(0);
+    expect(to - from).toBeLessThan(OUT_BY);
   });
 });

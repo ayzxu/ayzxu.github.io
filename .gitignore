@@ -44,3 +44,6 @@ tools/world/cache
 
 # Built worlds (a repo of their own; this is a link to a local checkout)
 public/world-data
+
+# Fight night motion capture, as it was bought or lent: never the repo's to give away (tests/octagonClips.ts bakes what the game needs from it)
+tools/octagon/clips
