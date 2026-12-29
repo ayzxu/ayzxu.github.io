@@ -391,6 +391,11 @@ const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 /** Someone who can be hit: there, near enough up or down, and not off round on the Ferris wheel */
 const hittable = (w: Person, y: number) => w.far < 12 && !w.aloft && Math.abs(w.y + w.hop - y) < 1.5;
 
+/** A ragdoll, in the air or lying where they fell: still there to be hit (till they start to get up) */
+const loose = (w: Person) => !!w.limp && w.react !== Act.GetUp;
+/** Down on the ground, and left alone: gone over in one piece, or on their way up again */
+const lying = (w: Person) => floored(w) && !loose(w) && w.hop < 0.35;
+
 /** The middle of them, off the ground they're over (m) */
 const middle = (w: Person) => w.y + w.hop + (w.limp ? 0.2 : w.kind === 'sit' ? 0.6 : 0.95 * w.look.size);
 
@@ -402,7 +407,7 @@ function pickOut(s: PlayerState, m: Moves, way: number | null): Person | null {
   for (const w of people) {
     if (w.far > 12 || w.aloft) continue;
     const up = middle(w) - (s.y + m.high);
-    if (m.air ? Math.abs(up) > 2.6 || (floored(w) && w.hop < 0.35) : !hittable(w, s.y) || (floored(w) && w.hop < 0.35)) continue;
+    if (m.air ? Math.abs(up) > 2.6 || lying(w) : !hittable(w, s.y) || lying(w)) continue;
     const d = Math.hypot(w.x - s.x, w.z - s.z);
     if (d > (m.air ? AIR_TARGET : TARGET)) continue;
     const to = Math.atan2(-(w.x - s.x), -(w.z - s.z));
@@ -462,7 +467,7 @@ function aerial(s: PlayerState): Blow {
   let over = false;
   let under = false;
   for (const w of people) {
-    if (w.far > 6 || w.aloft || (floored(w) && w.hop < 0.35)) continue;
+    if (w.far > 6 || w.aloft || lying(w)) continue;
     const d = Math.hypot(w.x - s.x, w.z - s.z);
     const up = middle(w) - s.y;
     if (d < 1.7 && up > 1.75 && up < 4.5) over = true;
@@ -624,6 +629,8 @@ function land(s: PlayerState, w: Person) {
   const fz = -Math.cos(brawl.face) * sign;
   struck.add(w);
   const aloft = w.hop > 0.35 || !!w.limp;
+  // (lying there in a heap)
+  const prone = !!w.limp && w.hop < 0.35;
   // off the way it was thrown, and a bit the way they were from you (all of it, if it was thrown all round)
   const d = Math.hypot(w.x - s.x, w.z - s.z) || 1;
   const out = m.wide < 0 && d > 0.25 ? 2.4 : 0.6;
@@ -632,7 +639,7 @@ function land(s: PlayerState, w: Person) {
   const l = Math.hypot(dx, dz) || 1;
   dx /= l;
   dz /= l;
-  const y = m.air || aloft ? Math.max(w.y + w.hop + 0.2, Math.min(w.y + w.hop + 1.6 * w.look.size, s.y + m.high)) : w.y + w.hop + (w.kind === 'sit' ? 0.75 : m.high * w.look.size);
+  const y = prone ? w.y + w.hop + 0.25 : m.air || aloft ? Math.max(w.y + w.hop + 0.2, Math.min(w.y + w.hop + 1.6 * w.look.size, s.y + m.high)) : w.y + w.hop + (w.kind === 'sit' ? 0.75 : m.high * w.look.size);
   if (big && m.third && w.kind !== 'sit') {
     // (nor are they, with nothing left after it)
     big = enough(w, blow) || healthOf(w) <= TAKES_OUT[blow] * through(w);
@@ -646,7 +653,7 @@ function land(s: PlayerState, w: Person) {
     brawl.slow = Math.min(brawl.hold > 0 ? brawl.slow : 1, m.slow[0]);
     brawl.hold = Math.max(brawl.hold, m.slow[1]);
   } else slowFor(big || reeling || !m.send ? m.slow : [0.35, 0.03]);
-  if (fist && covers(w)) {
+  if (fist && !w.limp && covers(w)) {
     // off their arms: they saw it coming
     hit.dull = true;
     // (and there's an end to that: back to the start, and a moment before you can; a click's kept till then)
@@ -693,6 +700,12 @@ function land(s: PlayerState, w: Person) {
     cryOut(w, 9);
     brawl.nodV += real ? -0.5 : up < 0 ? -1 : 1.1;
     if (!real) brawl.punch = 1;
+  } else if (prone) {
+    // (where they lie: it jolts them along the ground a bit, and they're not up while you're at it)
+    const j = rush ? (blow === 'spun' ? 1 : 0.6) : blow === 'jab' ? 0.8 : blow === 'cross' ? 1.2 : 1.8;
+    const k = real ? 0.6 : 1;
+    off.push({ w, vx: dx * j * 1.5 * k, vz: dz * j * 1.5 * k, up: j * 1.5 * k });
+    sfx('punch', w.x, y, w.z, rush ? 0.55 : blow === 'jab' ? 0.7 : 0.9);
   } else if (aloft) {
     // (caught in it, and carried along)
     off.push({ w, vx: s.vx * 0.9 + dx * 0.8, vz: s.vz * 0.9 + dz * 0.8, up: 3.4 * tired });
@@ -824,8 +837,9 @@ function reachOut(s: PlayerState) {
     if (struck.has(w) || w.far > 12 || w.aloft || slipped(w)) continue;
     // (as high as it is: on the ground, whoever's on it too)
     if (m.air || s.airborne ? Math.abs(middle(w) - (s.y + m.high)) > (m.tall ?? 1.4) : !hittable(w, s.y)) continue;
-    // (down on the ground they're left alone, but not if they're still on the way there)
-    if (floored(w) && (!big || !w.limp || w.hop < 0.35)) continue;
+    // (down on the ground they're left alone, unless it's a ragdoll that's down there: that's hit for as long as you like)
+    // (in your own eyes nobody's juggled: on their way down it's only a kick that gets them, as it ever was)
+    if (floored(w) && (!loose(w) || (brawl.real && !big && w.hop >= 0.35))) continue;
     const dx = w.x - s.x;
     const dz = w.z - s.z;
     const d = Math.hypot(dx, dz);
