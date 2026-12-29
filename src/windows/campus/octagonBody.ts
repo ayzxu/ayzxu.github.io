@@ -122,6 +122,15 @@ export class Body {
   /** and how far that's going to be: the feet go there ahead of the rest of them */
   goX = 0;
   goZ = 0;
+  /** knocked off where they stand by this much (m, in the cage): all of them, and their feet go after it to catch them */
+  reelX = 0;
+  reelZ = 0;
+  /** not all there: how much of how their chest and their head are held is whatever's become of them (octagonActor.ts has a ragdoll of them
+      from the waist up), and how that has them: the chest against the hips, the head against the chest */
+  readonly loose = { much: 0, chest: new THREE.Quaternion(), head: new THREE.Quaternion() };
+  /** and how they'd be held if they were all there */
+  readonly qChestTold = new THREE.Quaternion();
+  readonly qHeadTold = new THREE.Quaternion();
   readonly feet: Two<Foot> = pair(() => new Foot());
   /** which of them have just come down */
   readonly trod: Two<boolean> = [false, false];
@@ -211,7 +220,8 @@ export class Body {
 
   /** Put somewhere, all at once, stood as `p` says */
   place(x: number, z: number, yaw: number, lead: 1 | -1, p: Pose = GUARD) {
-    Object.assign(this, { x, z, yaw, lead, vx: 0, vz: 0, carryX: 0, carryZ: 0, carryVX: 0, carryVZ: 0, goX: 0, goZ: 0, sink: 0, overX: 0, overZ: 0 });
+    Object.assign(this, { x, z, yaw, lead, vx: 0, vz: 0, carryX: 0, carryZ: 0, carryVX: 0, carryVZ: 0, goX: 0, goZ: 0, sink: 0, overX: 0, overZ: 0, reelX: 0, reelZ: 0 });
+    this.loose.much = 0;
     this.told.set(p);
     this.at.set(p);
     this.going.fill(0);
@@ -324,8 +334,8 @@ export class Body {
     const v = Math.hypot(this.vx, this.vz) * ahead;
     if (v > REACHES * leg) ahead *= (REACHES * leg) / v;
     return [
-      this.x + this.goX * much + c * sx + s * sz + Math.sin(yaw) * BALL * leg + this.vx * ahead,
-      this.z + this.goZ * much - s * sx + c * sz + Math.cos(yaw) * BALL * leg + this.vz * ahead,
+      this.x + this.reelX + this.goX * much + c * sx + s * sz + Math.sin(yaw) * BALL * leg + this.vx * ahead,
+      this.z + this.reelZ + this.goZ * much - s * sx + c * sz + Math.cos(yaw) * BALL * leg + this.vz * ahead,
       yaw,
     ];
   }
@@ -394,7 +404,12 @@ export class Body {
     const other = feet[first ? 0 : 1];
     const otherAir = at[this.isLead(first ? 0 : 1) ? C.FAir : C.BAir];
     const least = (this.quiet > 0.3 && speed < 0.3 ? SETTLE + 0.03 : STRAYED) + this.hold * 0.34;
-    if (most < least || otherAir > 0.4) return;
+    if (most < least) return;
+    if (otherAir > 0.4) {
+      // (on the one leg, with the other up: it's stood on. But one that's been left a long way behind is hopped up under them, not dragged)
+      if (most > HOPS && feet[first].k >= 1) this.stepNow(first, STEP * 0.6);
+      return;
+    }
     if (other.k >= 1 || (other.k > 0.62 && most > 0.24)) this.stepNow(first, STEP * clamp(1.12 - most * 0.5, 0.72, 1));
   }
 
@@ -412,9 +427,16 @@ export class Body {
     tipped(this.qHips, round, at[C.PPitch], lead * at[C.PRoll], lead * at[C.PYaw]);
     tipped(this.qChest, round, at[C.CPitch], lead * at[C.CRoll], lead * at[C.CYaw]);
     tipped(this.qHead, round, at[C.HPitch], lead * at[C.HRoll], lead * at[C.HYaw]);
+    this.qChestTold.copy(this.qChest);
+    this.qHeadTold.copy(this.qHead);
+    const { much } = this.loose;
+    if (much > 0) {
+      this.qChest.slerp(qa.copy(this.qHips).multiply(this.loose.chest), much);
+      this.qHead.slerp(qa.copy(this.qChest).multiply(this.loose.head), much);
+    }
     const [s, c] = [Math.sin(this.yaw), Math.cos(this.yaw)];
     const [px, pz] = [at[C.PX] * leg * lead, at[C.PZ] * leg];
-    this.hips.set(this.x + this.carryX + this.overX + c * px + s * pz, this.stood - at[C.PD] * leg - this.sink, this.z + this.carryZ + this.overZ - s * px + c * pz);
+    this.hips.set(this.x + this.carryX + this.overX + this.reelX + c * px + s * pz, this.stood - at[C.PD] * leg - this.sink, this.z + this.carryZ + this.overZ + this.reelZ - s * px + c * pz);
     this.hang();
   }
   private hang() {
@@ -450,9 +472,11 @@ export class Body {
     const tall = this.sh0[0].y + MIDDLE + WAIST - this.stood - TURNS;
     const k = this.arm;
     // (thinner toward the top and the bottom of it)
-    const w = smooth(-0.1, 0.06, a3.y) * (1 - smooth(tall - 0.03, tall + 0.1, a3.y));
+    // (and down as far as the hips, a bit narrower there)
+    const w = smooth(-0.34, -0.2, a3.y) * (1 - smooth(tall - 0.03, tall + 0.1, a3.y));
     if (w <= 0) return;
-    const [rx, rz, cz] = [0.215 * k, 0.185 * k, 0.03 * k];
+    const low = 1 - 0.14 * (1 - smooth(-0.12, 0.04, a3.y));
+    const [rx, rz, cz] = [0.215 * k * low, 0.185 * k * low, 0.03 * k];
     const [x, z] = [a3.x / rx, (a3.z - cz) / rz];
     if (x * x + z * z >= 1) return;
     // (out along a line from the far side of them, by the spine: a hand goes round its own side of them, or the front, and nothing's
@@ -479,8 +503,41 @@ export class Body {
     const far = a3.length();
     const more = clamp(far - L * 0.94, 0, 0.055);
     if (more > 0) S.addScaledVector(a3, (more / far) * smooth(0, 0.055, more));
-    this.bend.elbow[i] = twoBones(S, to, out, this.upper, this.fore, this.elbow[i], this.fist[i], this.qUpper[i], -1, b4.copy(this.sideOf.elbow[i]).applyQuaternion(this.qChest), this.round * ELBOWS);
+    const was = b6.copy(this.sideOf.elbow[i]).applyQuaternion(this.qChest);
+    const solve = (o: THREE.Vector3) => (this.bend.elbow[i] = twoBones(S, to, o, this.upper, this.fore, this.elbow[i], this.fist[i], this.qUpper[i], -1, b4.copy(was), this.round * ELBOWS));
+    solve(out);
+    // (and not with the forearm through their own ribs: the elbow's swung round, about the line from the shoulder to the hand, till it isn't)
+    const deep = this.inChest(i);
+    if (deep > 0.02) {
+      a5.subVectors(to, S).normalize();
+      let [best, at] = [deep, 0];
+      for (const turn of SWINGS) {
+        solve(a6.copy(out).applyAxisAngle(a5, turn));
+        const d = this.inChest(i);
+        if (d < best) [best, at] = [d, turn];
+        if (d <= 0.02) break;
+      }
+      solve(a6.copy(out).applyAxisAngle(a5, at));
+    }
     this.bend.roll[i] = this.at[this.isLead(i) ? C.LRoll : C.RRoll] * (i === 0 ? 1 : -1);
+  }
+
+  /** How far into their own chest an elbow, or the forearm past it, is (as a part of the way from the skin to the middle; 0, it isn't) */
+  inChest(i: 0 | 1): number {
+    qc.copy(this.qChest).invert();
+    const tall = this.sh0[0].y + MIDDLE + WAIST - this.stood - TURNS;
+    const k = this.arm;
+    let worst = 0;
+    for (const along of [0, 0.35, 0.65]) {
+      a3.lerpVectors(this.elbow[i], this.fist[i], along).sub(this.waist).applyQuaternion(qc);
+      const w = smooth(-0.34, -0.2, a3.y) * (1 - smooth(tall - 0.03, tall + 0.1, a3.y));
+      if (w <= 0) continue;
+      const low = 1 - 0.14 * (1 - smooth(-0.12, 0.04, a3.y));
+      // (in from the skin by as much as the arm's thick)
+      const [x, z] = [a3.x / (0.215 * k * low - 0.03), (a3.z - 0.03 * k) / (0.185 * k * low - 0.03)];
+      worst = Math.max(worst, (1 - Math.hypot(x, z)) * w);
+    }
+    return worst;
   }
 
   /** Where a foot's ankle is (up in the air, or over the ball of it on the canvas), which way the knee's out, and how the foot's turned */
@@ -705,6 +762,11 @@ const a1 = v3();
 const a2 = v3();
 const a3 = v3();
 const a4 = v3();
+const a5 = v3();
+const a6 = v3();
+const b6 = v3();
+/** How far round an elbow's tried, to be out of their ribs (rad) */
+const SWINGS = [0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.6, -1.6];
 const qa = new THREE.Quaternion();
 const qb = new THREE.Quaternion();
 const qc = new THREE.Quaternion();
@@ -715,6 +777,8 @@ const b3 = v3();
 const b4 = v3();
 const b5 = v3();
 const m4 = new THREE.Matrix4();
+/** How far the foot they're stood on is left behind, with the other up, before it's hopped after them (of a leg) */
+const HOPS = 0.42;
 /** How quickly an elbow and a knee can swing round from one side to another (rad/s) */
 const ELBOWS = 26;
 const KNEES = 22;

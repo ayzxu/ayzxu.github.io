@@ -10,12 +10,13 @@ import * as THREE from 'three';
 import { lieRig, stanceOfRig } from './fallRig';
 import { CAGE, keepIn, outside } from './octagon';
 import { Body } from './octagonBody';
+import { HOLDS, ON_ALL_FOURS, SITTING, toward, turnsOf } from './octagonFloor';
 import { BREAK, RISE } from './octagonGame';
 import { STRIKES, type Strike, type StrikeId, type Zone } from './octagonMoves';
-import { ALL_FOURS, ARMS_UP, BEATEN, C, CHANNELS, CHECK, CROUCHED, DUCK, EASY, FOLDED_OVER, GUARD, KNEELING, LOW, mix, ONE_KNEE, PULL, ROCKED, SAT, SAT_UP, SHELL, SLIP_BACK, SLIP_FRONT, smooth, SPENT, strikeAt, type Pose } from './octagonPose';
+import { ARMS_UP, BEATEN, C, CHANNELS, CHECK, CROUCHED, DUCK, EASY, FOLDED_OVER, GUARD, KNEELING, LOW, mix, ONE_KNEE, PULL, ROCKED, SAT, SHELL, SLIP_BACK, SLIP_FRONT, smooth, SPENT, strikeAt, type Pose } from './octagonPose';
 import { meet } from './octagonRules';
 import { fight, type Fighter, type FightEvent, type Landed } from './octagonState';
-import { letGo, lyingOf, Part, push, stance, stanceOf, stepRagdoll, tumble, type Around, type Ragdoll } from './ragdoll';
+import { drive, letGo, lyingOf, Part, PARTS, push, spotAt, stance, stanceOf, stepRagdoll, tumble, type Around, type Pole, type Ragdoll } from './ragdoll';
 import type { FigureRest, Rig } from './runner';
 
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
@@ -41,7 +42,16 @@ const DOWN_SHIN = { leg: 0.62, body: 0.68, head: 0.9 };
 const INSTEP = 1.13;
 
 /** What there is to fall on, and into */
-const ring: Around = { floor: () => 0, wall: (x, y, z) => y < CAGE.fence && outside(x, z).by > -0.02, hulls: [], poles: [] };
+const others: Pole[] = [];
+const ring: Around = { floor: () => 0, wall: (x, y, z) => y < CAGE.fence && outside(x, z).by > -0.02, hulls: [], poles: others };
+/** How big somebody stood there is, to somebody falling past them (m) */
+const STOOD = { r: 0.17, top: 1.5, soft: 0.06 };
+/** Their ankles, as the ragdoll has them (ragdoll.ts's spots) */
+const [ANKLE_L, ANKLE_R] = [11, 13];
+/** The furthest anybody's knocked off where the fight has them stood (m) */
+const REELS = 0.3;
+/** Getting up: on the canvas till here; over their feet by here; and from here it's their own body again (parts of the whole of it) */
+const GETS = { floor: 0.2, feet: 0.62, stood: 0.8 };
 
 /** Which part of whom a blow's to end on, and which way's out from there */
 const t1 = v3();
@@ -76,9 +86,28 @@ export class Actor {
   private layYaw = 0;
   /** on their back: they'll sit up, and facing the way their feet are; or on their front, and it's onto their hands and knees */
   private onBack = false;
-  /** how much of how they are's the ragdoll's (1: all of it), and how much was when they started getting up */
+  /** how much of how they are's the ragdoll's (1: all of it) */
   private limp = 1;
-  private upFrom = -1;
+  /** what they're making of it, down there: what their muscles are pulling toward; how they'd be stood, as the drawings have it (where their
+      hips and their ankles would be, and every joint); and which hand's the one they push up off */
+  private readonly drv = drive();
+  private readonly floor = new Float64Array(PARTS * 4);
+  private readonly kin = stance();
+  private readonly kinAnkle = [v3(), v3()];
+  private kinned = false;
+  private together = 0;
+  private readonly was = [v3(), v3(), v3()];
+  /** on their feet and not all there: a ragdoll of them from the waist up, hung on their hips, with only so much holding it to how they're
+      meant to be; what's hit it since it was last moved on; how loose they are (0 … 1), and how much of that's from the last thing
+      that caught them */
+  private soft: Ragdoll | null = null;
+  private readonly held = drive();
+  private readonly blows: [part: number, x: number, y: number, z: number][] = [];
+  private slack = 0;
+  private readonly limpArm = [0, 0];
+  private jarred = 0;
+  /** knocked off where they stand: how fast */
+  private readonly reel = { vx: 0, vz: 0 };
   private started = false;
   sat = false;
 
@@ -143,6 +172,22 @@ export class Actor {
     // the other: six times as much of it, from the least to the most)
     const k = 0.16 + 2.55 * p;
     Object.assign(this.caught, { zone: e.zone ?? 'head', much: smooth(0.12, 0.72, p), x: lx, z: lz, up: Math.max(0, dy) });
+    // (and what's left of them goes with it: the head first, the arms after, and their feet after all of that)
+    const hard = smooth(0.25, 0.9, p);
+    this.jarred = Math.max(this.jarred, 0.25 + 0.75 * hard);
+    const [fx, fz] = [Math.hypot(dx, dz) > 0.05 ? dx / Math.hypot(dx, dz) : 0, Math.hypot(dx, dz) > 0.05 ? dz / Math.hypot(dx, dz) : 0];
+    if (e.zone === 'head') {
+      this.blows.push([Part.Head, dx * 5.5 * p, dy * 3 * p, dz * 5.5 * p], [Part.Chest, dx * 1.3 * p, 0, dz * 1.3 * p]);
+      this.reel.vx += fx * 1.5 * hard;
+      this.reel.vz += fz * 1.5 * hard;
+    } else if (e.zone === 'body') {
+      this.blows.push([Part.Chest, dx * 2.2 * p, -0.6 * p, dz * 2.2 * p], [Part.Head, -dx * 1.5 * p, -1 * p, -dz * 1.5 * p]);
+      this.reel.vx += fx * 0.9 * hard;
+      this.reel.vz += fz * 0.9 * hard;
+    } else {
+      this.reel.vx += fx * 0.5 * hard;
+      this.reel.vz += fz * 0.5 * hard;
+    }
     if (e.zone === 'head') {
       body.push(C.HYaw, 13 * k * lx);
       body.push(C.HPitch, (10 * lz - 12 * dy) * k);
@@ -212,6 +257,9 @@ export class Actor {
     this.key = '';
     this.aim.n = -1;
     this.rocked = this.bodied = this.buckled = 0;
+    this.soft = null;
+    this.blows.length = 0;
+    this.slack = this.jarred = this.reel.vx = this.reel.vz = 0;
   }
 
   /** Where they stand, without the corners the fight's own sums have */
@@ -220,11 +268,11 @@ export class Actor {
     let [gx, gz, gyaw] = [f.x, f.z, f.yaw];
     if (f.act === 'rise' && this.started) {
       // (from the way they lay, round to the way they're to face)
-      const k = smooth(0.35, RISE * 0.9, f.t);
+      const k = smooth(RISE * 0.3, RISE * 0.92, f.t);
       gyaw = this.layYaw + wrap(f.yaw - this.layYaw) * k;
       if (f.lay) [gx, gz] = [f.lay.x + (f.x - f.lay.x) * k, f.lay.z + (f.z - f.lay.z) * k];
     } else if ((f.act === 'down' || f.act === 'out') && this.doll) {
-      const h = this.lying;
+      const h = f.lay ?? this.lying;
       [gx, gz, gyaw] = [h.x, h.z, this.layYaw];
     }
     // (put somewhere else, or stood up out of a heap with nothing in between: nobody's meant to have seen it)
@@ -267,7 +315,122 @@ export class Actor {
     const m = st ? STRIKES[st.id] : null;
     const coming = !!st && !!m && m.zone === 'leg' && !st.feint && st.landed !== 'missed' && f.block > 0.4 && f.low && st.t > m.hit * 0.25 && st.t < m.hit + 0.14;
     this.check = to(this.check, coming ? 1 : 0, 24, 9);
+    // how loose they are: rocked, or just caught with something, or with nothing left
+    this.jarred *= Math.exp(-dt * 2.6);
+    const striking = f.act === 'strike' && !f.strike?.feint;
+    const slack = !standing || f.act === 'wait' || f.act === 'won' || f.act === 'lost' ? 0 : clamp(Math.max(0.92 * this.rocked, 0.8 * this.jarred, 0.35 * this.bodied, 0.2 * this.spent) * (striking ? 0.45 : 1), 0, 1);
+    this.slack = standing ? to(this.slack, slack, 30, 7) : 0;
+    // (an arm with something to do's their own again, and quickly; and one that's up in the way of something is mostly)
+    const mine = striking ? STRIKES[f.strike!.id] : null;
+    for (const i of [0, 1] as const) {
+      const busy = mine && mine.limb === 'hand' && (mine.side === 'lead') === this.body.isLead(i);
+      this.limpArm[i] = standing ? to(this.limpArm[i], busy ? 0 : 1 - 0.75 * f.block, 12, 26) : 0;
+    }
+    this.stagger(f, dt, standing);
   }
+
+  /** Knocked off where they stand, and coming back to it: slowly, with their legs gone, and never quite getting there */
+  private stagger(f: Fighter, dt: number, standing: boolean) {
+    const { body, reel } = this;
+    if (dt <= 0) return;
+    if (!standing) {
+      body.reelX = body.reelZ = reel.vx = reel.vz = 0;
+      return;
+    }
+    const r = this.rocked;
+    const s = (hz: number, at = 0) => Math.sin(TAU * hz * this.clock + at + this.seed * 3);
+    const w = 7.5 - 4.6 * r;
+    const z = 0.85 - 0.45 * r;
+    // (the canvas tilting under them)
+    const [ax, az] = [r * (1.5 * s(0.47) + 0.9 * s(1.13, 2)), r * (1.5 * s(0.39, 1.3) + 0.9 * s(0.97, 4))];
+    const n = Math.max(1, Math.ceil(dt / 0.012));
+    const h = dt / n;
+    for (let k = 0; k < n; k++) {
+      reel.vx += (ax - w * w * body.reelX - 2 * z * w * reel.vx) * h;
+      reel.vz += (az - w * w * body.reelZ - 2 * z * w * reel.vz) * h;
+      body.reelX += reel.vx * h;
+      body.reelZ += reel.vz * h;
+    }
+    const far = Math.hypot(body.reelX, body.reelZ);
+    if (far > REELS) {
+      body.reelX *= REELS / far;
+      body.reelZ *= REELS / far;
+      const out = (reel.vx * body.reelX + reel.vz * body.reelZ) / (REELS * REELS);
+      if (out > 0) {
+        reel.vx -= body.reelX * out;
+        reel.vz -= body.reelZ * out;
+      }
+    }
+    void f;
+  }
+
+  /** From the waist up, as loose as they are: what's become of their chest, their head and their arms, with only so much holding them to
+      how they were told to be. Their hips are where their legs have them */
+  /** How much of a loose arm's let be loose: less, while that'd have it through them */
+  private free = [1, 1];
+  private sway(f: Fighter, dt: number) {
+    const { body, held, kin } = this;
+    const { rig } = body;
+    const much = this.slack;
+    if (much < 0.004) {
+      this.soft = null;
+      this.blows.length = 0;
+      body.loose.much = 0;
+      return;
+    }
+    stanceOfRig(rig, kin);
+    q1.copy(body.qHips).invert().multiply(body.qChestTold).toArray(kin.turns, Part.Chest * 4);
+    q1.copy(body.qChestTold).invert().multiply(body.qHeadTold).toArray(kin.turns, Part.Head * 4);
+    if (!this.soft) {
+      this.soft = letGo(body.build(), 1, kin, body.vx, 0, body.vz, this.seed % 1);
+      this.soft.drive = held;
+      held.upper = true;
+    }
+    const d = this.soft;
+    held.held = { x: kin.x, y: kin.y, z: kin.z, q: [kin.turns[0], kin.turns[1], kin.turns[2], kin.turns[3]] };
+    held.turns.set(kin.turns);
+    // (how hard they're held to it: hardly at all, with their legs gone, and the arms least of all)
+    const firm = (1 - much) ** 2;
+    held.pull[Part.Chest] = 420 + 1400 * firm;
+    held.pull[Part.Head] = 30 + 160 * firm;
+    held.pull[Part.ArmL] = held.pull[Part.ArmR] = 9 + 260 * firm;
+    held.pull[Part.ForeL] = held.pull[Part.ForeR] = 5 + 120 * firm;
+    held.drag = 5 + 10 * firm;
+    for (const [part, x, y, z] of this.blows) push(d, part, x, y, z);
+    this.blows.length = 0;
+    if (dt > 0) stepRagdoll(d, Math.min(dt, 0.05), ring);
+    stanceOf(d, this.lying);
+    const t = this.lying.turns;
+    body.loose.much = much;
+    body.loose.chest.fromArray(t, Part.Chest * 4);
+    body.loose.head.fromArray(t, Part.Head * 4);
+    // the chest and the head, as much theirs as they are; and the arms, but for one that's got something to do
+    q1.fromArray(kin.turns, Part.Chest * 4).slerp(body.loose.chest, much);
+    rig.spine.quaternion.copy(q1);
+    body.seatSpine();
+    q2.copy(body.qHips).multiply(q1);
+    q3.copy(body.qHeadTold).slerp(q4.copy(q2).multiply(body.loose.head), much);
+    rig.neck.quaternion.copy(q2.invert()).multiply(q3);
+    void f;
+    body.readBack();
+    for (const i of [0, 1] as const) {
+      // (somewhere between where it's hanging and where it's held can be through their own ribs, though neither is: it's let go of less,
+      // for as long as it would be, and eased back to it after)
+      const [sh, el] = [q3.copy(rig.shoulder[i].quaternion), q4.copy(rig.elbow[i].quaternion)];
+      for (const again of [false, true]) {
+        const k = much * this.limpArm[i] * this.free[i];
+        rig.shoulder[i].quaternion.copy(sh).slerp(q1.fromArray(t, (Part.ArmL + i) * 4), k);
+        rig.elbow[i].quaternion.copy(el).slerp(q1.fromArray(t, (Part.ForeL + i) * 4), k);
+        if (again) break;
+        body.readBack();
+        const deep = body.inChest(i);
+        if (deep > 0.02) this.free[i] *= Math.exp(-dt * 18 * smooth(0.02, 0.3, deep));
+        else this.free[i] += (1 - this.free[i]) * (1 - Math.exp(-dt * 3));
+      }
+    }
+    body.readBack();
+  }
+
 
   /** Into `want`: how they should look */
   private tell(f: Fighter) {
@@ -363,12 +526,11 @@ export class Actor {
       over = 0.55;
     } else if (act === 'down' || act === 'out') {
       // (getting it together: up as far as they can, as much as they've got)
-      mix(want, this.onBack ? SAT_UP : ALL_FOURS, 1);
+      // (what they'll be, once they're over their feet: octagonFloor.ts has what they are till then)
+      mix(want, this.onBack ? CROUCHED : ONE_KNEE, 1);
       over = 0.3;
     } else if (act === 'rise') {
-      const [a, b] = [smooth(0.36, 0.74, t), smooth(0.78, RISE, t)];
-      mix(want, this.onBack ? SAT_UP : ALL_FOURS, 1 - a);
-      mix(want, this.onBack ? CROUCHED : ONE_KNEE, a * (1 - b));
+      mix(want, this.onBack ? CROUCHED : ONE_KNEE, 1 - smooth(RISE * (GETS.feet - 0.1), RISE * 0.97, t));
       over = 0.2;
     } else if (act === 'taunt') {
       this.taunt(t, s);
@@ -398,15 +560,22 @@ export class Actor {
       key = `strike ${st.n}`;
       over = clamp(m.hit * 0.85, 0.12, 0.26);
       this.wentTo = this.heldBack(f);
-      strikeAt(st.id, this.wentTo, want);
+      // (one that's landed on something stops there: it's not swung on through them the way one that's missed is. It's still where it
+      // landed, mostly, till what's drawn of it's on its way home)
+      const solid = st.landed === 'clean' || st.landed === 'blocked' || st.landed === 'checked';
+      // (taken up over a few frames, as what it's hit gives: nothing stops dead)
+      const stuck = solid ? smooth(0, 0.07, st.t - m.hit) * (1 - smooth(0.16, 0.52, (st.t - m.hit) / (m.end - m.hit))) : 0;
+      strikeAt(st.id, this.wentTo, want, 1 - stuck);
+      if (stuck > 0) strikeAt(st.id, m.hit, want, stuck);
       if (st.load > 0) this.windUp(st, m, s);
     }
     // legs that aren't theirs any more: the knees knocking, the hips going one way and the head another
     if (r > 0.004) {
       const w = st ? 0.45 * r : r;
       mix(want, ROCKED, w * 0.9);
-      want[C.PX] += w * (0.11 * s(0.85) + 0.03 * s(2.1, 1));
-      want[C.PZ] += w * (0.08 * s(0.62, 2) - 0.03);
+      // (where they're knocked to, and their feet after them, is `stagger`'s; and from the waist up they're as loose as `sway` has them)
+      want[C.PX] += w * 0.03 * s(2.1, 1);
+      want[C.PZ] -= w * 0.03;
       // (and every so often they very nearly go)
       want[C.PD] += w * (0.036 * (1 + s(1.7, 1)) + 0.13 * Math.max(0, s(0.85, 1.9)) ** 3);
       want[C.PRoll] += w * 0.12 * s(0.85, 1.4);
@@ -422,11 +591,6 @@ export class Actor {
       want[C.RX] += w * 0.06 * s(0.75, 0.6);
       want[C.FKnee] += w * 0.6 * s(1.7);
       want[C.BKnee] += w * 0.55 * s(1.7, 2.5);
-      // (and the feet all over the place, trying to be under them)
-      want[C.FX] += w * 0.12 * s(0.9, 0.6);
-      want[C.FZ] += w * 0.13 * s(0.76, 1.9);
-      want[C.BX] += w * 0.13 * s(0.83, 3.4);
-      want[C.BZ] += w * 0.15 * s(0.7, 5);
     }
     if (b > 0.004) {
       mix(want, FOLDED_OVER, b * (st ? 0.35 : 0.85));
@@ -457,7 +621,7 @@ export class Actor {
     const s0 = st ? STRIKES[st.id] : null;
     const long = smooth(0.15, 0.3, this.aim.far);
     const [from, to] = [0.45 - 0.35 * long, 0.7 - 0.4 * long];
-    body.hold = st && s0 ? 1 - smooth(s0.hit + (s0.end - s0.hit) * from, s0.hit + (s0.end - s0.hit) * to, st.t) : r > 0.3 ? 0.12 : 0;
+    body.hold = st && s0 ? 1 - smooth(s0.hit + (s0.end - s0.hit) * from, s0.hit + (s0.end - s0.hit) * to, st.t) : 0;
     body.overFeet = st && s0 ? smooth(s0.hit, s0.hit + (s0.end - s0.hit) * 0.3, st.t) : 1;
   }
 
@@ -886,14 +1050,25 @@ export class Actor {
   private fall(f: Fighter, dt: number, foe: Actor | null) {
     const { body } = this;
     const floored = f.act === 'down' || f.act === 'out';
-    if (!floored) {
-      if (this.doll && (f.act !== 'rise' || f.t > 0.5)) this.doll = null;
+    if (!floored && !(f.act === 'rise' && this.doll)) {
+      this.doll = null;
       return;
     }
     if (!this.doll) {
-      body.write();
+      // (from however they were last seen: and what was loose of them's going on the way it was)
+      const soft = this.soft;
+      if (!soft) body.write();
       body.unhunch();
       const d = (this.doll = letGo(body.build(), 1, stanceOfRig(body.rig), body.vx * 0.5, 0, body.vz * 0.5, this.seed % 1));
+      d.whole = true;
+      if (soft) {
+        for (const i of [Part.Chest, Part.Head, Part.ArmL, Part.ArmR, Part.ForeL, Part.ForeR]) {
+          const [to, from] = [d.bodies[i], soft.bodies[i]];
+          Object.assign(to, { vx: from.vx * 0.6, vy: from.vy * 0.6, vz: from.vz * 0.6, wx: from.wx * 0.6, wy: from.wy * 0.6, wz: from.wz * 0.6 });
+        }
+      }
+      this.soft = null;
+      this.blows.length = 0;
       const e = [...fight.events].reverse().find((k) => k.kind === 'land' && k.on === f.who && k.landed === 'clean');
       const p = 0.55 + 0.6 * clamp(e?.power ?? 0.7, 0, 1);
       const out = f.act === 'out';
@@ -927,21 +1102,86 @@ export class Actor {
       }
       f.lay = null;
       this.limp = 1;
+      this.together = 0;
+      this.kinned = false;
       stanceOf(d, this.lying);
     }
     const d = this.doll;
+    this.pull(f, d, dt);
+    // (whoever's stood there's in the way of them)
+    others.length = 0;
+    if (foe && !foe.doll) others.push({ x: foe.body.hips.x, z: foe.body.hips.z, ...STOOD });
+    if (f.act !== 'rise') others.push({ x: fight.ref.x, z: fight.ref.z, ...STOOD });
     if (dt > 0) stepRagdoll(d, dt, ring);
     stanceOf(d, this.lying);
-    const l = lyingOf(d);
-    // (made up their mind which by the time they're down, and stuck to)
-    if (!f.lay) this.onBack = l.back > 0;
-    this.layYaw = this.onBack ? Math.atan2(-l.hx, -l.hz) : Math.atan2(l.hx, l.hz);
-    // (still enough to say where; and the way they'll be facing once they're up is at the other one)
+    if (f.act === 'rise') return;
+    // (made up their mind which way up they are by the time they're down, and stuck to; and which way they lie's as it was when they began to
+    // do something about it)
+    if (this.together < 0.02) {
+      const l = lyingOf(d);
+      if (!f.lay) this.onBack = l.back > 0;
+      this.layYaw = this.onBack ? Math.atan2(-l.hx, -l.hz) : Math.atan2(l.hx, l.hz);
+    }
+    // (still enough to say where they'll stand: sat up, that's toward their feet. And the way they'll be facing once they're up is at the
+    // other one)
     if (f.lay || d.settled || (d.grounded && f.t > 0.95)) {
-      const [x, z] = keepIn(this.lying.x, this.lying.z, 0.5);
+      const ahead = this.onBack ? 0.3 * this.body.leg : 0;
+      const [x, z] = keepIn(this.lying.x + Math.sin(this.layYaw) * ahead, this.lying.z + Math.cos(this.layYaw) * ahead, 0.5);
       const o = fight.fighters[f.who ? 0 : 1];
       if (!f.lay || Math.hypot(f.lay.x - x, f.lay.z - z) > 0.04) f.lay = { x, z, yaw: Math.atan2(o.x - x, o.z - z) };
       else f.lay.yaw = Math.atan2(o.x - x, o.z - z);
+    }
+  }
+
+  /** What they're trying to do about it, down there: nothing, out cold; as much as they've got together, counted over; and getting up, all
+      of it, and onto their feet */
+  /** How far they'd got themselves together on the canvas, before they began to get up off it */
+  private ready = 0;
+  private pull(f: Fighter, d: Ragdoll, dt: number) {
+    const rising = f.act === 'rise';
+    const goal = rising ? 1 : f.act === 'down' && d.grounded > 0.25 ? smooth(0.04, 0.85, f.rising) : 0;
+    this.together += (goal - this.together) * (1 - Math.exp(-dt * (rising ? 9 : 5)));
+    const much = this.together;
+    if (much < 0.004) {
+      d.drive = null;
+      return;
+    }
+    const { drv, floor, kin, body } = this;
+    d.drive = drv;
+    turnsOf(this.onBack ? SITTING : ON_ALL_FOURS, this.layYaw, this.seed % 0.2 < 0.1, floor);
+    drv.turns.set(floor);
+    // (onto their feet: toward how they'd be stood, and their hips and their feet brought, from where they were on the canvas, to where those
+    // would be: the feet in under them as their weight comes forward and up over those)
+    const from = this.was;
+    // (somebody who's sat up already, or on their hands and knees, has done the first of it: they're straight on to their feet)
+    if (!rising) this.ready = much;
+    const begun = RISE * GETS.floor * (1 - 0.8 * this.ready);
+    if (!rising || f.t <= begun || !this.kinned) {
+      from[0].set(this.lying.x, this.lying.y, this.lying.z);
+      [ANKLE_L, ANKLE_R].forEach((spot, i) => from[1 + i].fromArray(spotAt(d, spot)));
+    }
+    const feet = rising && this.kinned ? smooth(begun, RISE * GETS.feet, f.t) : 0;
+    if (feet > 0) toward(drv.turns, kin.turns, feet);
+    const firm = much * much * (0.55 + 0.45 * feet);
+    for (let i = 0; i < PARTS; i++) drv.pull[i] = HOLDS[i] * firm * (i === 0 ? 1 + 2 * feet : 1);
+    drv.drag = 6 + 14 * much;
+    // (they've only so much in them, down there: it's got to, not sprung to. All of it, by the time it's their feet they're finding)
+    drv.most = 0.35 + 1.2 * feet;
+    drv.ties.length = 0;
+    if (feet > 0) {
+      const k = smooth(0, 0.12, feet);
+      // (forward before up: nobody gets off the canvas with their weight behind their feet. And from their knees it's a foot at a time:
+      // the one that'll be in front's brought through and put down, and they're up over it as the other comes after)
+      const [sy, cy] = [Math.sin(body.yaw), Math.cos(body.yaw)];
+      const ahead = (i: 0 | 1) => this.kinAnkle[i].x * sy + this.kinAnkle[i].z * cy;
+      const first = this.onBack ? -1 : ahead(0) > ahead(1) ? 0 : 1;
+      const to = (part: number, y: number, a: THREE.Vector3, b: { x: number; y: number; z: number }, stiff: number, along: number, up: number, lift = 0) =>
+        drv.ties.push({ part, x: 0, y, z: 0, tx: a.x + (b.x - a.x) * along, ty: a.y + (b.y - a.y) * up + lift, tz: a.z + (b.z - a.z) * along, k: stiff * k });
+      to(Part.Hips, 0, from[0], kin, 30000, feet, this.onBack ? feet * feet : feet * feet * feet);
+      for (const i of [0, 1] as const) {
+        const by = first === -1 ? feet : i === first ? smooth(0, 0.6, feet) : smooth(0.4, 1, feet);
+        to(i ? Part.ShinR : Part.ShinL, -body.shin, from[1 + i], this.kinAnkle[i], 16000, by, by, first === -1 ? 0 : 0.07 * Math.sin(Math.PI * by));
+      }
     }
   }
 
@@ -950,23 +1190,21 @@ export class Actor {
     const { body } = this;
     if (!this.doll) {
       body.write();
+      this.sway(f, dt);
       return;
     }
-    // some of how they lie, and some of what they're making of it
-    if (f.act === 'rise') {
-      // (from however far up they'd got)
-      if (f.t <= dt * 1.5 || this.upFrom < 0) this.upFrom = this.limp;
-      this.limp = this.upFrom * (1 - smooth(0, 0.5, f.t));
-    } else {
-      this.upFrom = -1;
-      const to = f.act === 'down' && this.doll.settled ? 1 - 0.55 * smooth(0.25, 1, f.rising) : 1;
-      this.limp += (to - this.limp) * (1 - Math.exp(-dt * 4));
-    }
+    this.soft = null;
+    body.loose.much = 0;
+    // they're the ragdoll's, all of them, till they're as good as stood: and then their own again
+    this.limp = f.act === 'rise' ? 1 - smooth(RISE * GETS.stood, RISE * 0.985, f.t) : 1;
     const k = this.limp > 0.9995 ? 1 : this.limp;
-    // (sat back, or on their knees, over where they lay: their hips are where they were)
-    if (k < 1) body.solve();
+    body.solve();
     body.write();
     body.unhunch();
+    // (how they'd be stood, for them to be getting to)
+    stanceOfRig(body.rig, this.kin);
+    for (const i of [0, 1]) this.kinAnkle[i].copy(body.ankle[i]);
+    this.kinned = true;
     lieRig(body.rig, this.lying, k);
     body.seatSpine();
     body.readBack();
@@ -980,6 +1218,7 @@ export function drawPair(actors: readonly [Actor, Actor], dt: number) {
   const [a, b] = fight.fighters;
   actors[0].think(a, dt, actors[1]);
   actors[1].think(b, dt, actors[0]);
+  between(actors, dt, a.act === 'strike' || b.act === 'strike');
   // (arms and legs where they'd be, both of them, before either's put anywhere on the other; and whoever's hitting goes last)
   actors[0].body.solve();
   actors[1].body.solve();
@@ -988,10 +1227,50 @@ export function drawPair(actors: readonly [Actor, Actor], dt: number) {
   actors[1].write(b, dt);
 }
 
+/** How far off where they stand one's pushed by the other being there (m) */
+const SHOVED = 0.15;
+
+/** Never in the same place: the fight keeps where they stand apart, and this keeps what's drawn of them apart, however far each has leant
+    or lunged or been knocked from there. Each gives way by half of it, the way they'd be knocked */
+function between(actors: readonly [Actor, Actor], dt: number, close = false) {
+  const [p, q] = [actors[0].body, actors[1].body];
+  if (actors[0].doll || actors[1].doll || dt <= 0) return;
+  let [most, nx, nz] = [0, 0, 0];
+  const knees = ([0, 1] as const).flatMap((i) => ([0, 1] as const).map((j) => [p.knee[i], q.knee[j], 0.16, 0.25] as const));
+  for (const [a, b, least, tall] of [[p.hips, q.hips, 0.4, 0.4], [p.neck, q.neck, 0.3, 0.26], [p.waist, q.waist, 0.38, 0.4], ...knees] as const) {
+    if (Math.abs(a.y - b.y) > tall) continue;
+    const [dx, dz] = [b.x - a.x, b.z - a.z];
+    const d = Math.hypot(dx, dz);
+    // (one of them's stepped in to hit: that's as near as it's drawn to be, and they're let nearer for it)
+    const by = least * (close ? 0.85 : 1) * (p.leg + q.leg) * 0.5 - d;
+    if (by > most && d > 1e-4) [most, nx, nz] = [by, dx / d, dz / d];
+  }
+  if (most <= 0) return;
+  // (most of the way at once: it's not much, and it's never let build up)
+  const by = Math.min(0.5 * most, 0.2) * (1 - Math.exp(-dt * 40));
+  // (and no further off their feet for it than a lean: it's a foot that'd be dragged, past that)
+  for (const [body, way] of [[p, -1], [q, 1]] as const) {
+    const most = Math.max(SHOVED, Math.hypot(body.reelX, body.reelZ));
+    body.reelX += nx * by * way;
+    body.reelZ += nz * by * way;
+    const far = Math.hypot(body.reelX, body.reelZ);
+    if (far > most) {
+      body.reelX *= most / far;
+      body.reelZ *= most / far;
+    }
+  }
+  p.trunk();
+  q.trunk();
+}
+
 const UP = new THREE.Vector3(0, 1, 0);
 const NONE = v3();
 const out = v3();
 const keep: Pose = new Float64Array(CHANNELS);
+const q1 = new THREE.Quaternion();
+const q2 = new THREE.Quaternion();
+const q3 = new THREE.Quaternion();
+const q4 = new THREE.Quaternion();
 
 /** The leg a kick at the legs meets: the one in front, unless it's gone round behind them */
 function kicked(b: Body, from: Body): 0 | 1 {

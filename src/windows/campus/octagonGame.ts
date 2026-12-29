@@ -68,7 +68,7 @@ export const TEN = 10;
 const NOT_BEFORE = 4;
 /** Down and straight up again: how long down, and how long getting up is, either way (s) */
 const BOUNCE = 1.15;
-export const RISE = 1.25;
+export const RISE = 1.9;
 /** Where each of them starts from (m from the middle), and sits between rounds */
 const MARK = 1.5;
 const STOOL = 3.35;

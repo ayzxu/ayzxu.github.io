@@ -83,7 +83,7 @@ export type Hull = {
   reach: number;
 };
 /** Something round and upright: a trunk, a lamp post */
-export type Pole = { x: number; z: number; r: number; top: number };
+export type Pole = { x: number; z: number; r: number; top: number; /** not as hard as all that: how much of the way out of it they're put in a small step (somebody stood there) */ soft?: number };
 
 /** What there is to land on and run into */
 export type Around = {
@@ -188,7 +188,37 @@ export type Ragdoll = {
   thud: number;
   /** come to rest */
   settled: boolean;
+  /** somebody's got hold of them, or they've got hold of themselves: what they're pulled toward, if anything (it's instead of how anyone falls) */
+  drive: Drive | null;
+  /** looked at closely, the whole time (a fighter on the canvas): kept out of themselves as carefully as somebody driven is */
+  whole: boolean;
 };
+
+/** A string on a part: from a place on it (from its joint, in its own space) to somewhere, pulling this hard (N/m) */
+export type Tie = { part: number; x: number; y: number; z: number; tx: number; ty: number; tz: number; k: number };
+/** What a body's pulled toward by its own muscles, and by whatever's holding it up */
+export type Drive = {
+  /** how each part's to be held against the one it hangs from (a Stance's turns; the hips' is which way they're to face, in the world), and
+      how hard each is pulled to it (N·m a radian; 0, it isn't) */
+  turns: Float64Array;
+  pull: Float64Array;
+  ties: Tie[];
+  /** the hips put where they're told and nowhere else (`at`: where their joint is and how they're turned; they get there over the step) */
+  held: { x: number; y: number; z: number; q: [number, number, number, number] } | null;
+  /** from the waist up only: the legs are somebody else's business, and nothing's touched */
+  upper: boolean;
+  /** how much what one part does drags the next with it (a second), over what there is anyway */
+  drag: number;
+  /** as far off as a muscle pulls any harder for (rad): past it, it's doing all it can, and they're not flung to where they're told */
+  most: number;
+};
+export const drive = (): Drive => {
+  const turns = new Float64Array(PARTS * 4);
+  for (let i = 0; i < PARTS; i++) turns[i * 4 + 3] = 1;
+  return { turns, pull: new Float64Array(PARTS), ties: [], held: null, upper: false, drag: 0, most: Infinity };
+};
+/** The legs */
+const LOWER = [false, false, false, true, true, true, true, true, true, false, false, false, false];
 
 const GRAVITY = 9.81;
 /** A small step, and the most a frame's cut into */
@@ -392,6 +422,16 @@ const APART: [number, number][] = [
   [SPOT.kneeL, SPOT.shoulderL],
   [SPOT.kneeR, SPOT.shoulderR],
 ];
+/** and, for somebody who's holding themselves up, an arm kept off their own shoulders too */
+const APART_HELD: [number, number][] = [
+  [SPOT.handL, SPOT.shoulderL],
+  [SPOT.handR, SPOT.shoulderR],
+  [SPOT.elbowL, SPOT.shoulderR],
+  [SPOT.elbowR, SPOT.shoulderL],
+  // (and somebody folded up on their knees is lying on their thighs, not in them)
+  [SPOT.thighL, SPOT.belly],
+  [SPOT.thighR, SPOT.belly],
+];
 
 /* --- Put together ------------------------------------------------------------------------ */
 
@@ -530,7 +570,7 @@ export function letGo(build: Build, size: number, from: Stance, vx: number, vy: 
     const b = bodies[part];
     return { part, x: x * size - b.cx, y: y * size - b.cy, z: z * size - b.cz, r: r * size, nx: 0, ny: 1, nz: 0, d: -Infinity, walled: false, mx: 0, mz: 0, md: 0 };
   });
-  return { bodies, spots, build, size, t: 0, grounded: 0, still: 0, tone: 1, seed, thud: 0, settled: false };
+  return { bodies, spots, build, size, t: 0, grounded: 0, still: 0, tone: 1, seed, thud: 0, settled: false, drive: null, whole: false };
 }
 
 /** Where they are and how they're lying, into `out` */
@@ -814,6 +854,19 @@ function limit(r: Ragdoll, i: number, h: number, firm: number) {
   }
   // the muscles: toward how anyone falls, and thrashing about it; and down,
   // easing out of the heap
+  const d = r.drive;
+  if (d) {
+    const k = i * 4;
+    const pull = d.pull[i];
+    if (pull <= 0.01) return;
+    qmul(Q, a.qx, a.qy, a.qz, a.qw, d.turns[k], d.turns[k + 1], d.turns[k + 2], d.turns[k + 3]);
+    qmul(Q, Q[0], Q[1], Q[2], Q[3], -b.qx, -b.qy, -b.qz, b.qw);
+    const s = Q[3] < 0 ? -2 : 2;
+    const [ex, ey, ez] = [Q[0] * s, Q[1] * s, Q[2] * s];
+    const e = Math.sqrt(ex * ex + ey * ey + ez * ez);
+    if (e > 1e-5) twistApart(a, b, ex / e, ey / e, ez / e, -Math.min(e, d.most), 1 / (pull * h * h));
+    return;
+  }
   const w = r.t * (6.5 + 1.5 * Math.sin(i * 2.1)) + r.seed * 40 + i * 1.9;
   const t = r.tone;
   const rx = j.lie[0] + (j.to[0] + j.thrash * Math.sin(w) - j.lie[0]) * t;
@@ -862,6 +915,46 @@ function apart(r: Ragdoll, i: number, k: number) {
   shove(b, bx, by, bz, -dx * p, -dy * p, -dz * p);
 }
 
+/** A forearm kept out of their own ribs, for somebody holding themselves up: the whole length of it, elbow to glove, off the length of
+    their chest (the spots alone leave the middle of both open, and an arm that's swinging finds it) */
+function ribs(r: Ragdoll, hand: number) {
+  const s = r.spots[hand];
+  const lo = r.spots[SPOT.belly];
+  const hi = r.spots[SPOT.shoulderL];
+  const a = r.bodies[s.part];
+  const b = r.bodies[lo.part];
+  // (the forearm, from its elbow; and the chest, from its belly to between its shoulders: both as they lie)
+  let v = turn(a, s.x, s.y, s.z);
+  const [ux, uy, uz] = [v.x, v.y, v.z];
+  v = turn(b, lo.x, lo.y, lo.z);
+  const [cx, cy, cz] = [v.x, v.y, v.z];
+  v = turn(b, 0, hi.y, hi.z);
+  const [wx, wy, wz] = [v.x - cx, v.y - cy, v.z - cz];
+  const [ox, oy, oz] = [a.x - b.x - cx, a.y - b.y - cy, a.z - b.z - cz];
+  // (the nearest the two lines come)
+  const [uu, ww, uw, uo, wo] = [ux * ux + uy * uy + uz * uz, wx * wx + wy * wy + wz * wz, ux * wx + uy * wy + uz * wz, ux * ox + uy * oy + uz * oz, wx * ox + wy * oy + wz * oz];
+  const den = uu * ww - uw * uw;
+  let t = den > 1e-9 ? Math.min(1, Math.max(0, (uw * wo - uo * ww) / den)) : 0;
+  const k = Math.min(1, Math.max(0, (wo + t * uw) / ww));
+  t = Math.min(1, Math.max(0, (k * uw - uo) / uu));
+  const [ax, ay, az] = [ux * t, uy * t, uz * t];
+  const [bx, by, bz] = [cx + wx * k, cy + wy * k, cz + wz * k];
+  let dx = a.x + ax - b.x - bx;
+  let dy = a.y + ay - b.y - by;
+  let dz = a.z + az - b.z - bz;
+  const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+  const need = s.r + RIBS;
+  if (d >= need || d < 1e-5) return;
+  dx /= d;
+  dy /= d;
+  dz /= d;
+  const p = ((need - d) * 0.3) / (gives(a, ax, ay, az, dx, dy, dz) + gives(b, bx, by, bz, dx, dy, dz));
+  shove(a, ax, ay, az, dx * p, dy * p, dz * p);
+  shove(b, bx, by, bz, -dx * p, -dy * p, -dz * p);
+}
+/** How far out from the middle of them their ribs are (m) */
+const RIBS = 0.125;
+
 /** A spot against something with flat sides: out by the nearest of them */
 function against(r: Ragdoll, s: Spot, o: Hull, back: number, h: number) {
   const b = r.bodies[s.part];
@@ -897,16 +990,77 @@ function round(r: Ragdoll, s: Spot, o: Pole, h: number) {
   const d = Math.sqrt(dx * dx + dz * dz);
   const need = o.r + s.r;
   if (d >= need || d < 1e-5) return;
-  outOf(r, s, dx / d, 0, dz / d, need - d, h, 0, 0, 0.4, 0.2);
+  outOf(r, s, dx / d, 0, dz / d, (need - d) * (o.soft ?? 1), h, 0, 0, 0.4, 0.2);
+}
+
+/** The hips turned toward the way they're told to face */
+function face(r: Ragdoll, d: Drive, h: number) {
+  const pull = d.pull[0];
+  if (pull <= 0.01) return;
+  const b = r.bodies[0];
+  qmul(Q, d.turns[0], d.turns[1], d.turns[2], d.turns[3], -b.qx, -b.qy, -b.qz, b.qw);
+  const s = Q[3] < 0 ? -2 : 2;
+  const [ex, ey, ez] = [Q[0] * s, Q[1] * s, Q[2] * s];
+  const e = Math.sqrt(ex * ex + ey * ey + ez * ez);
+  if (e < 1e-5) return;
+  const [nx, ny, nz] = [ex / e, ey / e, ez / e];
+  const v = heft(b, nx, ny, nz);
+  const [vx, vy, vz] = [v.x, v.y, v.z];
+  const l = Math.min(e, d.most) / (nx * vx + ny * vy + nz * vz + 1 / (pull * h * h));
+  spinBy(b, vx * l, vy * l, vz * l);
+}
+
+/** A string, pulled in */
+function tie(r: Ragdoll, t: Tie, h: number) {
+  if (t.k <= 0) return;
+  const b = r.bodies[t.part];
+  const v = turn(b, t.x - b.cx, t.y - b.cy, t.z - b.cz);
+  const [rx, ry, rz] = [v.x, v.y, v.z];
+  let dx = b.x + rx - t.tx;
+  let dy = b.y + ry - t.ty;
+  let dz = b.z + rz - t.tz;
+  const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+  if (d < 1e-7) return;
+  dx /= d;
+  dy /= d;
+  dz /= d;
+  const p = d / (gives(b, rx, ry, rz, dx, dy, dz) + 1 / (t.k * h * h));
+  shove(b, rx, ry, rz, -dx * p, -dy * p, -dz * p);
+}
+
+/** Held hips: how fast they've to go to be where they're told by the end of the step, and nothing else moves them */
+function hold(r: Ragdoll, d: Drive, dt: number) {
+  const at = d.held!;
+  const b = r.bodies[0];
+  b.im = b.ix = b.iy = b.iz = 0;
+  qmul(Q, at.q[0], at.q[1], at.q[2], at.q[3], -b.qx, -b.qy, -b.qz, b.qw);
+  const s = (Q[3] < 0 ? -2 : 2) / dt;
+  b.wx = Q[0] * s;
+  b.wy = Q[1] * s;
+  b.wz = Q[2] * s;
+  // (its weight's not at its joint: where that'll be, turned as it's to be)
+  const [qx, qy, qz, qw] = [b.qx, b.qy, b.qz, b.qw];
+  [b.qx, b.qy, b.qz, b.qw] = at.q;
+  const v = turn(b, b.cx, b.cy, b.cz);
+  const [tx, ty, tz] = [at.x + v.x, at.y + v.y, at.z + v.z];
+  [b.qx, b.qy, b.qz, b.qw] = [qx, qy, qz, qw];
+  b.vx = (tx - b.x) / dt;
+  b.vy = (ty - b.y) / dt;
+  b.vz = (tz - b.z) / dt;
 }
 
 /** On by dt */
 export function stepRagdoll(r: Ragdoll, dt: number, around: Around) {
   r.thud = 0;
+  const d = r.drive;
+  if (d) r.settled = false;
   if (r.settled || dt <= 0) return;
   const steps = Math.min(MOST_STEPS, Math.max(1, Math.ceil(dt / SMALL - 1e-6)));
   const h = dt / steps;
-  feel(r, around, dt);
+  const upper = !!d?.upper;
+  const held = !!d?.held;
+  if (!upper) feel(r, around, dt);
+  if (held) hold(r, d!, dt);
   const { bodies, spots } = r;
   let onGround = false;
   for (let n = 0; n < steps; n++) {
@@ -918,7 +1072,9 @@ export function stepRagdoll(r: Ragdoll, dt: number, around: Around) {
     // (rolling about on the ground wears off; through the air hardly)
     const slow = Math.exp(-h * (0.02 + (r.grounded > 0 ? 0.8 : 0) + 3.5 * Math.max(0, r.grounded - LONG_ENOUGH)));
     const calm = Math.exp(-h * (0.25 + (r.grounded > 0 ? 2.2 : 0) + 7 * Math.max(0, r.grounded - LONG_ENOUGH)));
-    for (const b of bodies) {
+    for (let i = 0; i < PARTS; i++) {
+      const b = bodies[i];
+      if (upper && LOWER[i]) continue;
       b.px = b.x;
       b.py = b.y;
       b.pz = b.z;
@@ -926,6 +1082,13 @@ export function stepRagdoll(r: Ragdoll, dt: number, around: Around) {
       b.oy = b.qy;
       b.oz = b.qz;
       b.ow = b.qw;
+      if (held && i === 0) {
+        b.x += b.vx * h;
+        b.y += b.vy * h;
+        b.z += b.vz * h;
+        spinBy(b, b.wx * h, b.wy * h, b.wz * h);
+        continue;
+      }
       b.vy -= GRAVITY * h;
       b.vx *= slow;
       b.vy *= slow;
@@ -951,14 +1114,24 @@ export function stepRagdoll(r: Ragdoll, dt: number, around: Around) {
       spinBy(b, b.wx * h, b.wy * h, b.wz * h);
     }
 
-    for (let i = 1; i < PARTS; i++) limit(r, i, h, firm);
-    for (const [i, k] of APART) apart(r, i, k);
-    for (let i = 1; i < PARTS; i++) pin(r, i);
-    for (let i = PARTS - 1; i > 0; i--) pin(r, i);
+    for (let i = 1; i < PARTS; i++) if (!(upper && LOWER[i])) limit(r, i, h, firm);
+    if (d) {
+      if (!held) face(r, d, h);
+      for (const t of d.ties) tie(r, t, h);
+    }
+    for (const [i, k] of APART) if (!(upper && (LOWER[spots[i].part] || LOWER[spots[k].part]))) apart(r, i, k);
+    if (d || r.whole) {
+      for (const [i, k] of APART_HELD) if (!(upper && (LOWER[spots[i].part] || LOWER[spots[k].part]))) apart(r, i, k);
+      ribs(r, SPOT.handL);
+      ribs(r, SPOT.handR);
+    }
+    for (let i = 1; i < PARTS; i++) if (!(upper && LOWER[i])) pin(r, i);
+    for (let i = PARTS - 1; i > 0; i--) if (!(upper && LOWER[i])) pin(r, i);
 
     const back = dt - (n + 1) * h;
     let down = false;
     for (const s of spots) {
+      if (upper || (held && s.part === 0)) break;
       const b = bodies[s.part];
       const v = turn(b, s.x, s.y, s.z);
       const x = b.x + v.x;
@@ -979,7 +1152,9 @@ export function stepRagdoll(r: Ragdoll, dt: number, around: Around) {
     if (down) onGround = true;
 
     // the speeds, from where everything ended up
-    for (const b of bodies) {
+    for (let i = 0; i < PARTS; i++) {
+      const b = bodies[i];
+      if ((upper && LOWER[i]) || (held && i === 0)) continue;
       b.vx = (b.x - b.px) / h;
       b.vy = (b.y - b.py) / h;
       b.vz = (b.z - b.pz) / h;
@@ -1017,8 +1192,9 @@ export function stepRagdoll(r: Ragdoll, dt: number, around: Around) {
       kick(b, rx, ry, rz, -ux * hold, -uy * hold, -uz * hold);
     }
     // the joints aren't oiled: what one part does the next is dragged into
-    const drag = Math.min(0.5, h * (r.grounded > 0 ? 9 : 4));
+    const drag = Math.min(0.5, h * ((r.grounded > 0 ? 9 : 4) + (d ? d.drag : 0)));
     for (let i = 1; i < PARTS; i++) {
+      if (upper && LOWER[i]) continue;
       const b = bodies[i];
       const a = bodies[PARENT[i]];
       const dx = b.wx - a.wx;
@@ -1045,6 +1221,17 @@ export function stepRagdoll(r: Ragdoll, dt: number, around: Around) {
     if (down) r.grounded += h;
   }
 
+  if (held) {
+    // (and there exactly, whatever the small steps made of it)
+    const at = d!.held!;
+    const b = bodies[0];
+    [b.qx, b.qy, b.qz, b.qw] = at.q;
+    const v = turn(b, b.cx, b.cy, b.cz);
+    b.x = at.x + v.x;
+    b.y = at.y + v.y;
+    b.z = at.z + v.z;
+  }
+  if (d) return;
   // slack once they've come down hard, or been down a moment
   const slack = r.thud > 2.5 ? 0.25 : onGround ? Math.max(0, r.tone - dt * 1.6) : r.tone;
   r.tone = Math.min(r.tone, slack);

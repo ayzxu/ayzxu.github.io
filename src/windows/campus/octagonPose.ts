@@ -140,7 +140,7 @@ export const ALL_FOURS: Part = {
   [C.FX]: 0.12, [C.FZ]: -0.52, [C.FYaw]: 0, [C.FHeel]: 1.25, [C.BX]: -0.12, [C.BZ]: -0.52, [C.BYaw]: 0, [C.BHeel]: 1.25,
 };
 export const ONE_KNEE: Part = {
-  [C.PD]: 0.45, [C.PZ]: -0.04, [C.PYaw]: -0.1, [C.PPitch]: 0.3, [C.CYaw]: -0.15, [C.CPitch]: 0.6, [C.HYaw]: 0, [C.HPitch]: 0.3,
+  [C.PD]: 0.45, [C.PZ]: -0.04, [C.PYaw]: -0.1, [C.PPitch]: 0.25, [C.CYaw]: -0.15, [C.CPitch]: 0.45, [C.HYaw]: 0, [C.HPitch]: 0.15,
   [C.LX]: 0.13, [C.LY]: -0.4, [C.LZ]: 0.22, [C.LEx]: 1, [C.LEy]: 0.1, [C.LEz]: -0.4, [C.RX]: -0.18, [C.RY]: -0.56, [C.RZ]: 0.18, [C.REx]: -1, [C.REy]: 0.1, [C.REz]: -0.5,
   [C.FX]: 0.12, [C.FZ]: 0.26, [C.FYaw]: 0.05, [C.FHeel]: 0, [C.BX]: -0.12, [C.BZ]: -0.4, [C.BYaw]: 0, [C.BHeel]: 1.1,
 };
@@ -151,7 +151,7 @@ export const SAT_UP: Part = {
   [C.FX]: 0.15, [C.FZ]: 0.4, [C.FYaw]: 0.1, [C.FHeel]: 0, [C.BX]: -0.15, [C.BZ]: 0.22, [C.BYaw]: -0.3, [C.BHeel]: 0.1,
 };
 export const CROUCHED: Part = {
-  [C.PD]: 0.45, [C.PZ]: -0.03, [C.PYaw]: -0.4, [C.PPitch]: 0.42, [C.CYaw]: -0.5, [C.CPitch]: 0.75, [C.HYaw]: 0, [C.HPitch]: 0.3,
+  [C.PD]: 0.45, [C.PZ]: -0.03, [C.PYaw]: -0.4, [C.PPitch]: 0.3, [C.CYaw]: -0.5, [C.CPitch]: 0.5, [C.HYaw]: 0, [C.HPitch]: 0.12,
   [C.LX]: 0.14, [C.LY]: -0.3, [C.LZ]: 0.3, [C.LEx]: 1, [C.LEy]: -0.2, [C.LEz]: -0.4, [C.RX]: -0.16, [C.RY]: -0.32, [C.RZ]: 0.24, [C.REx]: -1, [C.REy]: -0.2, [C.REz]: -0.5,
   [C.FX]: 0.14, [C.FZ]: 0.22, [C.FYaw]: -0.1, [C.FHeel]: 0, [C.BX]: -0.14, [C.BZ]: -0.16, [C.BYaw]: -0.6, [C.BHeel]: 0.6,
 };
