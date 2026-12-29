@@ -16,6 +16,8 @@ import { CrowdNoise } from './crowdNoise';
 import { stands } from './stands';
 import { arena } from './arena';
 import { sfxQueue, squeakFor, YOUR_FEET, type SfxEvent, type SfxKind } from './sfx';
+import { FIGHT_NEAR, fightNoise, isFightNoise } from './octagonNoise';
+import { ears as cageEars } from './octagonSound';
 import { cars, BUS, type Car } from './trafficSim';
 import { jack } from './carjack';
 import { match } from './hoopsGame';
@@ -522,6 +524,8 @@ class Soundscape {
     /* the crowd at a penalty shootout (made the first time there is one) */
     if (stands.on) this.fans ??= new CrowdNoise(this.synth);
     this.fans?.update(t);
+    /* (your ears ringing, in the octagon) */
+    this.synth.dull(cageEars.dull);
 
     /* what happened since last frame */
     // (in a hall, none of what's going on outside it)
@@ -740,11 +744,15 @@ class Soundscape {
     const t = sy.now + 0.005;
     const k = ev.power;
     const r = () => sy.rand();
-    const p = sy.place(ev.x, ev.y, ev.z, NEAR[ev.kind] ?? 4);
+    const p = sy.place(ev.x, ev.y, ev.z, isFightNoise(ev.kind) ? FIGHT_NEAR[ev.kind] : (NEAR[ev.kind] ?? 4));
     const o = sy.ctx.createGain();
     o.gain.value = MIX[ev.kind] ?? 1;
     o.connect(p);
     let length = 1;
+    if (isFightNoise(ev.kind)) {
+      this.release(o, fightNoise(sy, o, t, ev.kind, k));
+      return;
+    }
     switch (ev.kind) {
       case 'step': {
         const surface = surfaceAt(ev.x, ev.y, ev.z);

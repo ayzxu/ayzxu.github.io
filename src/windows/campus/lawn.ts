@@ -14,6 +14,7 @@ import { CHESS_TABLE, LANDMARKS, PITCHES, TREES, addPost, floorAt, groundAt, isF
 import { onMidway } from './carnival';
 import { pitchLocal, pitchWorld } from './pitches';
 import { buskSpots } from './busking';
+import { CAGE } from './octagon';
 import { FOUND, type Found } from './lawnFound';
 
 /** A patch of lawn: its centre (and the ground there), the unit vector
@@ -163,6 +164,8 @@ export function lawnCourts(): { volley: LawnCourt | null; spike: LawnCourt | nul
     addPost(x, z, 0.05, VOLLEY.net, 'pier');
   }
   if (s) addPost(s.x, s.z, SPIKE.rim, SPIKE.high, 'pier');
+  // (and where the octagon is, with its stands round it on a fight night: nobody's to have their picnic there)
+  taken.push({ x: CAGE.x, z: CAGE.z, y: groundAt(CAGE.x, CAGE.z), ux: Math.cos(CAGE.yaw), uz: -Math.sin(CAGE.yaw), hu: 12, hv: 12, pad: 1.5 });
   return courts;
 }
 

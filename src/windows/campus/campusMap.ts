@@ -52,6 +52,7 @@ const PINS: Record<ActivityId, string> = {
   __spike: '🟡',
   __chess: '♟️',
   __penalty: '⚽',
+  __fight: '🥊',
   __kick: '🏈',
   __topple: '🏃',
   __skate: '🛹',

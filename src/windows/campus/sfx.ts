@@ -3,6 +3,8 @@
    Audio (no recordings to download). Kept free of audio code so the world's
    rules run anywhere, the tests included. */
 
+import type { FightNoise } from './octagonNoise';
+
 export type SfxKind =
   /** a trunk snapping, and the tree hitting the ground */
   | 'treeHit'
@@ -145,7 +147,9 @@ export type SfxKind =
   | 'turf'
   | 'netPop'
   | 'rimClack'
-  | 'slap';
+  | 'slap'
+  /** a fight in the octagon (octagonNoise.ts has them, and how hard's which) */
+  | FightNoise;
 
 /** What someone run into yells: a startled "hey!", "whoa!", a hurt "ow!",
     and the long "aaah!" of someone sent flying */

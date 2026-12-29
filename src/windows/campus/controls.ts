@@ -57,7 +57,7 @@ export const keyLabel = (code: string) =>
             : code;
 
 export type ControlRow = { keys: string[]; what: string };
-export type SectionId = 'window' | 'map' | 'walk' | 'jet' | 'ride' | 'skate' | 'swim' | 'water' | 'wheel' | 'hoops' | 'tennis' | 'volley' | 'spike' | 'penalty' | 'dunk' | 'kick' | 'topple' | 'race' | 'fly' | 'photo';
+export type SectionId = 'window' | 'map' | 'walk' | 'jet' | 'ride' | 'skate' | 'swim' | 'water' | 'wheel' | 'hoops' | 'tennis' | 'volley' | 'spike' | 'penalty' | 'fight' | 'dunk' | 'kick' | 'topple' | 'race' | 'fly' | 'photo';
 export type ControlSection = { id: SectionId; title: string; rows: ControlRow[] };
 
 const KEYBOARD: ControlSection[] = [
@@ -251,6 +251,26 @@ const KEYBOARD: ControlSection[] = [
       { keys: ['←', '→', '↑', '↓'], what: 'After a goal: how to celebrate' },
       { keys: ['N'], what: 'Got next: play whoever else is on campus. In goal nothing shows you where it’s going, so pick a side' },
       { keys: ['B'], what: 'Leave the shootout' },
+    ],
+  },
+  {
+    id: 'fight',
+    title: 'Fight night',
+    rows: [
+      { keys: ['W', 'A', 'S', 'D'], what: 'Move, as you see it: toward them, away, and round them either way. Tap a way twice to burst that way' },
+      { keys: ['H', 'U'], what: 'Punch: H your left, U your right' },
+      { keys: ['J', 'I'], what: 'Kick at their legs: J your left, I your right' },
+      { keys: ['Shift'], what: 'Held: the punches are hooks, and the kicks go to the head. With your back hand it’s an overhand if you’re coming in at them, and a spinning backfist going away' },
+      { keys: ['E'], what: 'Held: to the body, punches and kicks. With Shift, body hooks, a front kick off your front leg and a spinning back kick off the other' },
+      { keys: ['H', 'J'], what: 'Together: a left uppercut. U and I together, a right one' },
+      { keys: ['Space'], what: 'Held: block high. With E, block low, which checks a leg kick. Tapped as you start to throw, it’s a feint' },
+      { keys: ['K'], what: 'Slip a punch. Moving away, you lean back out of range of it. Hit them straight after and it counts for more' },
+      { keys: ['L'], what: 'Duck under a hook, or a kick to the head' },
+      { keys: ['N'], what: 'Change your stance, to keep a leg that’s been kicked away from them' },
+      { keys: ['H', 'U', 'J', 'I'], what: 'Knocked down: any of them, over and over, to beat the count' },
+      { keys: ['T'], what: 'Taunt them' },
+      { keys: ['V'], what: 'Fight from over your own shoulder, or from the side again' },
+      { keys: ['B'], what: 'By the octagon: fight. In it: leave' },
     ],
   },
   {

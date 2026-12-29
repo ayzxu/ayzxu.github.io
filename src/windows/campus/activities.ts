@@ -12,9 +12,10 @@ import { ENCLOSURES, HOOPS } from './venues';
 import { SPIKE, VOLLEY, lawnCourts } from './lawn';
 import { MIDWAY_ARRIVE, WHEEL } from './carnival';
 import { goalWorld, goals } from './goal';
+import { CAGE, toWorld } from './octagon';
 import { PARK_ARRIVE, PARK_NAME, parkX, parkZ } from './skatepark';
 
-export type ActivityId = '__chess' | '__carnival' | '__hoops' | '__dunk' | '__tennis' | '__volley' | '__spike' | '__penalty' | '__kick' | '__topple' | '__skate' | '__ferris' | '__fence';
+export type ActivityId = '__chess' | '__carnival' | '__hoops' | '__dunk' | '__tennis' | '__volley' | '__spike' | '__penalty' | '__kick' | '__topple' | '__skate' | '__ferris' | '__fence' | '__fight';
 
 export type Activity = {
   id: ActivityId;
@@ -23,6 +24,8 @@ export type Activity = {
   /** what the place line calls it once you're there */
   place: string;
   arrive: () => Viewpoint | null;
+  /** only where there's a keyboard to play it on */
+  keys?: boolean;
 };
 
 /** About how far behind you the camera sits, for spots with a fence at their back (m) */
@@ -156,6 +159,17 @@ export const ACTIVITIES: Activity[] = [
       if (!g) return null;
       const [x, z] = goalWorld(g, 0, 17);
       return facing(x, z, g.x, g.z, -0.05);
+    },
+  },
+  {
+    id: '__fight',
+    label: 'Fight night',
+    place: 'The octagon',
+    keys: true,
+    // out on the lawn, with the College behind it
+    arrive: () => {
+      const [x, z] = toWorld(-2.5, 14.5);
+      return facing(x, z, CAGE.x, CAGE.z, 0.02);
     },
   },
   {
