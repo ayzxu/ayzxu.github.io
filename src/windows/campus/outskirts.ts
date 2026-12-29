@@ -310,6 +310,8 @@ const groundOf = (c: Chunk, x: number, z: number) => {
   if (!s) surfaces.set(c, (s = chunkSurface(c)));
   return c.level ? s(x, z) + gradeAt(c.level, c.x0, c.z0, c.size, x, z) : s(x, z);
 };
+/** How far a chunk's ground has been moved for its streets at a place */
+export const movedAt = (c: Chunk, x: number, z: number) => (c.level ? gradeAt(c.level, c.x0, c.z0, c.size, x, z) : 0);
 /** Whether a box of a chunk's ground has been moved for a street (then it's drawn GRADE_CELL fine there) */
 export const levelled = (c: Chunk, x0: number, z0: number, x1: number, z1: number) => !!c.level && gradedIn(c.level, c.x0, c.z0, c.size, x0, z0, x1, z1);
 
@@ -481,6 +483,8 @@ export function chunkFromRaw(key: string, raw: RawChunk, w: World): Chunk {
       { x0, z0, size: w.chunk },
       Math.max(4, CELL / 2),
       paths.filter((p) => p.b).map((p) => ({ line: lineOf(p), half: p.w / 2 })),
+      // (not what starts above the ground, or is one of a building's upper tiers: those have no doors on it)
+      (raw.b ?? []).filter((b) => !b.m && !b.o).map((b) => lineOf({ p: place(b.p) })),
     );
     // (the Transit Center stands over its streets, not across them, and what
     // the laser took for more of it on its roof is the park's trees: bayTerminal.ts)

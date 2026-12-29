@@ -16,9 +16,10 @@
    ground's own, so a street 8 m wide can be level on ground 16 m coarse).
 
    A chunk knows only its own streets, and its ground has to meet the next
-   chunk's along their edge: so on the edge nothing counts but the streets
-   that are cut there (which the next chunk has the other half of, and makes
-   the same of), and everything else fades out toward it.
+   chunk's along their edge whatever that chunk has: so the edge itself is
+   left as it was, a street that's cut there (and carries on in the next
+   chunk, which makes the same of its half) counts right up to it, and every
+   other street fades out toward it.
 
    Nothing here knows of three.js or of the world: lines and a ground in,
    a grid out. */
@@ -42,6 +43,9 @@ const EVERY = 2;
 
 /** How far round a deck the ground's left as it was (m) */
 const KEPT = 3;
+/** …and against a building's wall, and how far off the wall it's the street's own again */
+const WALL = 0.5;
+const WALL_EASE = 5;
 
 const smooth = (t: number) => t * t * (3 - 2 * t);
 const toSegment = (x: number, z: number, [ax, az]: V2, [bx, bz]: V2): number => {
@@ -106,8 +110,9 @@ export function eased(d: number[], h: number[], sigma: number): number[] {
     `size / GRADE_CELL + 1` points a side, row by row from (x0, z0), or null
     where there's nothing to move. `base`: the ground as it is; `sigma`: how wide
     the folds taken out of a street's line are (about half the ground's own
-    spacing); `keep`: the decks, whose ground stays as it is. */
-export function gradeStreets(streets: Street[], base: (x: number, z: number) => number, box: { x0: number; z0: number; size: number }, sigma = 8, keep: Street[] = []): Float32Array | null {
+    spacing); `keep`: the decks, and `walls`: the buildings' outlines, whose
+    ground stays as it is. */
+export function gradeStreets(streets: Street[], base: (x: number, z: number) => number, box: { x0: number; z0: number; size: number }, sigma = 8, keep: Street[] = [], walls: V2[][] = []): Float32Array | null {
   const { x0, z0, size } = box;
   const n = Math.round(size / GRADE_CELL);
   const side = n + 1;
@@ -115,23 +120,22 @@ export function gradeStreets(streets: Street[], base: (x: number, z: number) => 
   // to say there (all of it on the street and its pavements, less and less
   // beyond), and its middle's height where it's nearest. Where two streets
   // meet, each says less the further off its middle is, and the ground's
-  // between the two: a crossing on a hill is warped, not stepped. The same
-  // again, apart, for the ends of the streets that are cut at the chunk's edge.
-  const sets = [0, 1].map(() => ({ most: new Float32Array(side * side), sum: new Float32Array(side * side), by: new Float32Array(side * side) }));
+  // between the two: a crossing on a hill is warped, not stepped.
+  const most = new Float32Array(side * side);
+  const sum = new Float32Array(side * side);
+  const by = new Float32Array(side * side);
   // (one street at a time: where each point is nearest it)
   const near = new Float32Array(side * side);
   const high = new Float32Array(side * side);
   const mine = new Int32Array(side * side).fill(-1);
-  /** which edges of the chunk a point's on: 1 west, 2 east, 4 north, 8 south. (Right on it: a street's cut on the
-      edge to the decimetre, and one that only ends near it isn't cut at all, and the chunk across knows nothing of it.) */
+  /** which edges of the chunk a point's on: 1 west, 2 east, 4 north, 8 south (right on it: a street's cut on the edge to the decimetre) */
   const edgeOf = (x: number, z: number) => (x <= x0 + 0.051 ? 1 : 0) | (x >= x0 + size - 0.051 ? 2 : 0) | (z <= z0 + 0.051 ? 4 : 0) | (z >= z0 + size - 0.051 ? 8 : 0);
   const fall = (d: number, level0: number) => (d <= level0 ? 1 : d >= level0 + EASE ? 0 : smooth(1 - (d - level0) / EASE));
   let any = false;
-  let turn = 0;
-  for (const s of streets) {
-    if (s.line.length < 2) continue;
+  streets.forEach((s, id) => {
+    if (s.line.length < 2) return;
     const st = stations(s.line);
-    if (st.length < 2) continue;
+    if (st.length < 2) return;
     const level = eased(
       st.map((p) => p.d),
       st.map((p) => base(p.x, p.z)),
@@ -139,92 +143,77 @@ export function gradeStreets(streets: Street[], base: (x: number, z: number) => 
     );
     const level0 = FLAT + (s.kerb ?? 0);
     const reach = s.half + level0 + EASE;
-    /** the edges of the chunk it's cut on */
+    /** the edges of the chunk it's cut on, and carries on across */
     const crossed = edgeOf(st[0].x, st[0].z) | edgeOf(st[st.length - 1].x, st[st.length - 1].z);
-    /** the points in reach of some of the street (all of it, or the ends of it that are cut), each with the height where it's nearest */
-    const spread = (which: 0 | 1, only = -1) => {
-      const id = turn++;
-      const touched: number[] = [];
-      st.forEach((p, k) => {
-        if (only >= 0 && k !== only) return;
-        /** which edge of the chunk it's cut on (in a corner, which is four chunks', neither) */
-        const ends = which ? edgeOf(p.x, p.z) : 0;
-        if (which && (!ends || (ends & 3 && ends & 12))) return;
-        const c0 = Math.max(0, Math.ceil((p.x - reach - x0) / GRADE_CELL));
-        const c1 = Math.min(n, Math.floor((p.x + reach - x0) / GRADE_CELL));
-        const r0 = Math.max(0, Math.ceil((p.z - reach - z0) / GRADE_CELL));
-        const r1 = Math.min(n, Math.floor((p.z + reach - z0) / GRADE_CELL));
-        for (let r = r0; r <= r1; r++)
-          for (let c = c0; c <= c1; c++) {
-            const d = Math.hypot(x0 + c * GRADE_CELL - p.x, z0 + r * GRADE_CELL - p.z);
-            if (d >= reach) continue;
-            // (on an edge of the chunk, only what's cut on that edge: the chunk across it knows no other)
-            if (which) {
-              const on = edgeOf(x0 + c * GRADE_CELL, z0 + r * GRADE_CELL);
-              if (on && !(on & ends)) continue;
-            }
-            const i = r * side + c;
-            if (mine[i] !== id) {
-              mine[i] = id;
-              near[i] = Infinity;
-              touched.push(i);
-            }
-            if (d < near[i]) [near[i], high[i]] = [d, level[k]];
+    const touched: number[] = [];
+    st.forEach((p, k) => {
+      const c0 = Math.max(1, Math.ceil((p.x - reach - x0) / GRADE_CELL));
+      const c1 = Math.min(n - 1, Math.floor((p.x + reach - x0) / GRADE_CELL));
+      const r0 = Math.max(1, Math.ceil((p.z - reach - z0) / GRADE_CELL));
+      const r1 = Math.min(n - 1, Math.floor((p.z + reach - z0) / GRADE_CELL));
+      for (let r = r0; r <= r1; r++)
+        for (let c = c0; c <= c1; c++) {
+          const d = Math.hypot(x0 + c * GRADE_CELL - p.x, z0 + r * GRADE_CELL - p.z);
+          if (d >= reach) continue;
+          const i = r * side + c;
+          if (mine[i] !== id) {
+            mine[i] = id;
+            near[i] = Infinity;
+            touched.push(i);
           }
-      });
-      const set = sets[which];
-      for (const i of touched) {
-        // (a street fades out toward an edge of the chunk it doesn't cross: the chunk across it knows nothing of it.
-        // One that's cut there is known to both, and counts right up to it)
-        let fade = 1;
-        if (!which) {
-          const [c, r] = [i % side, Math.floor(i / side)];
-          const to = [c, n - c, r, n - r];
-          for (let e = 0; e < 4; e++) if (!(crossed & (1 << e))) fade = Math.min(fade, (to[e] * GRADE_CELL) / FADE);
-          if (fade <= 0) continue;
+          if (d < near[i]) [near[i], high[i]] = [d, level[k]];
         }
-        const say = (1 - near[i] / reach) ** 2 * fade;
-        set.most[i] = Math.max(set.most[i], fall(near[i] - s.half, level0) * fade);
-        set.sum[i] += say;
-        set.by[i] += say * high[i];
-        any = true;
-      }
-    };
-    spread(0);
-    // (each cut end by itself: the chunk across the edge may have the two ends of one street here as the ends of two)
-    spread(1, 0);
-    spread(1, st.length - 1);
-  }
+    });
+    for (const i of touched) {
+      // A street fades out toward an edge of the chunk it doesn't cross: the
+      // chunk across it knows nothing of it. One that's cut there carries on
+      // in the next chunk, which makes the same of its half: it counts right
+      // up to the edge.
+      const [c, r] = [i % side, Math.floor(i / side)];
+      const to = [c, n - c, r, n - r];
+      let fade = 1;
+      for (let e = 0; e < 4; e++) if (!(crossed & (1 << e))) fade = Math.min(fade, (to[e] * GRADE_CELL) / FADE);
+      const say = (1 - near[i] / reach) ** 2 * fade;
+      most[i] = Math.max(most[i], fall(near[i] - s.half, level0) * fade);
+      sum[i] += say;
+      by[i] += say * high[i];
+      any = true;
+    }
+  });
   if (!any) return null;
+  // What was measured where it stands keeps the ground it was measured on:
+  // a deck's ends, which sit on it, and a building's walls, whose doors are
+  // at its height. The ground's as it was against them, and the street's
+  // own a few metres off.
+  const held = new Float32Array(side * side).fill(1);
+  const hold = (a: V2, b: V2, kept: number, ease: number) => {
+    const reach = kept + ease;
+    const c0 = Math.max(1, Math.ceil((Math.min(a[0], b[0]) - reach - x0) / GRADE_CELL));
+    const c1 = Math.min(n - 1, Math.floor((Math.max(a[0], b[0]) + reach - x0) / GRADE_CELL));
+    const r0 = Math.max(1, Math.ceil((Math.min(a[1], b[1]) - reach - z0) / GRADE_CELL));
+    const r1 = Math.min(n - 1, Math.floor((Math.max(a[1], b[1]) + reach - z0) / GRADE_CELL));
+    for (let r = r0; r <= r1; r++)
+      for (let c = c0; c <= c1; c++) {
+        const i = r * side + c;
+        if (most[i] <= 0 || held[i] <= 0) continue;
+        const d = toSegment(x0 + c * GRADE_CELL, z0 + r * GRADE_CELL, a, b);
+        if (d < reach) held[i] = Math.min(held[i], d <= kept ? 0 : smooth((d - kept) / ease));
+      }
+  };
+  for (const k of keep) for (let j = 1; j < k.line.length; j++) hold(k.line[j - 1], k.line[j], k.half + KEPT, EASE);
+  for (const ring of walls) for (let j = 0; j < ring.length; j++) hold(ring[j], ring[(j + 1) % ring.length], WALL, WALL_EASE);
   const out = new Float32Array(side * side);
   let moved = false;
-  const [own, ends] = sets;
-  for (let r = 0; r <= n; r++)
-    for (let c = 0; c <= n; c++) {
+  // (the chunk's edge itself is left as it is: whatever the next chunk has or hasn't, the two meet)
+  for (let r = 1; r < n; r++)
+    for (let c = 1; c < n; c++) {
       const i = r * side + c;
-      // (a corner is four chunks': left as it is)
-      if ((r === 0 || r === n) && (c === 0 || c === n)) continue;
-      // (on the chunk's edge itself, only the ends that are cut there: the same from either side)
-      const edge = r === 0 || r === n || c === 0 || c === n;
-      const w = edge ? ends.most[i] : Math.max(own.most[i], ends.most[i]);
-      const said = edge ? ends.sum[i] : own.sum[i] + ends.sum[i];
-      if (w <= 0 || said <= 0) continue;
-      const to = (edge ? ends.by[i] : own.by[i] + ends.by[i]) / said;
-      const [x, z] = [x0 + c * GRADE_CELL, z0 + r * GRADE_CELL];
-      // (what was measured where it stands, a deck's ends on the ground, keeps the ground it was measured on)
-      let held = 1;
-      if (!edge)
-        for (const k of keep)
-          for (let j = 1; j < k.line.length && held > 0; j++) {
-            const d = toSegment(x, z, k.line[j - 1], k.line[j]) - k.half;
-            if (d < KEPT + EASE) held = Math.min(held, d <= KEPT ? 0 : smooth((d - KEPT) / EASE));
-          }
-      if (held <= 0) continue;
-      const here = base(x, z);
-      const by = Math.max(-MOST, Math.min(MOST, to - here)) * w * held;
-      // (less than a kerb's worth of a kerb: not worth drawing the ground fine for)
-      if (Math.abs(by) < 0.02) continue;
-      out[i] = by;
+      if (most[i] <= 0 || sum[i] <= 0) continue;
+      if (held[i] <= 0) continue;
+      const move = Math.max(-MOST, Math.min(MOST, by[i] / sum[i] - base(x0 + c * GRADE_CELL, z0 + r * GRADE_CELL))) * most[i] * held[i];
+      // (less than a couple of centimetres: not worth drawing the ground fine for)
+      if (Math.abs(move) < 0.02) continue;
+      out[i] = move;
       moved = true;
     }
   return moved ? out : null;

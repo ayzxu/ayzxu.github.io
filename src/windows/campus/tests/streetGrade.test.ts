@@ -96,6 +96,22 @@ describe('the ground made level across a street', () => {
   });
 });
 
+describe('the ground against a building', () => {
+  const hill = (x: number) => 50 - x * 0.2;
+  const along: Street = { line: [[128, 20], [128, 236]], half: 4 };
+  /** a house 3 m back from the street's edge, on its downhill side */
+  const house: [number, number][] = [[135, 100], [147, 100], [147, 112], [135, 112]];
+
+  it('is as it was measured at its walls, where its doors are, and the street’s own in the street', () => {
+    const ground = moved(hill, gradeStreets([along], hill, BOX, 8, [], [house]));
+    for (const [x, z] of [[135, 100], [135, 106], [135, 112], [147, 104], [141, 100]]) expect(Math.abs(ground(x, z) - hill(x)), `at ${x}, ${z}`).toBeLessThan(0.2);
+    // the street itself is still level beside it, near enough, and wholly so where there's no house
+    expect(Math.abs(ground(125, 106) - ground(131, 106))).toBeLessThan(0.35);
+    expect(Math.abs(hill(125) - hill(131))).toBeGreaterThan(1);
+    expect(Math.abs(ground(125, 180) - ground(131, 180))).toBeLessThan(0.05);
+  });
+});
+
 describe('two chunks side by side', () => {
   const hill = (x: number, z: number) => 50 - x * 0.12 + z * 0.05 + Math.sin(x / 9) * 0.6;
   const east = { x0: 256, z0: 0, size: 256 };
@@ -113,20 +129,21 @@ describe('two chunks side by side', () => {
     { line: [[256, 190], [262, 202], [256, 214]], half: 4 },
   ];
 
-  it('have the same ground along the edge between them', () => {
+  it('have the same ground along the edge between them: the ground as it was', () => {
     const [a, b] = [gradeStreets(west, hill, BOX)!, gradeStreets(eastern, hill, east)!];
-    let some = 0;
     for (let z = 0; z <= 256; z += GRADE_CELL) {
-      const [ga, gb] = [gradeAt(a, 0, 0, 256, 256, z), gradeAt(b, 256, 0, 256, 256, z)];
-      expect(ga, `at z = ${z}`).toBeCloseTo(gb, 5);
-      if (Math.abs(ga) > 0.05) some++;
+      expect(gradeAt(a, 0, 0, 256, 256, z), `at z = ${z}`).toBeCloseTo(0, 5);
+      expect(gradeAt(b, 256, 0, 256, 256, z), `at z = ${z}`).toBeCloseTo(0, 5);
     }
-    // (and it is moved there, where the streets cross it)
-    expect(some).toBeGreaterThan(8);
-    // the street's level right up to the edge, on both sides of it
+    for (const grid of [a, b]) for (let k = 0; k <= 64; k++) for (const i of [k, 64 * 65 + k, k * 65, k * 65 + 64]) expect(grid[i]).toBe(0);
+    // the street that crosses is level right up to it, on both sides: a few metres off, from kerb to kerb
     const [wa, eb] = [moved(hill, a), moved(hill, b, east)];
-    expect(wa(250, 96) - wa(250, 103)).toBeLessThan(0.15);
-    expect(eb(262, 97) - eb(262, 104)).toBeLessThan(0.15);
+    expect(Math.abs(wa(250, 95) - wa(250, 104))).toBeLessThan(0.15);
+    expect(Math.abs(eb(262, 96) - eb(262, 105))).toBeLessThan(0.15);
+    // (which the hill isn't)
+    expect(Math.abs(hill(250, 95) - hill(250, 104))).toBeGreaterThan(0.3);
+    // and one that runs along the edge inside it has faded out by there
+    expect(Math.abs(gradeAt(a, 0, 0, 256, 252, 30))).toBeLessThan(Math.abs(gradeAt(a, 0, 0, 256, 240, 30)) + 0.2);
   });
 });
 
