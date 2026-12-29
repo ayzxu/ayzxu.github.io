@@ -165,6 +165,18 @@ const DROPPED = drawn({ feet: STOOD, low: 0, waist: [0.62, 0.15, 0], armL: [0.45
 /** Down from a long way up: on one knee, a fist on the ground, and the other arm out behind */
 export const TOUCHED = drawn({ feet: [0.26, 0.16, -0.32, -0.16], low: 0.46, waist: [0.72, 0.42, 0.12], armL: [0.5, 0.95, -0.35], armR: [-0.95, -0.12, -0.12], head: [-0.25, 0.1], heel: 0.7 });
 
+/* Somebody lying on the ground (a ragdoll: brawl.ts `ground`): the same blows, thrown down at them. Bent right over them, a
+   fist drawn up by your ear and driven down, one and then the other; and for the kick a knee up, and the foot down on them.
+   (strike.ts has the fist, or the foot, to where they are.) */
+const DRAWN_L = drawn({ feet: [0.3, 0.2, -0.24, -0.2], low: 0.3, waist: [0.5, -0.5, 0.06], armL: [0.35, 0.5, -2.2], armR: [-0.9, -0.25, -1.5], head: [0.3, 0.3], turn: -0.3, heel: 0.2 });
+const DOWN_L = drawn({ feet: [0.32, 0.2, -0.26, -0.2], low: 0.42, waist: [0.95, -0.35, 0.08], armL: [-0.9, 0.3, -0.12], armR: [-0.3, -0.3, -2.2], head: [0.15, 0.25], turn: -0.3, heel: 0.45 });
+const DRAWN_R = drawn({ feet: [0.3, 0.2, -0.24, -0.2], low: 0.3, waist: [0.5, 0.55, -0.06], armL: [-0.9, 0.25, -1.5], armR: [0.35, -0.5, -2.2], head: [0.3, -0.3], turn: 0.1, heel: 0.3 });
+const DOWN_R = drawn({ feet: [0.32, 0.2, -0.26, -0.2], low: 0.42, waist: [0.95, 0.4, -0.08], armL: [-0.3, 0.3, -2.2], armR: [-0.9, -0.3, -0.12], head: [0.15, -0.25], turn: 0.1, heel: 0.7 });
+/** stood over them, between two of those */
+const OVER_THEM = drawn({ feet: [0.3, 0.2, -0.24, -0.2], low: 0.3, waist: [0.6, 0, 0], armL: [-0.7, 0.3, -1.9], armR: [-0.6, -0.3, -2.0], head: [0.25, 0], turn: -0.1, heel: 0.3 });
+const KNEE_UP = drawn({ feet: [0.05, 0.08, 0.1, -0.1], low: 0.03, waist: [0.12, 0, 0.04], armL: [-0.7, 0.75, -1.2], armR: [-0.35, -0.8, -1.1], head: [0.4, 0], turn: 0, legR: [-1.6, -0.08, 1.9, 0.2] });
+const TRODDEN = drawn({ feet: [0.05, 0.08, 0.1, -0.1], low: 0.17, waist: [0.42, 0, 0.04], armL: [-0.2, 0.9, -0.6], armR: [0.2, -0.9, -0.7], head: [0.45, 0], turn: 0, legR: [-0.92, -0.06, 0.3, -0.15] });
+
 /** Told to be where, from when (s), and how quickly it gets there (per second: about 4 over it, in seconds) */
 type Key = [from: number, as: Drawing, quick: number];
 const KEYS: Record<Blow, readonly Key[]> = {
@@ -193,6 +205,26 @@ const KEYS: Record<Blow, readonly Key[]> = {
   burner: [[0, COILED, 34], [0.045, BURNER, 36], [0.25, TUCKED, 19], [0.42, OPENED, 15]],
   meteor: [[0, TUCKED, 30], [0.09, RAISED, 27], [0.235, DROPPED, 25], [0.52, FLY_IN, 11]],
 };
+const POUND_L: readonly Key[] = [[0, DOWN_L, 46]];
+const POUND_R: readonly Key[] = [[0, DOWN_R, 46]];
+// (and up off them again before anything else: the hips don't come down with that leg still out)
+const STOMP: readonly Key[] = [[0, OVER_THEM, 22], [0.07, KNEE_UP, 28], [0.22, TRODDEN, 40], [0.46, GUARD, 12]];
+/** The ones there's another way of throwing, down at somebody on the ground */
+const GROUND: Partial<Record<Blow, readonly Key[]>> = {
+  jab: [[0, DOWN_L, 40], [0.16, OVER_THEM, 20], [0.27, GUARD, 13]],
+  cross: [[0, DRAWN_R, 32], [0.07, DOWN_R, 40], [0.24, OVER_THEM, 18], [0.36, GUARD, 12]],
+  kick: STOMP,
+  finish: STOMP,
+  flickL: POUND_L,
+  ribL: POUND_L,
+  chinL: [[0, DRAWN_L, 46], [0.04, DOWN_L, 46]],
+  flickR: POUND_R,
+  ribR: POUND_R,
+  hookR: [[0, DRAWN_R, 46], [0.04, DOWN_R, 46]],
+  spun: POUND_R,
+};
+/** Whether there is, for this one */
+export const grounds = (blow: Blow) => !!GROUND[blow];
 const TAU = Math.PI * 2;
 /** From nothing to all of it, between `a` and `b`, gathering and easing off at either end */
 const over = (a: number, b: number, t: number) => {
@@ -246,18 +278,20 @@ export function ready(t: number, much = 1): { as: Drawing; quick: number } {
   return said;
 }
 
-/** How each one starts: where to be going already, with that one to come */
-export const opens = (blow: Blow): Drawing => KEYS[blow][0][1];
+/** How each one starts: where to be going already, with that one to come (`ground`: thrown down at somebody lying there) */
+export const opens = (blow: Blow, ground = false): Drawing => ((ground && GROUND[blow]) || KEYS[blow])[0][1];
 
-/** Where a blow has a body `t` into it, and how quickly it's to be there */
-export function during(blow: Blow, t: number, own = false): { as: Drawing; quick: number } {
-  const keys = KEYS[blow];
+/** Where a blow has a body `t` into it, and how quickly it's to be there (`ground`: thrown down at somebody lying there) */
+export function during(blow: Blow, t: number, own = false, ground = false): { as: Drawing; quick: number } {
+  const down = ground ? GROUND[blow] : undefined;
+  const keys = down ?? KEYS[blow];
   let i = keys.length - 1;
   while (i > 0 && keys[i][0] > t) i--;
   said.as = keys[i][1];
   said.quick = keys[i][2];
   // (in your own eyes an uppercut's only that: not your arm going round and round them)
-  const spin = own && blow === 'rise' ? undefined : SPINS[blow];
+  // (nor is there any going round, stood over them)
+  const spin = down || (own && blow === 'rise') ? undefined : SPINS[blow];
   const flip = FLIPS[blow];
   // (leant the way it's going, as it's pushed out)
   const lean = blow === 'kame' && t > 0.3 && t < 0.62 && !own ? Math.max(-0.75, Math.min(0.95, -Math.asin(kame.dy) * 0.8)) : 0;

@@ -1717,10 +1717,10 @@ function yourMove(s: PlayerState): { as: Drawing; quick: number } | null {
   }
   if (dodging()) return { as: DODGES[dodge.way], quick: dodge.t < 0.2 ? 32 : 15 };
   if (brawl.on) {
-    const d = during(brawl.blow, brawl.t, brawl.real);
+    const d = during(brawl.blow, brawl.t, brawl.real, brawl.ground);
     // (it's landed, and there's another to come: on the way to that already, and not back to where it started first)
     const then = upNext(s);
-    if (then) return { as: opens(then), quick: brawl.rush ? 24 : 19 };
+    if (then) return { as: opens(then, brawl.ground), quick: brawl.rush ? 24 : 19 };
     d.quick *= brawl.pace;
     return d;
   }

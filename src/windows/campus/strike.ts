@@ -40,6 +40,11 @@ export function planted(t: number, m: { hit: readonly [number, number]; more?: r
 const UNDER = 0.14;
 const SOLE = 0.25;
 
+/** Somebody lying on the ground: how high off it the top of them is (m), and how far out in front of you a foot comes down on them, and a fist */
+const LIES = 0.2;
+const TREADS = 0.55;
+const POUNDS = 0.8;
+
 const spot = new THREE.Vector3();
 const goal = new THREE.Vector3();
 const from = new THREE.Vector3();
@@ -54,9 +59,15 @@ function plant(rig: Rig, x: number, z: number) {
   const w = planted(t, m) * (1 - ease(1.6, 2, d));
   if (w <= 0.001) return;
   const { size } = at!.look;
-  // (they're off, by then: it stops where they were, and what's on the end of it goes)
-  const short = Math.max(d, 0.75) - SOLE;
-  spot.set(x + ((at!.x - x) / d) * short, at!.y + at!.hop * 0.5 + (at!.kind === 'sit' ? 0.9 * size : (at!.neck ?? 1.47 * size) - UNDER), z + ((at!.z - z) / d) * short);
+  if (brawl.ground) {
+    // (lying there: down onto them, no further off than a foot goes)
+    const out = Math.min(d, TREADS);
+    spot.set(x + ((at!.x - x) / d) * out, at!.y + at!.hop + LIES + 0.06, z + ((at!.z - z) / d) * out);
+  } else {
+    // (they're off, by then: it stops where they were, and what's on the end of it goes)
+    const short = Math.max(d, 0.75) - SOLE;
+    spot.set(x + ((at!.x - x) / d) * short, at!.y + at!.hop * 0.5 + (at!.kind === 'sit' ? 0.9 * size : (at!.neck ?? 1.47 * size) - UNDER), z + ((at!.z - z) / d) * short);
+  }
   rig.root.updateMatrixWorld(true);
   const hip = rig.hip[1];
   hip.parent!.worldToLocal(spot);
@@ -143,9 +154,20 @@ export function strike(rig: Rig, x: number, z: number, dt = 1 / 60) {
   if (on && blow === 'hado') cup(rig, want);
   else if (on && blow === 'kame') hold(rig, want);
   else if (on && at) {
-    if (blow === 'kick' || blow === 'fair' || blow === 'bair' || ((blow === 'whirl' || blow === 'nair') && brawl.real)) plant(rig, x, z);
+    const ground = brawl.ground && !!at.limp;
+    if (blow === 'kick' || blow === 'fair' || blow === 'bair' || ((blow === 'whirl' || blow === 'nair') && brawl.real) || (ground && blow === 'finish')) plant(rig, x, z);
     const i = ARM[blow];
-    if (i !== undefined && !at.limp) {
+    if (i !== undefined && ground && blow !== 'finish') {
+      // (down into them, where they lie)
+      const hit = BLOWS[blow].hit[0];
+      const d = Math.hypot(at.x - x, at.z - z) || 1;
+      const w = aimed(t, hit, brawl.rush ? 0.02 : 0.075);
+      if (w > 0.001) {
+        const out = Math.min(d, POUNDS);
+        want[i] = w;
+        Object.assign(arms[i], { x: x + ((at.x - x) / d) * out, y: at.y + at.hop + LIES, z: z + ((at.z - z) / d) * out });
+      }
+    } else if (i !== undefined && !at.limp) {
       const hit = BLOWS[blow].hit[0];
       const d = Math.hypot(at.x - x, at.z - z);
       // (out of reach, it's only thrown)

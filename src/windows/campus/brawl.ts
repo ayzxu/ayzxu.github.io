@@ -20,7 +20,7 @@
    becomes of them, and of you, when they hit you back (scrap.ts has them
    doing it); brawlPose.ts is how it looks, BrawlFx.tsx the sparks. */
 
-import type { Blow, Rush } from './brawlPose';
+import { grounds, type Blow, type Rush } from './brawlPose';
 import { hurtCar, carAt } from './trafficSim';
 import { Act, cryOut, floored, knockPerson, people, punchPerson, type Person } from './crowdSim';
 import { carry, shove } from './falls';
@@ -273,6 +273,8 @@ export const brawl = {
   n: 0,
   /** in your own eyes: it lands, and they fall, the way it would (REALLY) */
   real: false,
+  /** thrown down, at somebody lying on the ground: a fist driven down into them, or a foot (brawlPose.ts GROUND) */
+  ground: false,
   /** how much of you is behind the punch you're throwing (0 … 1), and which arm: the view goes with your shoulders */
   put: 0,
   /** and how far down you are, for one that's thrown from down there (0 … 1) */
@@ -378,7 +380,7 @@ export const dazed = () => brawl.hurt.t < DAZED;
 export function endBrawl() {
   off.forEach(send);
   off.length = 0;
-  Object.assign(brawl, { on: false, t: 0, step: 0, since: 9, asked: false, kept: false, up: false, held: 0, mine: false, rush: 0, pace: 1, ends: false, ball: false, at: null, landed: 0, open: 0, round: 0, leapt: false, float: 0, aloft: 0, idle: 0, count: 0, last: 9, rate: 1, slow: 1, hold: 0, high: false, linked: false, waited: 0 });
+  Object.assign(brawl, { on: false, ground: false, t: 0, step: 0, since: 9, asked: false, kept: false, up: false, held: 0, mine: false, rush: 0, pace: 1, ends: false, ball: false, at: null, landed: 0, open: 0, round: 0, leapt: false, float: 0, aloft: 0, idle: 0, count: 0, last: 9, rate: 1, slow: 1, hold: 0, high: false, linked: false, waited: 0 });
   brawl.hurt.t = 9;
   hado.charge = 0;
   forgetWave();
@@ -393,6 +395,8 @@ const hittable = (w: Person, y: number) => w.far < 12 && !w.aloft && Math.abs(w.
 
 /** A ragdoll, in the air or lying where they fell: still there to be hit (till they start to get up) */
 const loose = (w: Person) => !!w.limp && w.react !== Act.GetUp;
+/** and of those, one that's down there in a heap */
+const heaped = (w: Person) => loose(w) && w.hop < 0.35;
 /** Down on the ground, and left alone: gone over in one piece, or on their way up again */
 const lying = (w: Person) => floored(w) && !loose(w) && w.hop < 0.35;
 
@@ -482,6 +486,9 @@ function aerial(s: PlayerState): Blow {
 /** And the third of three, on the ground: round and round on your way at them, down round their ankles if you're
     holding away, or the kick */
 function third(s: PlayerState): Blow {
+  // (somebody lying there: it's a foot down on them, whatever you're holding)
+  const at = pickOut(s, BLOWS.kick, null);
+  if (at && heaped(at)) return 'kick';
   // (back and forward, for the ball: it isn't the kick that wants it)
   if (waving()) return 'kick';
   const way = holding(s);
@@ -493,13 +500,19 @@ function third(s: PlayerState): Blow {
 /** Still not over the third of three */
 const reelingYet = (w: Person | null) => w?.react === Act.Stagger && !!w.rocked?.reels;
 /** How near you like to be for it (m): not so near to somebody who's folded over, with their head out in front of them */
-const nearTo = (m: Moves) => m.near - (brawl.real ? (m.send ? 0.06 : CLOSER) : 0) + (reelingYet(brawl.at) ? 0.24 : 0);
+const nearTo = (m: Moves) => (brawl.ground ? (m.send ? STOOD_OVER[1] : STOOD_OVER[0]) : m.near - (brawl.real ? (m.send ? 0.06 : CLOSER) : 0) + (reelingYet(brawl.at) ? 0.24 : 0));
+/** and to somebody lying on the ground: stood over them to hit them, and nearer still to tread on them (m, from the middle of them) */
+const STOOD_OVER = [0.62, 0.5];
+/** What a foot down on them sends them off at, once they've had enough: not far, and up off the grass (m/s) */
+const TRODDEN: [number, number] = [1.4, 5.2];
 
 function begin(s: PlayerState, blow: Blow) {
   const m = BLOWS[blow];
   const way = m.behind ? s.facing + Math.PI : m.air ? holding(s) : null;
   const at = blow === 'kame' ? null : isRung(blow) ? overhead(s, -1, brawl.at) : pickOut(s, m, way);
-  Object.assign(brawl, { on: true, blow, t: 0, n: brawl.n + 1, since: 0, kept: false, at, round: 0, leapt: false });
+  // (from outside: in your own eyes there's no bending over them to see)
+  const ground = !!at && heaped(at) && !brawl.real && grounds(blow);
+  Object.assign(brawl, { on: true, blow, t: 0, n: brawl.n + 1, since: 0, kept: false, at, round: 0, leapt: false, ground });
   const to = at ? Math.atan2(-(at.x - s.x), -(at.z - s.z)) : 0;
   const d = at ? Math.hypot(at.x - s.x, at.z - s.z) : 0;
   // (right on top of them there's no telling which way they are)
@@ -666,7 +679,7 @@ function land(s: PlayerState, w: Person) {
   const wide = isOpen(w);
   const done = hurt(w, TAKES_OUT[blow] * through(w), rush);
   // (they left themselves open to it)
-  tally(wide && fist && !rush ? { ...m, name: 'Counter' } : m);
+  tally(wide && fist && !rush ? { ...m, name: 'Counter' } : brawl.ground && m.send ? { ...m, name: 'Stomp' } : m);
   // (the flurry's for as long as you like: it isn't what puts them down)
   if (fist && !rush && w.kind !== 'sit') big = (enough(w, blow) || done) && real && !aloft;
   // (up there, it keeps the both of you up, a bit less each time)
@@ -685,7 +698,7 @@ function land(s: PlayerState, w: Person) {
   }
   if (big) {
     taken.delete(w);
-    const [v, up, at] = real ? REALLY[blow] : m.send!;
+    const [v, up, at] = real ? REALLY[blow] : brawl.ground && prone ? TRODDEN : m.send!;
     // (however fast you were going, on top)
     const run = Math.max(0, s.vx * dx + s.vz * dz) * 0.4;
     if (!w.limp) punchPerson(w, dx * 0.6, dz * 0.6, 1, 1);
@@ -703,8 +716,9 @@ function land(s: PlayerState, w: Person) {
   } else if (prone) {
     // (where they lie: it jolts them along the ground a bit, and they're not up while you're at it)
     const j = rush ? (blow === 'spun' ? 1 : 0.6) : blow === 'jab' ? 0.8 : blow === 'cross' ? 1.2 : 1.8;
-    const k = real ? 0.6 : 1;
-    off.push({ w, vx: dx * j * 1.5 * k, vz: dz * j * 1.5 * k, up: j * 1.5 * k });
+    // (driven down into them, it's into the ground more than along it)
+    const [k, along] = [real ? 0.6 : 1, brawl.ground ? 0.5 : 1.5];
+    off.push({ w, vx: dx * j * along * k, vz: dz * j * along * k, up: j * (brawl.ground ? 1.1 : 1.5) * k });
     sfx('punch', w.x, y, w.z, rush ? 0.55 : blow === 'jab' ? 0.7 : 0.9);
   } else if (aloft) {
     // (caught in it, and carried along)
@@ -835,6 +849,8 @@ function reachOut(s: PlayerState) {
   let near = Infinity;
   for (const w of people) {
     if (struck.has(w) || w.far > 12 || w.aloft || slipped(w)) continue;
+    // (thrown down at somebody lying there, it's only them it's for)
+    if (brawl.ground && !heaped(w)) continue;
     // (as high as it is: on the ground, whoever's on it too)
     if (m.air || s.airborne ? Math.abs(middle(w) - (s.y + m.high)) > (m.tall ?? 1.4) : !hittable(w, s.y)) continue;
     // (down on the ground they're left alone, unless it's a ragdoll that's down there: that's hit for as long as you like)
