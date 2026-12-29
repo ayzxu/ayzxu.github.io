@@ -1,10 +1,11 @@
 /* A fight, as it goes: what you press and what comes of it, what it does to them, and the shape of the night (octagonGame.ts). */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { nothing, type Intent } from '../octagonBot';
 import { beaten, CARD, forgetFights, nextUp, readFights, yourRecord } from '../octagonCard';
 import { againFight, autopilot, BODIES, endFight, FACEOFF, nextFight, OFF_FENCE, startFight, stepFight, STOPPED, takeOver, WALKOUT } from '../octagonGame';
 import { outside } from '../octagon';
 import { STRIKES, type Button } from '../octagonMoves';
+import { LOADS } from '../octagonRules';
 import { fight, hands, letGo, since, type FightEvent, type FightEvent as E } from '../octagonState';
 import { restoreRandom, seedRandom } from './seeded';
 
@@ -25,8 +26,9 @@ function on(frames = 1, each?: (i: number) => void, dt = DT) {
 const got = (kind: FightEvent['kind']) => heard.filter((e) => e.kind === kind);
 const press = (button: Button, tech = false, low = false) => hands.presses.push({ button, tech, low });
 /** In there, the horn gone, this far apart, nobody thinking for the other one */
+let hardly = false;
 function ring(far = 1.3) {
-  startFight(0, false);
+  startFight(0, hardly);
   they = takeOver(1);
   fight.t = WALKOUT;
   on();
@@ -45,6 +47,7 @@ const you = () => fight.fighters[0];
 const foe = () => fight.fighters[1];
 
 beforeEach(() => {
+  hardly = false;
   seedRandom(3);
   letGo();
   heard.length = 0;
@@ -130,6 +133,8 @@ describe('what you press', () => {
     expect(you().block).toBeGreaterThan(0.9);
   });
   it('the same thing over and over gets slower, softer and dearer', () => {
+    // (on hard, it all costs you what it costs)
+    hardly = true;
     ring();
     const did: number[] = [];
     for (let i = 0; i < 6; i++) {
@@ -189,7 +194,58 @@ describe('getting about', () => {
     expect(twice.went).toBeGreaterThan(once.went + 0.2);
     expect(twice.wind).toBeLessThan(once.wind);
   });
+  it('tapped it goes there and then; held it is wound up, and goes when it is let go of, harder', () => {
+    const cross = (held: number) => {
+      ring(1.2);
+      vi.spyOn(Math, 'random').mockReturnValue(0.5);
+      press('rightHand');
+      hands.held.rightHand = true;
+      let at = 0;
+      let load = 0;
+      on(90, (i) => {
+        if (i * DT >= held) hands.held.rightHand = false;
+        load = Math.max(load, you().strike?.load ?? 0);
+        if (!at && got('land').length) at = i * DT;
+      });
+      vi.restoreAllMocks();
+      return { at, load, power: got('land')[0].power!, wind: you().wind };
+    };
+    const [tap, slow, half, full] = [cross(0.05), cross(0.14), cross(0.4), cross(3)];
+    expect(tap.load).toBe(0);
+    expect(tap.at).toBeLessThan(STRIKES.cross.hit + 0.05);
+    // (somebody slow off the key hardly waits for it)
+    expect(slow.load).toBe(0);
+    expect(slow.at - tap.at).toBeLessThan(0.05);
+    expect(half.power).toBeGreaterThan(tap.power * 1.2);
+    expect(full.power).toBeGreaterThan(half.power * 1.1);
+    expect(half.at).toBeGreaterThan(0.4);
+    expect(half.at).toBeLessThan(0.4 + STRIKES.cross.hit + 0.05);
+    // (nobody can hold on to it for ever)
+    expect(full.load).toBe(1);
+    expect(full.at).toBeLessThan(LOADS.for + 0.55);
+    expect(full.wind).toBeLessThan(tap.wind);
+  });
+  it('winding one up can be called off, and is knocked out of you', () => {
+    ring(1.2);
+    press('rightHand');
+    hands.held.rightHand = true;
+    on(24);
+    expect(you().strike?.loading).toBe(true);
+    hands.block = true;
+    on(2);
+    expect(got('feint')).toHaveLength(1);
+    ring(1.2);
+    press('rightHand');
+    hands.held.rightHand = true;
+    they.ask = 'leadHook';
+    on(24);
+    expect(you().act).toBe('hit');
+    on(60);
+    expect(got('land').filter((e) => e.by === 0)).toHaveLength(0);
+  });
   it('comes to the same however often the screen is drawn', () => {
+    // (they're not all quite as hard as each other: these are)
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
     const run = (dt: number) => {
       ring(2.2);
       const T = (s: number, f: () => void) => {
@@ -209,6 +265,7 @@ describe('getting about', () => {
     };
     const a = run(1 / 60);
     for (const dt of [1 / 30, 1 / 120, 1 / 150, 1 / 300]) run(dt).forEach((v, i) => expect(Math.abs(v - a[i]), `${dt} ${i}`).toBeLessThan(i < 2 ? 0.05 : 1.6));
+    vi.restoreAllMocks();
   });
 });
 

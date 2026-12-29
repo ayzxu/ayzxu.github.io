@@ -44,6 +44,18 @@ export function fetchPeople(): Promise<[ArrayBuffer, Blob]> {
   return asked;
 }
 
+let fighters: Promise<ArrayBuffer> | null = null;
+/** The two bodies fight night's fought in (octagonSkin.ts): not till there's going to be one */
+export function fetchFighters(): Promise<ArrayBuffer> {
+  if (fighters) return fighters;
+  const asked = get(`${import.meta.env.BASE_URL}campus/fighters.bin.gz`);
+  fighters = asked;
+  asked.catch(() => {
+    if (fighters === asked) fighters = null;
+  });
+  return asked;
+}
+
 /** Start them coming, ahead of whoever will ask (failing is theirs to handle) */
 export function warmPeople(): void {
   fetchPeople().catch(() => {});

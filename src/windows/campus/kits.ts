@@ -23,7 +23,7 @@ export type Kit = {
   keeper?: boolean;
   /** a basketball vest: no sleeves, edged in the socks' colour; cut for whichever build */
   vest?: 'm' | 'f';
-  /** stripped to fight (octagonStrip.ts), for whichever build: trunks in the shorts' colour, edged in the socks'; and for a woman, a top in
+  /** stripped to fight (octagonSkin.ts), for whichever build: trunks in the shorts' colour, edged in the socks'; and for a woman, a top in
       the shirt's */
   fight?: 'm' | 'f';
 };

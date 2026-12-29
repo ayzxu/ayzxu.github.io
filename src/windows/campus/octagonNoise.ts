@@ -41,8 +41,9 @@ export function fightNoise(sy: Synth, o: AudioNode, t: number, kind: FightNoise,
       const bright = 2500 - 1150 * g + r() * 300;
       sy.burst(o, t, { type: 'bandpass', f: bright, f2: bright * 0.42, q: 0.8, gain: 0.19 + 0.24 * g, attack: 0.002, decay: 0.028 + 0.034 * g });
       sy.burst(o, t, { type: 'lowpass', f: 560 + 260 * g, gain: 0.12 + 0.34 * g, decay: 0.05 + 0.05 * g, brown: true });
-      sy.thud(o, t + 0.002, 0.08 + 0.36 * g, 150 - 48 * g, 0.06 + 0.09 * g);
-      return 0.35;
+      // (and a big one you feel more than hear)
+      sy.thud(o, t + 0.002, 0.06 + 0.38 * g, 152 - 66 * g, 0.05 + 0.13 * g);
+      return 0.4;
     }
     case 'cageBody': {
       // deep and dull, nothing sharp to it; and then what it does to them

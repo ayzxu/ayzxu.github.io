@@ -14,6 +14,7 @@ import { damp, ease } from './courtCam';
 import { CAGE, HALF_SIDE, toWorld, unseen } from './octagon';
 import { drawn, seen } from './octagonDrawn';
 import { REVEAL } from './octagonGame';
+import { hardness } from './octagonRules';
 import { changed, facingCam, fight, other, since, type Fighter, type Who } from './octagonState';
 import { sim } from './sim';
 
@@ -289,7 +290,9 @@ export function shotFor(view: View, t: number, aspect: number): Shot {
       const [wx, wz] = spot(fight.fighters[other(l)]);
       const k = ease(t / 1.3);
       const far = lerp(3.3, 2.7, k) * room;
-      const [mx, mz] = [lerp(x, wx, 0.22), lerp(z, wz, 0.22)];
+      // (a bit toward them: only a bit, if they've gone off to the far side of it)
+      const u = Math.min(0.22, 0.4 / Math.max(0.1, Math.hypot(wx - x, wz - z)));
+      const [mx, mz] = [lerp(x, wx, u), lerp(z, wz, u)];
       const high = lerp(1.05, 0.6, k);
       return { at: [mx + Math.sin(eye.a) * far, high, mz + Math.cos(eye.a) * far], look: [mx, aimed(high, far - 0.5, 0.09, 46), mz], fov: 46 };
     }
@@ -373,11 +376,11 @@ const moves: Partial<Record<View, Partial<Record<View, number>>>> = {
 
 /* --- Slow motion, and being knocked about ------------------------------------------------------- */
 
-const slow = { rate: 1, hold: 0, back: 0, mine: false };
-/** Everything at `rate` for `hold` seconds, and back up to speed over as long again */
-function slowTo(rate: number, hold: number) {
+const slow = { rate: 1, hold: 0, back: 0, over: 0.45, mine: false };
+/** Everything at `rate` for `hold` seconds, and back up to speed over `over` more */
+function slowTo(rate: number, hold: number, over = 0.45) {
   if (still) return;
-  Object.assign(slow, { rate, hold, back: 0, mine: true });
+  Object.assign(slow, { rate, hold, back: 0, over, mine: true });
 }
 function stepSlow(dt: number) {
   if (!slow.mine) return;
@@ -387,7 +390,7 @@ function stepSlow(dt: number) {
     return;
   }
   slow.back += dt;
-  const k = ease(slow.back / 0.45);
+  const k = ease(slow.back / slow.over);
   sim.rate = lerp(slow.rate, 1, k);
   if (k >= 1) {
     sim.rate = 1;
@@ -395,20 +398,27 @@ function stepSlow(dt: number) {
   }
 }
 
-const on = { going: false, fell: null as { at: number; who: Who } | null, phase: null as typeof fight.phase | null, t: 0, said: 0, from: null as Shot | null, over: 0, last: null as Shot | null, punch: 0 };
+/** What's made of one by how hard it was, 0 … 3 (octagonRules.ts's `hardness`): how far the lens goes in at it, how much the picture jumps, and how long
+    it's all but stopped for as it lands, at what rate, and getting going again (s) */
+const FELT = { lens: [0, 0.03, 0.1, 0.21], jump: [0, 0.07, 0.26, 0.58], stop: [0, 0, 0.032, 0.06], rate: [1, 1, 0.22, 0.1], back: [0, 0, 0.09, 0.2] } as const;
+
+const on = { going: false, fell: null as { at: number; who: Who } | null, phase: null as typeof fight.phase | null, t: 0, said: 0, from: null as Shot | null, over: 0, last: null as Shot | null, punch: 0, begun: -1 };
 
 function react() {
   const { now, fresh } = since(on.said);
   on.said = now;
   for (const e of fresh) {
     const power = e.power ?? 0;
-    if (e.kind === 'land' && e.landed === 'clean' && power > 0.4 && !still) {
-      on.punch = Math.max(on.punch, 0.2 * power);
-      arena.shake = Math.max(arena.shake, 0.55 * power);
+    if (e.kind === 'land' && e.landed === 'clean' && !still) {
+      // (nothing at all for a touch; and the bigger it is the more everything stops for it, the lens goes in, and it jumps)
+      const hard = hardness(power);
+      on.punch = Math.max(on.punch, FELT.lens[hard]);
+      arena.shake = Math.max(arena.shake, FELT.jump[hard]);
+      if (FELT.stop[hard]) slowTo(FELT.rate[hard], FELT.stop[hard], FELT.back[hard]);
     } else if (e.kind === 'land' && e.landed === 'blocked' && power > 0.6 && !still) arena.shake = Math.max(arena.shake, 0.22 * power);
     else if (e.kind === 'rocked' && !still) {
       on.punch = 0.26;
-      slowTo(0.5, 0.14);
+      slowTo(0.14, 0.085, 0.5);
     } else if (e.kind === 'down') {
       on.fell = { at: e.at, who: e.on };
       slowTo(0.32, 0.6);
@@ -462,6 +472,10 @@ export function stepShow(dt: number) {
   if (!fight.on) return;
   const [you, them] = fight.fighters;
   const aspect = arena.aspect || 1.6;
+  // (put on their marks: it's a cut to them there, and not a swing round after them)
+  const marks = on.going && on.begun !== fight.begun && fight.phase === 'fight';
+  on.begun = fight.begun;
+  if (marks) eye.far = -1;
   const fresh = !on.going;
   if (fresh) {
     Object.assign(on, { going: true, fell: null, phase: null, t: 0, said: 0, from: null, over: 0, last: null, punch: 0 });
@@ -498,7 +512,7 @@ export function stepShow(dt: number) {
   stepEye(dt, you, them, aspect, fresh || eye.far < 0);
 
   const view = viewOf(on.t);
-  let cut = fresh;
+  let cut = fresh || (marks && show.view === view);
   if (view !== show.view || fresh) {
     const over = fresh ? undefined : moves[show.view]?.[view];
     on.from = over && on.last ? on.last : null;
@@ -556,7 +570,7 @@ function stepAgain(dt: number) {
 /** Out of it: everything of the world's that it had hold of, put back */
 export function endShow() {
   if (slow.mine) sim.rate = 1;
-  Object.assign(slow, { rate: 1, hold: 0, back: 0, mine: false });
+  Object.assign(slow, { rate: 1, hold: 0, back: 0, over: 0.45, mine: false });
   on.going = false;
   on.last = on.from = null;
   kept.length = 0;

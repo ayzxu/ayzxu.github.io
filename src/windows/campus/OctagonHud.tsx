@@ -10,14 +10,16 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { CursorFree } from './CursorFree';
 import { HardTag, HardToggle } from './HardToggle';
-import { callOf, learnt, toneOf } from './octagonCalls';
+import { callOf, toneOf } from './octagonCalls';
 import { CARD, yourRecord } from './octagonCard';
+import { drill, LESSONS, subscribeDrill } from './octagonDrill';
 import { REVEAL, ROUND } from './octagonGame';
+import { FightKeys } from './OctagonKeys';
+import { hardness } from './octagonRules';
 import { STRIKES } from './octagonMoves';
 import { setFightStill, show } from './octagonShow';
 import { fight, hands, since, subscribeFight, type Fighter, type Finish } from './octagonState';
 import { ReplayTag } from './ReplayTag';
-import { sim } from './sim';
 import './octagonHud.css';
 
 export type FightHudProps = {
@@ -59,9 +61,11 @@ type Live = {
   gas: HTMLElement | null;
   guard: HTMLElement | null;
   call: HTMLElement | null;
+  /** how hard their last one was */
+  force: HTMLElement | null;
   parts: Partial<Record<(typeof PARTS)[number], SVGElement | null>>;
 };
-const live = (): Live => ({ root: null, wind: null, gas: null, guard: null, call: null, parts: {} });
+const live = (): Live => ({ root: null, wind: null, gas: null, guard: null, call: null, force: null, parts: {} });
 
 function Plate({ f, el, hard }: { f: Fighter; el: Live; hard: boolean }) {
   const part = useMemo(() => (which: (typeof PARTS)[number], node: SVGElement | null) => void (el.parts[which] = node), [el]);
@@ -81,6 +85,12 @@ function Plate({ f, el, hard }: { f: Fighter; el: Live; hard: boolean }) {
           <i ref={(n) => void (el.guard = n)} />
         </span>
       </div>
+      <span className="cage-force" ref={(n) => void (el.force = n)}>
+        <i />
+        <i />
+        <i />
+        <i />
+      </span>
       <p className="cage-call" ref={(n) => void (el.call = n)} />
     </div>
   );
@@ -111,7 +121,7 @@ function Going({ hard }: { hard: boolean }) {
   useEffect(() => {
     let frame = 0;
     let said = fight.said;
-    const was = plates.map(() => ({ call: 0, wind: -1, gas: -1, guard: -1, shown: false, parts: {} as Record<string, number> }));
+    const was = plates.map(() => ({ call: 0, force: 0, wind: -1, gas: -1, guard: -1, shown: false, parts: {} as Record<string, number> }));
     let shown = '';
     let rung = 0;
     const flash = (n: Element | null | undefined, from: Keyframe, ms: number) => n?.animate?.([from, {}], { duration: ms, easing: 'ease-out' });
@@ -130,6 +140,11 @@ function Going({ hard }: { hard: boolean }) {
           }
         }
         if (e.kind === 'land' && e.landed === 'clean') {
+          const n = plates[e.by].force;
+          if (n) {
+            n.dataset.hard = String(hardness(e.power ?? 0) + 1);
+            was[e.by].force = performance.now() + 900;
+          }
           const f = fight.fighters[e.on];
           // (which leg: the one that's in front takes it)
           const which = e.zone === 'leg' ? (f.lead > 0 ? 'left' : 'right') : e.zone === 'body' ? 'body' : 'head';
@@ -144,6 +159,10 @@ function Going({ hard }: { hard: boolean }) {
         if (w.call && at > w.call && el.call) {
           el.call.textContent = '';
           w.call = 0;
+        }
+        if (w.force && at > w.force && el.force) {
+          el.force.dataset.hard = '';
+          w.force = 0;
         }
         const set = (n: HTMLElement | null, key: 'wind' | 'gas' | 'guard', v: number) => {
           if (!n || Math.abs(w[key] - v) < 0.3) return;
@@ -188,16 +207,18 @@ function Going({ hard }: { hard: boolean }) {
     return () => cancelAnimationFrame(frame);
   }, [plates]);
   const [you, them] = fight.fighters;
+  const warm = useSyncExternalStore(subscribeDrill, () => drill.on);
   return (
     <>
       <div className="cage-edges" ref={edges} aria-hidden />
+      <WarmUp />
       <div className="cage-foot" aria-hidden>
-        <Keys />
+        <FightKeys />
         <div className="cage-bar" ref={bar}>
           <Plate f={you} el={plates[0]} hard={false} />
           <div className="cage-clock">
             <small>
-              Round {fight.round} of {fight.rounds}
+              {warm ? 'Warm-up' : `Round ${fight.round} of ${fight.rounds}`}
             </small>
             <span ref={clock} />
           </div>
@@ -208,62 +229,29 @@ function Going({ hard }: { hard: boolean }) {
   );
 }
 
-/* --- What the keys are, the first time ------------------------------------------------------------- */
+/* --- The warm-up ------------------------------------------------------------------------------------- */
 
-const SEEN = 'andyos-campus-fight-keys-v1';
-type Lesson = { id: string; keys: string[]; what: string };
-const LESSONS: Lesson[] = [
-  { id: 'punch', keys: ['H', 'U'], what: 'Punch' },
-  { id: 'kick', keys: ['J', 'I'], what: 'Kick' },
-  { id: 'tech', keys: ['Shift'], what: 'Hooks, head kicks' },
-  { id: 'body', keys: ['E'], what: 'To the body' },
-  { id: 'block', keys: ['Space'], what: 'Block' },
-  { id: 'slip', keys: ['K', 'L'], what: 'Slip, duck' },
-];
-const known = () => {
-  try {
-    return localStorage.getItem(SEEN) === 'yes';
-  } catch {
-    return false;
-  }
-};
-
-function Keys() {
-  const [on, setOn] = useState(() => !known());
-  const list = useRef<HTMLUListElement>(null);
-  const up = useRef(0);
-  useEffect(() => {
-    if (!on) return;
-    const got = new Set<string>();
-    const timer = setInterval(() => {
-      if (fight.phase !== 'fight') return;
-      up.current += sim.paused ? 0 : 0.09;
-      for (const id of learnt(fight.fighters[0])) got.add(id);
-      list.current?.querySelectorAll('li').forEach((n) => (n.dataset.done = got.has(n.dataset.id ?? '') ? 'yes' : ''));
-      // (most of it's been done, or there's been long enough to read it: it's in the way of the fight)
-      if (got.size >= LESSONS.length - 1 || up.current > 25 || fight.round > 1) {
-        try {
-          localStorage.setItem(SEEN, 'yes');
-        } catch {
-          // (not allowed: it's only for this visit)
-        }
-        setOn(false);
-      }
-    }, 90);
-    return () => clearInterval(timer);
-  }, [on]);
-  if (!on) return null;
+function WarmUp() {
+  useSyncExternalStore(subscribeDrill, () => `${drill.on} ${drill.at} ${drill.done}`);
+  if (!drill.on) return null;
+  const l = LESSONS[drill.at];
   return (
-    <ul className="cage-keys" ref={list}>
-      {LESSONS.map((l) => (
-        <li key={l.id} data-id={l.id}>
+    <div className="cage-warm" role="status">
+      <small>{l ? `Warm-up · ${drill.at + 1} of ${LESSONS.length}` : 'Warm-up'}</small>
+      <b key={drill.at}>{l ? l.say : 'That’s all there is to it'}</b>
+      {l && (
+        <span className="cage-warm-keys">
           {l.keys.map((k) => (
             <kbd key={k}>{k}</kbd>
           ))}
-          {l.what}
-        </li>
-      ))}
-    </ul>
+          {l.times > 1 &&
+            Array.from({ length: l.times }, (_, i) => <i key={i} data-done={i < drill.done ? 'yes' : undefined} />)}
+        </span>
+      )}
+      <small>
+        <kbd>Enter</kbd> straight to the fight
+      </small>
+    </div>
   );
 }
 

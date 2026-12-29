@@ -23,9 +23,13 @@ export function OctagonStep({ player }: { player: React.RefObject<PlayerState> }
     const k = (...codes: string[]) => codes.some((c) => s.keys.has(c));
     hands.right = (k('KeyD', 'ArrowRight') ? 1 : 0) - (k('KeyA', 'ArrowLeft') ? 1 : 0);
     hands.up = (k('KeyW', 'ArrowUp') ? 1 : 0) - (k('KeyS', 'ArrowDown') ? 1 : 0);
+    hands.held.leftHand = k('KeyH');
+    hands.held.rightHand = k('KeyU');
+    hands.held.leftLeg = k('KeyJ');
+    hands.held.rightLeg = k('KeyI');
     hands.block = k('Space');
     hands.tech = k('ShiftLeft', 'ShiftRight');
-    hands.low = k('KeyE', 'KeyC');
+    hands.low = k('KeyE');
     s.throwAsk = s.jump = false;
     stepFight(stepOf(delta));
     stepShow(sim.paused ? 0 : Math.min(delta, 0.05));

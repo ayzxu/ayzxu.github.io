@@ -17,6 +17,8 @@ export type Press = { button: Button; tech: boolean; low: boolean };
 export const TOGETHER = 0.08;
 /** Nearer than this (m), a rear hook on the way in's only a hook: there's no room to bring one over the top */
 const OVER_THE_TOP = 1.15;
+/** and nearer than this, there's no swinging anything */
+const UP_CLOSE = 0.86;
 
 export const sideOf = (b: Button, lead: 1 | -1): 'lead' | 'rear' => ((b === 'leftHand' || b === 'leftLeg') === lead > 0 ? 'lead' : 'rear');
 export const isHand = (b: Button) => b === 'leftHand' || b === 'rightHand';
@@ -27,7 +29,7 @@ export const sameSide = (a: Button, b: Button) => (a === 'leftHand' || a === 'le
  * other one is (m).
  *
  *   punch                 jab, cross
- *   Shift                 hooks. The rear one, going toward them from a way off, comes over the top (an overhand); backing away, it's
+ *   Shift                 hooks; from right up close, uppercuts. The rear one, going toward them from a way off, comes over the top (an overhand); backing away, it's
  *                         a spinning backfist
  *   E                     straight to the body
  *   Shift + E             hooks to the body
@@ -43,6 +45,8 @@ export function blowOf(p: Press, lead: 1 | -1, toward: number, far: number): Str
     if (p.tech && p.low) return front ? 'leadBodyHook' : 'rearBodyHook';
     if (p.low) return front ? 'bodyJab' : 'bodyCross';
     if (!p.tech) return front ? 'jab' : 'cross';
+    // (no room to swing one round: up between their hands)
+    if (far < UP_CLOSE) return front ? 'leadUpper' : 'rearUpper';
     if (front) return 'leadHook';
     if (toward > 0.5 && far > OVER_THE_TOP) return 'overhand';
     return toward < -0.5 ? 'spinBackfist' : 'rearHook';
@@ -161,12 +165,20 @@ export type Meeting = {
   block: number;
   low: boolean;
   guard: number;
+  /** how long their hands have been up (s) */
+  up?: number;
 };
 export type Met = { landed: Landed; /** times what it'd do clean */ worth: number; /** it broke their guard */ broke: boolean };
 const no = (landed: Landed): Met => ({ landed, worth: 0, broke: false });
 
 /** Whether they're out of the way, that far into getting out of it */
 export const dodging = (act: Act, t: number): act is 'slip' | 'duck' | 'pull' => (act === 'slip' || act === 'duck' || act === 'pull') && t >= DODGE[act].from && t <= DODGE[act].to;
+
+/** Hands up high stop some of one to the body, too (the elbows are there): so much of it gets through, and it wears the guard this much more.
+    And a leg comes up to meet a low kick, if the hands have only just gone up as it's on its way (s): they've seen it, then, and it's not
+    just that they're always up */
+const ELBOWS = { hand: 0.42, leg: 0.55, wears: 1.3 };
+export const SAW_IT = 0.38;
 
 /** What a guard costs to hold against one (of 100), for each point it'd have done */
 const WEARS = 1.55;
@@ -194,11 +206,11 @@ export function meet(m: Meeting): Met {
     if (s.zone === 'head' && far + LEAN > s.reach) return no('slipped');
     worth = s.zone === 'head' ? 1.1 : 1.18;
   } else if (m.block > 0.5) {
-    if (m.low && s.id !== 'spinBackKick' && s.zone === 'leg') return { landed: 'checked', worth: 0.12, broke: false };
-    if (m.low === (s.zone === 'body') && s.zone !== 'leg') {
-      const cost = s.damage * WEARS;
-      if (cost >= m.guard) return { landed: 'clean', worth: 0.62, broke: true };
-      return { landed: 'blocked', worth: THROUGH[s.limb], broke: false };
+    if (s.zone === 'leg' && (m.low || (m.up ?? 9) < SAW_IT)) return { landed: 'checked', worth: 0.12, broke: false };
+    if (s.zone !== 'leg' && (!m.low || s.zone === 'body')) {
+      const loose = s.zone === 'body' && !m.low;
+      if (wears(s, loose) >= m.guard) return { landed: 'clean', worth: 0.62, broke: true };
+      return { landed: 'blocked', worth: loose ? ELBOWS[s.limb] : THROUGH[s.limb], broke: false };
     }
     // (the hands are somewhere else)
     if (s.zone === 'head') worth = 1.15;
@@ -207,8 +219,24 @@ export function meet(m: Meeting): Met {
   if (far < s.near + 0.12) worth *= 0.55;
   return { landed: 'clean', worth, broke: false };
 }
-/** How much guard one takes off them, stopped */
-export const wears = (s: Strike) => s.damage * WEARS;
+/** How much guard one takes off them, stopped (`loose`: to the body, with their hands up high) */
+export const wears = (s: Strike, loose = false) => s.damage * WEARS * (loose ? ELBOWS.wears : 1);
+
+/** How flush it is, by how far off they are: right on the end of it there's only the end of it, too near there's no room to throw it,
+    and in between it's all there (times what it'd do) */
+export function flush(s: Strike, far: number): number {
+  const u = clamp((far - s.near) / (s.reach - s.near), 0, 1);
+  return u < 0.3 ? 0.86 + (u / 0.3) * 0.26 : u < 0.78 ? 1.12 : 1.12 - ((u - 0.78) / 0.22) * 0.38;
+}
+
+/** Wound up: what's held down's drawn back, and there's more behind it the longer it is. How long that's for at the most (s), and how much more
+    there is, by then, to it and to what it costs */
+export const LOADS = { for: 0.55, more: 0.6, costs: 0.35 };
+
+/** How hard one was, for anybody to say or to show: 0 a touch, 1 a good clean one, 2 hard, 3 as hard as they come. (A jab's a 0, a cross a 1, an
+    overhand a 2; and any of them's more, wound up, or thrown straight back at a miss) */
+export const HARD = [0.17, 0.37, 0.58] as const;
+export const hardness = (power: number): 0 | 1 | 2 | 3 => (power < HARD[0] ? 0 : power < HARD[1] ? 1 : power < HARD[2] ? 2 : 3);
 
 /* --- And what it does there --------------------------------------------------------------------------- */
 
@@ -228,6 +256,8 @@ export type Circumstances = {
   theirs: number;
   hurt: boolean;
   cocky: boolean;
+  /** how much it was wound up (0 … 1) */
+  load?: number;
 };
 export const plain: Circumstances = { power: 1, wind: 1, again: 0, combo: 0, counter: false, pinned: false, open: false, onto: false, theirs: 1, hurt: false, cocky: false };
 
@@ -239,6 +269,7 @@ export function force(c: Circumstances): number {
   if (c.onto) k *= 1.18;
   if (c.hurt) k *= 1.15;
   if (c.cocky) k *= 1.3;
+  k *= 1 + LOADS.more * (c.load ?? 0);
   if (c.pinned) k *= 0.85;
   k *= 1 + Math.min(0.18, 0.06 * c.combo);
   return k * 0.74 ** Math.max(0, c.again - 1);
