@@ -133,7 +133,7 @@ describe('fought', () => {
       for (let i = 0; i < 90; i++) {
         // (whatever they'd have up on the off chance, put down again)
         Object.assign(b as unknown as { shell: object; lookIn: number }, { shell: { till: 0, low: false }, lookIn: 9 });
-        if (i === 60) Object.assign(you, { act: 'strike', strike: { id: 'rearHeadKick', n: turn + 1, t: 0, pace: 1, landed: null, feint: false } });
+        if (i === 60) Object.assign(you, { act: 'strike', strike: { id: 'rearHeadKick', n: turn + 1, t: 0, pace: 1, landed: null, feint: false, load: 0, loading: false } });
         if (you.strike) you.strike.t += 1 / 120;
         b.think(1 / 120, foe, you, { counter: 0, free: true }, out);
         if (i < 60) expect(out.block && out.low === false && you.strike).toBeFalsy();

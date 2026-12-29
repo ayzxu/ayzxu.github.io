@@ -1,8 +1,9 @@
-/* octagonCalls — what the screen says at a fight (OctagonHud.tsx), and what colour it is: how hurt a part of somebody looks, the
-   few words over their plate as something happens, and which of the keys you've shown you know. */
+/* octagonCalls — what the screen says at a fight (OctagonHud.tsx), and what colour it is: how hurt a part of somebody looks, and
+   the few words over their plate as something happens. */
 
 import { STRIKES } from './octagonMoves';
-import type { Fighter, FightEvent, Who } from './octagonState';
+import { hardness } from './octagonRules';
+import type { FightEvent, Who } from './octagonState';
 
 /** Untouched, through amber, to nearly gone */
 const TONES: [number, number, number][] = [
@@ -19,6 +20,15 @@ export function toneOf(left: number): string {
   return `rgb(${TONES[i].map((v, c) => Math.round(v + (TONES[i + 1][c] - v) * k)).join(' ')})`;
 }
 
+const HOW_HARD = ['', '', 'Hard', 'Huge'];
+function hard(e: FightEvent, blow: string): ReturnType<typeof callOf> {
+  const k = hardness(e.power ?? 0);
+  const said = k > 1 ? `${HOW_HARD[k]} ${blow.toLowerCase()}` : blow;
+  if (e.counter) return { who: e.by, text: `Counter · ${said}`, big: k > 2 };
+  if (k > 1) return { who: e.by, text: said, big: k > 2 };
+  return (e.combo ?? 0) >= 3 ? { who: e.by, text: `${e.combo} in a row` } : null;
+}
+
 /** What's to be said over somebody's plate for a thing that's just happened: next to nothing, most of the time */
 export function callOf(e: FightEvent): { who: Who; text: string; big?: boolean } | null {
   const blow = e.strike ? STRIKES[e.strike].name : '';
@@ -26,9 +36,8 @@ export function callOf(e: FightEvent): { who: Who; text: string; big?: boolean }
     case 'land':
       if (e.landed === 'checked') return { who: e.on, text: 'Checked' };
       if (e.landed !== 'clean') return null;
-      if (e.counter) return { who: e.by, text: `Counter · ${blow}` };
-      if ((e.combo ?? 0) >= 3) return { who: e.by, text: `${e.combo} in a row` };
-      return null;
+      // (how hard it was comes first: it's what there is to know about it)
+      return hard(e, blow);
     case 'guardBreak':
       return { who: e.by, text: 'Through the guard' };
     case 'rocked':
@@ -40,19 +49,4 @@ export function callOf(e: FightEvent): { who: Who; text: string; big?: boolean }
     default:
       return null;
   }
-}
-
-/** What of it somebody's just shown they know */
-export function learnt(f: Fighter): string[] {
-  const out: string[] = [];
-  const m = f.strike ? STRIKES[f.strike.id] : null;
-  if (m) {
-    out.push(m.limb === 'hand' ? 'punch' : 'kick');
-    if (m.limb === 'hand' && (m.path === 'round' || m.path === 'spin')) out.push('tech');
-    if (m.limb === 'leg' && m.zone === 'head') out.push('tech');
-    if (m.zone === 'body') out.push('body');
-  }
-  if (f.block > 0.5) out.push('block');
-  if (f.act === 'slip' || f.act === 'duck' || f.act === 'pull') out.push('slip');
-  return out;
 }

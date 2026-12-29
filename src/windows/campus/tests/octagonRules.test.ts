@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { decided, JUDGES, scored, work } from '../octagonJudge';
 import { STRIKES, type StrikeId } from '../octagonMoves';
-import { blowOf, COMBOS, costs, DODGE, force, meet, plain, runsOn, severity, stunnedAt, STUNS, upperOf, type Meeting } from '../octagonRules';
+import { blowOf, COMBOS, costs, DODGE, flush, force, HARD, hardness, LOADS, meet, plain, runsOn, severity, stunnedAt, STUNS, upperOf, wears, type Meeting } from '../octagonRules';
 
 const press = (button: 'leftHand' | 'rightHand' | 'leftLeg' | 'rightLeg', tech = false, low = false) => ({ button, tech, low });
 const at = (id: StrikeId, more: Partial<Meeting> = {}): Meeting => ({ strike: STRIKES[id], far: STRIKES[id].reach - 0.1, off: 0, act: 'guard', t: 0, slipTo: 1, from: -1, block: 0, low: false, guard: 100, ...more });
@@ -23,7 +23,9 @@ describe('which blow a button is', () => {
   });
   it('the rear hook comes over the top on the way in from a way off, and spins on the way out', () => {
     expect(blowOf(press('rightHand', true), 1, 1, 1.5)).toBe('overhand');
-    expect(blowOf(press('rightHand', true), 1, 1, 0.9)).toBe('rearHook');
+    expect(blowOf(press('rightHand', true), 1, 1, 0.95)).toBe('rearHook');
+    // (no room for any of that)
+    expect([blowOf(press('leftHand', true), 1, 0, 0.7), blowOf(press('rightHand', true), 1, 1, 0.7)]).toEqual(['leadUpper', 'rearUpper']);
     expect(blowOf(press('rightHand', true), 1, -1, 1.3)).toBe('spinBackfist');
     expect(blowOf(press('leftHand', true), 1, -1, 1.3)).toBe('leadHook');
   });
@@ -83,12 +85,41 @@ describe('where it gets to', () => {
     expect(meet(at('cross', up))).toMatchObject({ landed: 'blocked', broke: false });
     expect(meet(at('cross', up)).worth).toBeLessThan(0.2);
     expect(meet(at('rearHeadKick', up)).worth).toBeGreaterThan(meet(at('cross', up)).worth);
-    expect(meet(at('leadBodyHook', up)).landed).toBe('clean');
+    // (the elbows are in the way of some of one to the body)
+    expect(meet(at('leadBodyHook', up)).landed).toBe('blocked');
+    expect(meet(at('leadBodyHook', up)).worth).toBeGreaterThan(meet(at('leadBodyHook', low)).worth * 2);
+    expect(wears(STRIKES.leadBodyHook, true)).toBeGreaterThan(wears(STRIKES.leadBodyHook));
     expect(meet(at('leadBodyHook', low)).landed).toBe('blocked');
     expect(meet(at('cross', low)).landed).toBe('clean');
     expect(meet(at('rearLegKick', low)).landed).toBe('checked');
     expect(meet(at('rearLegKick', up)).landed).toBe('clean');
+    // (hands gone up just for it: they saw it, and the leg came up too)
+    expect(meet(at('rearLegKick', { ...up, up: 0.1 })).landed).toBe('checked');
+    expect(meet(at('rearLegKick', { ...up, up: 2 })).landed).toBe('clean');
     expect(meet(at('overhand', { ...up, guard: 5 }))).toMatchObject({ landed: 'clean', broke: true });
+  });
+});
+
+describe('how hard it is', () => {
+  it('flush in the middle of its range, and a good deal less right on the end of it or smothered', () => {
+    for (const s of Object.values(STRIKES)) {
+      const at = (u: number) => flush(s, s.near + (s.reach - s.near) * u);
+      expect(at(0.55), s.id).toBeGreaterThan(1.1);
+      expect(at(1), s.id).toBeLessThan(0.8);
+      expect(at(0), s.id).toBeLessThan(0.9);
+      for (let u = 0; u < 1; u += 0.02) expect(Math.abs(at(u + 0.02) - at(u)), s.id).toBeLessThan(0.05);
+    }
+  });
+  it('wound up, there is more behind it the longer it was', () => {
+    expect(force({ ...plain, load: 1 })).toBeCloseTo(1 + LOADS.more, 5);
+    expect(force({ ...plain, load: 0.5 })).toBeGreaterThan(1.25);
+  });
+  it('it goes up in steps that are never the same for a jab as for a head kick', () => {
+    const of = (id: StrikeId, more = {}) => hardness((STRIKES[id].damage * 0.73 * force({ ...plain, ...more })) / 26);
+    expect([of('jab'), of('cross'), of('overhand'), of('rearHeadKick')]).toEqual([0, 1, 2, 3]);
+    expect(of('cross', { load: 1 })).toBe(2);
+    expect(of('overhand', { counter: true })).toBe(3);
+    expect(HARD.every((h, i) => i === 0 || h > HARD[i - 1])).toBe(true);
   });
 });
 

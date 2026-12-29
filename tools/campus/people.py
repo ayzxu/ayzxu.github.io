@@ -790,11 +790,11 @@ def lighter(fs, keep, P, N, UV, dense, H, t):
     return P2, n, (UV[of] * w).sum(1), order, w4, (H[of] * w).sum(1), index
 
 
-def pack(P, N, UV, SI, SW, PT, H, tris, double):
+def pack(P, N, UV, SI, SW, PT, H, tris, double, turn=True):
     # straightening the arms and legs folds a few triangles over in the
     # armpits and crotch; turn them to face out, the way their corners do
     fn = np.cross(P[tris[:, 1]] - P[tris[:, 0]], P[tris[:, 2]] - P[tris[:, 0]])
-    back = ((fn * N[tris].sum(1)).sum(1) < 0) & ~double
+    back = ((fn * N[tris].sum(1)).sum(1) < 0) & ~double & turn
     tris = tris.copy()
     tris[back] = tris[back][:, ::-1]
     # clothes and hair (drawn both sides) last, as their own group
@@ -829,7 +829,7 @@ def write(models, atlas):
     print('wrote', os.path.getsize(os.path.join(OUT, 'people.webp')) // 1024, 'KB atlas', f'({ATLAS}x{h})')
 
 
-def save(header, models):
+def save(header, models, name='people.bin.gz'):
     blob = io.BytesIO()
     header = {**header, 'models': []}
     for m in models:
@@ -847,7 +847,7 @@ def save(header, models):
     head = json.dumps(header).encode()
     head += b' ' * ((-len(head)) % 4)
     data = struct.pack('<I', len(head)) + head + blob.getvalue()
-    path = os.path.join(OUT, 'people.bin.gz')
+    path = os.path.join(OUT, name)
     with open(path, 'wb') as out, gzip.GzipFile('', 'wb', 9, out, mtime=0) as f:
         f.write(data)
     # what the site loads is coded smaller (the same arrays, read back the same)

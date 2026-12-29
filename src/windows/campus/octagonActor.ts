@@ -11,7 +11,7 @@ import { lieRig, stanceOfRig } from './fallRig';
 import { CAGE, keepIn, outside } from './octagon';
 import { Body } from './octagonBody';
 import { BREAK, RISE } from './octagonGame';
-import { STRIKES, type StrikeId, type Zone } from './octagonMoves';
+import { STRIKES, type Strike, type StrikeId, type Zone } from './octagonMoves';
 import { ALL_FOURS, ARMS_UP, BEATEN, C, CHANNELS, CHECK, CROUCHED, DUCK, EASY, FOLDED_OVER, GUARD, KNEELING, LOW, mix, ONE_KNEE, PULL, ROCKED, SAT, SAT_UP, SHELL, SLIP_BACK, SLIP_FRONT, smooth, SPENT, strikeAt, type Pose } from './octagonPose';
 import { meet } from './octagonRules';
 import { fight, type Fighter, type FightEvent, type Landed } from './octagonState';
@@ -129,9 +129,10 @@ export class Actor {
       return;
     }
     if (e.landed !== 'clean') return;
-    // (a jab's a nuisance; one with everything behind it takes the head round, and the shoulders after it)
-    const k = 0.4 + 1.65 * p ** 1.15;
-    Object.assign(this.caught, { zone: e.zone ?? 'head', much: smooth(0.12, 0.75, p), x: lx, z: lz, up: Math.max(0, dy) });
+    // (a jab's a nuisance; one with everything behind it takes the head round, and the shoulders after it. There's no mistaking the one for
+    // the other: six times as much of it, from the least to the most)
+    const k = 0.24 + 2.25 * p ** 1.12;
+    Object.assign(this.caught, { zone: e.zone ?? 'head', much: smooth(0.12, 0.72, p), x: lx, z: lz, up: Math.max(0, dy) });
     if (e.zone === 'head') {
       body.push(C.HYaw, 13 * k * lx);
       body.push(C.HPitch, (10 * lz - 12 * dy) * k);
@@ -388,6 +389,7 @@ export class Actor {
       over = clamp(m.hit * 0.85, 0.12, 0.26);
       this.wentTo = this.heldBack(f);
       strikeAt(st.id, this.wentTo, want);
+      if (st.load > 0) this.windUp(st, m, s);
     }
     // legs that aren't theirs any more: the knees knocking, the hips going one way and the head another
     if (r > 0.004) {
@@ -457,6 +459,30 @@ export class Actor {
     if (past <= 0 || !st.landed || st.landed === 'missed' || st.landed === 'slipped') return st.t;
     const hold = this.stays(m.limb, st.landed) * 0.8;
     return st.t - hold * smooth(0, hold * 1.4, past) * (1 - smooth(0.1, Math.max(0.16, (m.end - m.hit) * 0.75), past));
+  }
+  /** Drawn back, the further the longer it's held, and shaking with it; and all of that undone as it goes */
+  private windUp(st: NonNullable<Fighter['strike']>, m: Strike, s: (hz: number, at?: number) => number) {
+    const { want } = this;
+    const k = smooth(0, 0.22, st.load) * (0.62 + 0.38 * st.load) * (st.loading ? 1 : 1 - smooth(m.commit * 0.4, m.hit * 0.75, st.t));
+    if (k <= 0) return;
+    // (away from whichever side it's to come from)
+    const side = m.side === 'lead' ? 1 : -1;
+    const shake = st.loading ? 0.012 * st.load * s(9) : 0;
+    want[C.CYaw] += 0.36 * side * k + shake;
+    want[C.PYaw] += 0.2 * side * k;
+    want[C.PD] += 0.055 * k;
+    want[C.PZ] -= 0.06 * k;
+    want[C.CRoll] += 0.07 * side * k;
+    want[C.HYaw] -= 0.1 * side * k;
+    if (m.limb === 'leg') {
+      want[m.side === 'lead' ? C.FHeel : C.BHeel] += 0.3 * k;
+      return;
+    }
+    const [x, y, z, up] = m.side === 'lead' ? [C.LX, C.LY, C.LZ, C.LUp] : [C.RX, C.RY, C.RZ, C.RUp];
+    want[x] += 0.09 * side * k;
+    want[y] -= 0.05 * k + shake;
+    want[z] -= 0.13 * k;
+    want[up] += 0.02 * k;
   }
   private wentTo = 0;
   private stays = (limb: 'hand' | 'leg', landed: Landed) => (landed === 'clean' ? STAYS[limb] : STAYS.blocked);

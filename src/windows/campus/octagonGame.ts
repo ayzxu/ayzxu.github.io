@@ -13,6 +13,7 @@ import { beatHard } from './hardMode';
 import { keepIn, outside } from './octagon';
 import { Brain, nothing, standIn, type Intent } from './octagonBot';
 import { CARD, nextUp, onHard, recordFight, type Body } from './octagonCard';
+import { beginDrill, drill, endDrill, heardDrill, stepDrill, warmedUp } from './octagonDrill';
 import { decided, JUDGES, scored, work, type Work } from './octagonJudge';
 import { STRIKES, type Button, type StrikeId } from './octagonMoves';
 import {
@@ -24,10 +25,12 @@ import {
   DODGE,
   DODGE_COSTS,
   dodging,
+  flush,
   force,
   isHand,
   legHit,
   legOf,
+  LOADS,
   meet,
   runsOn,
   sameSide,
@@ -43,7 +46,7 @@ import {
   WIND_BACK,
   type Press,
 } from './octagonRules';
-import { changed, facingCam, fight, hands, letGo, other, say, tally, type Fighter, type Finish, type Health, type Phase, type Who } from './octagonState';
+import { changed, facingCam, fight, hands, letGo, other, say, since, tally, type Fighter, type Finish, type Health, type Phase, type Who } from './octagonState';
 
 /* --- How long things go on for ----------------------------------------------------------------------- */
 
@@ -140,6 +143,11 @@ type Corner = {
   bounce: boolean;
   getUp: boolean;
   blocked: boolean;
+  /** how long their hands have been up (s) */
+  up: number;
+  /** the button what they're throwing's thrown with: held down, it's wound up */
+  button: Button | null;
+  pressed: number;
   work: Work;
 };
 const corner = (body: Body, brain: Brain | null): Corner => ({
@@ -173,6 +181,9 @@ const corner = (body: Body, brain: Brain | null): Corner => ({
   bounce: false,
   getUp: false,
   blocked: false,
+  up: 0,
+  button: null,
+  pressed: 0,
   work: work(),
 });
 const YOURS: Body = { power: 1, speed: 1, chin: 1, cardio: 1, feet: 1 };
@@ -241,6 +252,10 @@ export function startFight(foe = fight.foe, hard = false) {
   letGo();
   corners = [corner(YOURS, yourself), corner(f.body, new Brain(f.body, f.mind, f.habits, f.switches))];
   corners[0].brain?.settle();
+  // (nobody's ever been in here: a warm-up first)
+  toWarm = !yourself && !warmedUp();
+  heard = 0;
+  drill.on = false;
   taps = { x: 0, z: 0, at: -9 };
   was = { x: 0, z: 0 };
   Object.assign(fight, {
@@ -272,6 +287,7 @@ export function startFight(foe = fight.foe, hard = false) {
 export function endFight() {
   if (!fight.on) return;
   fight.on = false;
+  drill.on = false;
   // (whoever's next, for the next time)
   fight.foe = fight.winner === 0 ? nextUp() : fight.foe;
   letGo();
@@ -399,7 +415,8 @@ function tick(h: number) {
       break;
     }
     case 'fight':
-      box(h);
+      if (drill.on) warming(h);
+      else box(h);
       break;
     case 'count':
       counting(h);
@@ -465,6 +482,8 @@ function turn(f: Fighter, to: number, rate: number, h: number) {
   f.yaw += clamp(off, -rate * h, rate * h);
 }
 
+let toWarm = false;
+let heard = 0;
 /** The horn, and off they go */
 function begin() {
   for (const f of fight.fighters) {
@@ -486,7 +505,31 @@ function begin() {
   fight.count = 0;
   letGo();
   phase('fight');
+  if (toWarm) {
+    toWarm = false;
+    heard = fight.said;
+    beginDrill();
+    return;
+  }
   say({ kind: 'horn', by: 0, on: 1 });
+}
+/** The warm-up, on by h: nobody thinking for the other one but that, and the clock stopped. And once it's done with, back to their marks for the
+    real thing */
+function warming(h: number) {
+  const { fighters } = fight;
+  Object.assign(corners[1].intent, nothing());
+  corners[1].asks.length = Math.min(corners[1].asks.length, 1);
+  if (stepDrill(h, fighters[0], fighters[1], corners[1].intent)) {
+    endDrill();
+    fight.tallies = [tally(), tally()];
+    begin();
+    return;
+  }
+  for (const f of fighters) one(f, h);
+  apart();
+  const got = since(heard);
+  heard = got.now;
+  got.fresh.forEach(heardDrill);
 }
 /** The next round */
 function next() {
@@ -670,6 +713,7 @@ function cover(f: Fighter, c: Corner, i: Intent, h: number) {
   // (slow to come up on bad legs)
   const rate = want ? (f.rocked > 0 ? 9 : 17) : 15;
   f.block += (want - f.block) * (1 - Math.exp(-rate * h));
+  c.up = want ? c.up + h : 0;
   if (f.block > 0.05 || i.block) f.low = i.block ? i.low : f.low;
 }
 
@@ -743,7 +787,9 @@ function throws(f: Fighter, c: Corner, id: StrikeId, button: Button | null, at: 
   f.wind = Math.max(0, f.wind - cost);
   f.gas = Math.max(30, f.gas - cost * (f.wind > 35 ? 0.09 : 0.2) / c.body.cardio);
   does(f, 'strike');
-  f.strike = { id, n: ++c.n, t: 0, pace, landed: null, feint: false };
+  f.strike = { id, n: ++c.n, t: 0, pace, landed: null, feint: false, load: 0, loading: false };
+  c.button = button;
+  c.pressed = at;
   // (in as far as it needs, and no further)
   const far = Math.hypot(o.x - f.x, o.z - f.z);
   c.step = clamp(far - Math.max(s.near + 0.2, s.reach * 0.78), 0, s.step);
@@ -762,10 +808,40 @@ function swing(f: Fighter, c: Corner, h: number) {
     if (c.feint >= FEINTS) back(f, c);
     return;
   }
+  if (winds(f, c, h)) return;
   const before = st.t;
   st.t += h * st.pace;
   if (before < s.hit && st.t >= s.hit) arrives(f, c);
   if (f.act === 'strike' && f.strike === st && st.t >= s.end) back(f, c);
+}
+/** Held down, one that's not gone yet's drawn back again, for as long as it's held (up to a point), and there's more behind it; and it goes the
+    moment it's let go of. Not till it's been down longer than anybody taps a key for, though: till then it only waits a little, on the way */
+const SOONEST = 0.1;
+const TAP = 0.16;
+function winds(f: Fighter, c: Corner, h: number): boolean {
+  const st = f.strike!;
+  const s = STRIKES[st.id];
+  const held = !c.brain && c.button !== null && hands.held[c.button] && !st.feint && st.landed === null;
+  if (!held || st.load >= 1 || (!st.loading && (st.t < Math.max(SOONEST, s.commit * 0.8) || st.t > Math.max(SOONEST, s.commit) + 0.03))) {
+    if (st.loading) {
+      st.loading = false;
+      // (paid for as it goes)
+      f.wind = Math.max(0, f.wind - s.cost * LOADS.costs * st.load);
+      c.button = null;
+    }
+    return false;
+  }
+  if (!st.loading && fight.clock - c.pressed < TAP) {
+    st.t += h * st.pace * 0.3;
+    return true;
+  }
+  st.loading = true;
+  st.load = Math.min(1, st.load + h / LOADS.for);
+  // (back to the start of it, near enough: there's all of it still to come)
+  const to = s.commit * 0.35;
+  st.t = to + (st.t - to) * Math.exp(-16 * h);
+  c.idle = 0;
+  return true;
 }
 function back(f: Fighter, c: Corner) {
   does(f, 'guard');
@@ -785,7 +861,7 @@ function arrives(f: Fighter, c: Corner) {
   const off = Math.atan2(Math.sin(to - f.yaw), Math.cos(to - f.yaw));
   /** the limb it's with: 1 their left. (It comes at the other one from the other side) */
   const limb: 1 | -1 = (s.side === 'lead') === f.lead > 0 ? 1 : -1;
-  const m = meet({ strike: s, far, off, act: o.act, t: o.t, slipTo: o.slipTo, from: limb > 0 ? -1 : 1, block: o.block, low: o.low, guard: o.guard });
+  const m = meet({ strike: s, far, off, act: o.act, t: o.t, slipTo: o.slipTo, from: limb > 0 ? -1 : 1, block: o.block, low: o.low, guard: o.guard, up: oc.up });
   st.landed = m.landed;
   /* where, and which way it was going */
   const along = s.path === 'round' || s.path === 'spin' ? 0.4 : 1;
@@ -817,6 +893,7 @@ function arrives(f: Fighter, c: Corner) {
     s.damage *
     HURTS *
     m.worth *
+    (m.landed === 'clean' ? flush(s, far) * (0.92 + 0.16 * Math.random()) : 1) *
     force({
       power: c.body.power * (s.limb === 'leg' ? 0.8 + 0.2 * Math.min(1, f.health[legOf(f, st.id)] / 50) : 1),
       wind: f.wind / 100,
@@ -829,6 +906,7 @@ function arrives(f: Fighter, c: Corner) {
       theirs: o.wind / 100,
       hurt: o.rocked > 0,
       cocky: o.act === 'taunt',
+      load: st.load,
     });
   const power = clamp(d / 26, 0, 1);
 
@@ -845,7 +923,7 @@ function arrives(f: Fighter, c: Corner) {
     return;
   }
   if (m.landed === 'blocked') {
-    o.guard = Math.max(0, o.guard - wears(s));
+    o.guard = Math.max(0, o.guard - wears(s, s.zone === 'body' && !o.low) * (1 + LOADS.more * st.load));
     oc.covered = 0;
     if (s.damage >= 9) oc.counter = COUNTER * 0.8;
     if (s.zone === 'head') o.health.head = Math.max(1, o.health.head - d);
@@ -893,6 +971,7 @@ function shove(c: Corner, ax: number, az: number, by: number) {
 /* --- What it does to them ---------------------------------------------------------------------------------------------- */
 
 function hurtHead(o: Fighter, by: Who, d: number) {
+  if (drill.on) return;
   const c = corners[o.who];
   const legsGone = o.rocked > 0;
   o.health.head = Math.max(0, o.health.head - d);
@@ -1107,7 +1186,7 @@ function legs(f: Fighter, c: Corner, i: Intent, h: number) {
   }
   if (st && s && st.t < s.hit && c.step > 0) {
     // (the step into it: all of it done as it lands)
-    const v = ((c.step * Math.PI) / (2 * s.hit)) * Math.sin((Math.PI * st.t) / s.hit) * st.pace;
+    const v = st.loading ? 0 : ((c.step * Math.PI) / (2 * s.hit)) * Math.sin((Math.PI * st.t) / s.hit) * st.pace;
     vx += Math.sin(f.yaw) * v;
     vz += Math.cos(f.yaw) * v;
   }

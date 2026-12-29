@@ -75,6 +75,8 @@ import { nextUp } from './octagonCard';
 import { againFight, nextFight } from './octagonGame';
 import { enterFight, leaveFight } from './octagonLeave';
 import { swapFightView } from './octagonShow';
+import { swapKeys } from './octagonKept';
+import { drill } from './octagonDrill';
 import type { Button } from './octagonMoves';
 import { fight, hands, subscribeFight } from './octagonState';
 import { againContest, contest, stage, contestButton, endContest, startContest, steerPick, subscribeContest } from './contest';
@@ -1894,7 +1896,9 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: Win
       const blow = BLOWS[e.code];
       if (blow) {
         e.preventDefault();
-        if (!e.repeat) hands.presses.push({ button: blow, tech: e.shiftKey, low: s.keys.has('KeyE') || s.keys.has('KeyC') });
+        // (and down till it's let go of: held, it's wound up)
+        s.keys.add(e.code);
+        if (!e.repeat) hands.presses.push({ button: blow, tech: e.shiftKey, low: s.keys.has('KeyE') });
         return;
       }
       if (FIGHT_HELD.has(e.code)) {
@@ -1904,12 +1908,14 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: Win
         return;
       }
       if (e.repeat) return;
-      if (e.code === 'KeyK') hands.slip = true;
-      else if (e.code === 'KeyL') hands.duck = true;
+      // (the left hand has them too, under Tab and over the space bar, so the right one never has to leave what it hits with)
+      if (e.code === 'KeyQ' || e.code === 'KeyK') hands.slip = true;
+      else if (e.code === 'KeyC' || e.code === 'KeyL') hands.duck = true;
       else if (e.code === 'KeyN') hands.swap = true;
       else if (e.code === 'KeyT') hands.taunt = true;
       else if (e.code === 'KeyV') swapFightView();
-      else if (e.code === 'Enter') hands.skip = true;
+      else if (e.code === 'KeyG') swapKeys();
+      else if (e.code === 'Enter') hands.skip = drill.enough = true;
       else if (e.code === 'KeyB') leaveHoops();
       if (e.code !== 'Escape') return;
     }
@@ -3996,5 +4002,5 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: Win
 /** what B (or the button) starts by each court */
 /** In the octagon, a hand or a leg to a key; and what's held down */
 const BLOWS: Record<string, Button | undefined> = { KeyH: 'leftHand', KeyU: 'rightHand', KeyJ: 'leftLeg', KeyI: 'rightLeg' };
-const FIGHT_HELD = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'ShiftLeft', 'ShiftRight', 'KeyE', 'KeyC']);
+const FIGHT_HELD = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'ShiftLeft', 'ShiftRight', 'KeyE']);
 const COURT_NAME: Record<NonNullable<NearCourt>, string> = { hoops: '2-on-2', tennis: 'tennis', volley: 'volleyball', spike: 'spikeball', penalty: 'a penalty shootout' };

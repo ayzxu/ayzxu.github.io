@@ -170,8 +170,12 @@
 }
 
 /* (over what the keys are, while that's there) */
-.cage-foot:has(.cage-keys) .cage-call {
-  bottom: calc(100% + 38px);
+.cage-foot:has(.cage-hands) .cage-plate[data-side="you"] .cage-call {
+  bottom: calc(100% + 66px);
+}
+
+.cage-foot:has(.cage-hands) .cage-plate[data-side="them"] .cage-call {
+  bottom: calc(100% + 92px);
 }
 
 .cage-call:empty {
@@ -221,20 +225,159 @@
     radial-gradient(120% 105% at 50% 46%, transparent 42%, rgba(20, 6, 10, 0.55) 74%, rgba(10, 2, 5, 0.92) 100%);
 }
 
-/* --- what the keys are, the first time */
-.cage-keys {
+/* --- what the keys do, where your hands are: the ones you hold on the left, and the four that hit on the right, as they are on the keyboard */
+.cage-hands {
+  width: 100%;
   display: flex;
-  gap: 4px 16px;
-  margin: 0;
-  padding: 6px 14px;
-  background: var(--ink);
-  font-size: calc(13px * var(--big));
-  list-style: none;
+  justify-content: space-between;
+  align-items: end;
+  font-size: calc(12px * var(--big));
+  font-weight: 600;
   white-space: nowrap;
 }
 
-.cage-keys li[data-done="yes"] {
-  display: none;
+.cage-hold {
+  display: grid;
+  grid-template-columns: repeat(3, auto);
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cage-hold li {
+  padding: 3px 9px 3px 5px;
+  background: var(--ink);
+}
+
+.cage-hits {
+  display: grid;
+  grid-template-columns: repeat(2, 7.6em);
+  gap: 4px;
+}
+
+.cage-hits span {
+  position: relative;
+  padding: 4px 8px 4px 5px;
+  background: var(--ink);
+  overflow: hidden;
+}
+
+/* (H and J sit a bit to the left of U and I) */
+.cage-hits span:nth-child(-n + 2) {
+  translate: -0.9em 0;
+}
+
+.cage-hits span::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, #ffb21c, #e8302a);
+  transform: scaleX(var(--load, 0));
+  transform-origin: left;
+}
+
+.cage-hits span > kbd {
+  position: relative;
+}
+
+.cage-hands [data-down="yes"] {
+  background: #33415c;
+  outline: 1px solid rgba(255, 255, 255, 0.55);
+}
+
+.cage-hits small {
+  grid-column: 1 / -1;
+  justify-self: end;
+  font-size: calc(10.5px * var(--big));
+  font-weight: 500;
+  opacity: 0.85;
+  text-shadow: 0 1px 3px #000000;
+}
+
+/* --- the warm-up: the one thing to be done, and how much of it there's left */
+.cage-warm {
+  position: absolute;
+  left: 50%;
+  top: 62px;
+  display: grid;
+  gap: 5px;
+  justify-items: center;
+  padding: 9px 20px 10px;
+  background: var(--ink);
+  border-top: 3px solid var(--gold);
+  text-align: center;
+  transform: translateX(-50%);
+}
+
+.cage-warm b {
+  font-size: calc(18px * var(--big));
+  animation: cage-beat 0.25s ease-out both;
+}
+
+.cage-warm small {
+  font-size: calc(11px * var(--big));
+  opacity: 0.8;
+}
+
+.cage-warm-keys {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: calc(15px * var(--big));
+}
+
+.cage-warm-keys i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1px solid #ffffff;
+}
+
+.cage-warm-keys i[data-done="yes"] {
+  background: var(--gold);
+  border-color: var(--gold);
+}
+
+/* --- how hard their last one was: a touch, a good one, hard, huge */
+.cage-force {
+  position: absolute;
+  top: 5px;
+  right: 9px;
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 0.35s;
+}
+
+.cage-plate[data-side="them"] .cage-force {
+  right: auto;
+  left: 9px;
+}
+
+.cage-force i {
+  width: 5px;
+  height: 11px;
+  background: rgba(255, 255, 255, 0.22);
+  transform: skewX(-14deg);
+}
+
+.cage-force:is([data-hard="1"], [data-hard="2"], [data-hard="3"], [data-hard="4"]) {
+  opacity: 1;
+  transition: none;
+}
+
+.cage-force[data-hard="1"] i:nth-child(-n + 1),
+.cage-force[data-hard="2"] i:nth-child(-n + 2) {
+  background: #ffffff;
+}
+
+.cage-force[data-hard="3"] i:nth-child(-n + 3) {
+  background: var(--gold);
+}
+
+.cage-force[data-hard="4"] i {
+  background: #ff4a2e;
 }
 
 .cage-hud kbd {
@@ -637,7 +780,7 @@
   font-family: var(--m-font);
 }
 
-:root[data-theme="modern"] .cage-hud :is(.cage-plate, .cage-clock, .cage-title, .cage-name, .cage-tape, .cage-keys, .cage-rise, .cage-between, .cage-wait) {
+:root[data-theme="modern"] .cage-hud :is(.cage-plate, .cage-clock, .cage-title, .cage-name, .cage-tape, .cage-warm, .cage-rise, .cage-between, .cage-wait) {
   border-radius: 9px;
   overflow: hidden;
 }
@@ -646,7 +789,7 @@
   overflow: visible;
 }
 
-:root[data-theme="modern"] .cage-hud :is(.cage-call, .cage-cards li, .cage-belt) {
+:root[data-theme="modern"] .cage-hud :is(.cage-call, .cage-cards li, .cage-belt, .cage-hold li, .cage-hits span) {
   border-radius: 6px;
 }
 
@@ -684,10 +827,8 @@
     font-size: calc(13px * var(--big));
   }
 
-  .cage-keys {
-    gap: 4px 10px;
-    padding: 4px 9px;
-    font-size: calc(11px * var(--big));
+  .cage-hands {
+    font-size: calc(10.5px * var(--big));
   }
 }
 
@@ -767,11 +908,11 @@
     max-width: none;
   }
 
-  .cage-keys {
-    gap: 4px 7px;
+  .cage-hits small {
+    display: none;
   }
 
-  .cage-hud .cage-keys kbd {
+  .cage-hud .cage-hands kbd {
     margin-right: 3px;
     padding: 0 3px;
   }

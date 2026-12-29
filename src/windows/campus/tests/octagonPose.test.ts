@@ -6,24 +6,21 @@ import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { dress, readPeople, type HumanModel } from '../humans';
+import { bodiesIn, type HumanModel } from '../humans';
 import { fightKit, paintOf, YOU_HOOPS, YOU_KEEPING, YOU_KIT } from '../kits';
 import { Actor, drawPair } from '../octagonActor';
 import { autopilot, endFight, startFight, stepFight } from '../octagonGame';
 import { C } from '../octagonPose';
 import { STRIKES, type StrikeId } from '../octagonMoves';
 import { fight, hands, say, since, type Landed } from '../octagonState';
-import { stripped } from '../octagonStrip';
 import { Tape } from '../octagonTape';
 import { buildRunner, fitRig } from '../runner';
 
 let bodies: Record<'m' | 'f', HumanModel>;
 beforeAll(async () => {
-  const raw = gunzipSync(readFileSync(fileURLToPath(new URL('../../../../public/campus/people.bin.gz', import.meta.url))));
-  const { header, levels } = await readPeople(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer);
-  const all = dress(header, levels);
-  const of = (name: string, sex: string) => stripped(all.find((m) => m.name === name && m.sex === sex)!);
-  bodies = { m: of('tee-jeans', 'male'), f: of('sport', 'female') };
+  const raw = gunzipSync(readFileSync(fileURLToPath(new URL('../../../../public/campus/fighters.bin.gz', import.meta.url))));
+  const all = await bodiesIn(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer);
+  bodies = { m: all.find((m) => m.sex === 'male')!, f: all.find((m) => m.sex === 'female')! };
 });
 
 const DT = 1 / 60;
@@ -58,7 +55,7 @@ type Bout = ReturnType<typeof pair>;
 let nth = 0;
 /** One thrown, right through; `at` when it lands */
 function throwOne({ you, them, step, actors }: Bout, id: StrikeId, landed: Landed, at?: (gap: number, b: Bout) => void, pace = 1) {
-  Object.assign(you, { act: 'strike', t: 0, strike: { id, n: ++nth, t: 0, pace, landed: null, feint: false } });
+  Object.assign(you, { act: 'strike', t: 0, strike: { id, n: ++nth, t: 0, pace, landed: null, feint: false, load: 0, loading: false } });
   const m = STRIKES[id];
   let there = false;
   while (you.strike!.t < m.end) {
@@ -119,7 +116,7 @@ describe('what is thrown ends up on what it is thrown at', () => {
       const p = pair('m', 'm', 1.2);
       const m = STRIKES[id];
       let nearest = Infinity;
-      Object.assign(p.you, { act: 'strike', t: 0, strike: { id, n: ++nth, t: 0, pace: 1, landed: null, feint: false } });
+      Object.assign(p.you, { act: 'strike', t: 0, strike: { id, n: ++nth, t: 0, pace: 1, landed: null, feint: false, load: 0, loading: false } });
       while (p.you.strike!.t < m.end) {
         if (p.them.act === 'guard' && p.you.strike!.t > m.hit - 0.13 && p.you.strike!.t < m.hit) Object.assign(p.them, { act: 'slip', t: 0, slipTo: 1 });
         if (p.you.strike!.t + DT >= m.hit) p.you.strike!.landed = 'slipped';

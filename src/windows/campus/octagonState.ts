@@ -61,7 +61,7 @@ export type Fighter = {
   t: number;
   /** what's being thrown: which one of theirs it is (it goes up by one each), where it's got to, and once it's got there, how it went.
       `pace`: how much quicker (or, tired, slower) than octagonMoves.ts says it is */
-  strike: { id: StrikeId; n: number; t: number; pace: number; landed: Landed | null; /** called back before it was committed to */ feint: boolean } | null;
+  strike: { id: StrikeId; n: number; t: number; pace: number; landed: Landed | null; /** called back before it was committed to */ feint: boolean; /** wound up: how much more there is behind it (0 … 1), and whether more's still going on */ load: number; loading: boolean } | null;
   /** a slip: to their left (1) or right (−1) */
   slipTo: 1 | -1;
 
@@ -228,6 +228,8 @@ export function changed() {
 export const hands = {
   /** pressed since the last frame, in order, with what was held as they were */
   presses: [] as { button: Button; /** Shift: hooks, and kicks to the head */ tech: boolean; /** E: to the body */ low: boolean }[],
+  /** and which of those are down still: one held's wound up */
+  held: { leftHand: false, rightHand: false, leftLeg: false, rightLeg: false } as Record<Button, boolean>,
   /** the way the keys push, as the picture has it: right and up (−1 … 1) */
   right: 0,
   up: 0,
@@ -243,6 +245,7 @@ export const hands = {
 };
 export function letGo() {
   hands.presses.length = 0;
+  Object.assign(hands.held, { leftHand: false, rightHand: false, leftLeg: false, rightLeg: false });
   Object.assign(hands, { right: 0, up: 0, block: false, tech: false, low: false, slip: false, duck: false, swap: false, taunt: false, skip: false });
 }
 
