@@ -40,8 +40,7 @@ const v = new THREE.Vector3();
 const place = new THREE.Vector3();
 
 /** How the rig's held, as it was last drawn */
-export function stanceOfRig(rig: Rig): Stance {
-  const out = stance();
+export function stanceOfRig(rig: Rig, out: Stance = stance()): Stance {
   // (the pelvis turns under the trunk, and the legs with it: the hips are its)
   hips.copy(rig.root.quaternion).multiply(rig.body.quaternion).multiply(rig.pelvis.quaternion);
   hips.toArray(out.turns, 0);
