@@ -75,6 +75,7 @@ import { nextUp } from './octagonCard';
 import { againFight, nextFight } from './octagonGame';
 import { enterFight, leaveFight } from './octagonLeave';
 import { swapFightView } from './octagonShow';
+import { loadFighters } from './octagonSkin';
 import { swapKeys } from './octagonKept';
 import { drill } from './octagonDrill';
 import type { Button } from './octagonMoves';
@@ -748,7 +749,11 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: Win
   const onNearChess = useCallback((near: boolean) => setNearChess(near), []);
   const onNearCar = useCallback((near: boolean) => setNearCar(near), []);
   const onNearWheel = useCallback((near: boolean) => setNearWheel(near), []);
-  const onNearCage = useCallback((near: boolean) => setByCage(near), []);
+  const onNearCage = useCallback((near: boolean) => {
+    setByCage(near);
+    // (they're a file of their own: on its way before there's any fight to wait for it)
+    if (near && !touch) void loadFighters();
+  }, [touch]);
   const onNearPark = useCallback((near: boolean) => setNearPark(near), []);
   /** thrown off the ride in a crash: on foot (the scene's already put you there) */
   const onThrown = useCallback(() => {

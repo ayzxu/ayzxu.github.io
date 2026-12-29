@@ -11,13 +11,13 @@ import { WOUND, WOUNDS } from './octagonSkin';
 type Spot = keyof typeof WOUND;
 /** What bleeds, and how fast it comes (a second) at its worst */
 const BLEEDS: [Spot, number][] = [
-  ['nose', 0.022],
-  ['mouth', 0.014],
-  ['browL', 0.03],
-  ['browR', 0.03],
+  ['nose', 0.012],
+  ['mouth', 0.008],
+  ['browL', 0.017],
+  ['browR', 0.017],
 ];
 /** A shot this hard can open one of those (0 … 1), and how often one a bit harder than that does */
-const OPENS = 0.24;
+const OPENS = 0.3;
 
 /** The same with the one side as the other */
 const mirrored = (s: Spot): Spot => (s.endsWith('L') ? (`${s.slice(0, -1)}R` as Spot) : s.endsWith('R') ? (`${s.slice(0, -1)}L` as Spot) : s);
@@ -85,12 +85,12 @@ export class Wounds {
       const wet = cut || s === 'nose' || s === 'mouth';
       const open = this.get(s) > 0.02;
       if (!wet) {
-        this.add(s, k * (0.05 + 0.5 * p ** 1.15));
+        this.add(s, k * (0.035 + 0.42 * p ** 1.2));
         continue;
       }
       // (it takes a good one to start it; once it has, every one there makes it worse)
-      const opens = open ? 1 : p < OPENS ? 0 : (cut ? 0.55 : 0.75) * Math.min(1, 0.35 + (p - OPENS) * 2.4);
-      if (this.rand() < opens) this.add(s, k * ((open ? 0.04 : 0.1) + 0.42 * p));
+      const opens = open ? 1 : p < OPENS ? 0 : (cut ? 0.3 : 0.45) * Math.min(1, 0.4 + (p - OPENS) * 2);
+      if (this.rand() < opens) this.add(s, k * ((open ? 0.02 : 0.08) + 0.27 * p));
       bleeding = Math.max(bleeding, this.get(s) * k);
     }
     return Math.max(bleeding, e.zone === 'head' ? 0.6 * this.bleeding() : 0);
@@ -121,7 +121,7 @@ export class Wounds {
         now[WOUND[s]] = Math.min(Math.max(v, 0.85), v + fast * v * dt);
         drips = Math.max(drips, v);
       }
-      if (drips > 0.4) now[WOUND.chest] = Math.min(Math.max(now[WOUND.chest], drips * 0.85), now[WOUND.chest] + 0.02 * drips * dt);
+      if (drips > 0.45) now[WOUND.chest] = Math.min(Math.max(now[WOUND.chest], drips * 0.75), now[WOUND.chest] + 0.011 * drips * dt);
       const worked = 1 - Math.min(f.gas, 100) / 100 + 0.5 * (1 - f.wind / 100);
       now[WOUND.sweat] += (Math.min(1, 0.25 + 1.1 * worked) - now[WOUND.sweat]) * (1 - Math.exp(-dt / 14));
       now[WOUND.flush] += (Math.min(1, 0.2 + 1.2 * worked) - now[WOUND.flush]) * (1 - Math.exp(-dt / 9));

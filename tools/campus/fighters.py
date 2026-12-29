@@ -212,7 +212,7 @@ def cloth(base, bodies, rest, origin, faces, lo, hi, kind, hip, under):
         out += nrm * (0.0095 - 0.0075 * smooth(hi - 0.05, hi - 0.015, y))[:, None] + flat * (0.021 * k)[:, None]
         # (the two legs of them never through each other)
         out[:, 0] = np.where(np.abs(pos[:, 0]) < 0.004, pos[:, 0], s * np.maximum(np.abs(out[:, 0]), np.minimum(np.abs(pos[:, 0]), 0.004)))
-        pos = outside(out, *under, 0.0075 - 0.0045 * smooth(hi - 0.05, hi - 0.015, y))
+        pos = outside(out, *under, 0.0075 - 0.0028 * smooth(hi - 0.05, hi - 0.015, y))
     else:
         pos = outside(pos + nrm * 0.0045, *under, 0.004)
     return pos, P.vertex_normals(pos, tris), heavy, W, tris
@@ -243,7 +243,7 @@ def build(base, sex, tile, eyes_tile, donors):
     # no hands, and nothing where it's covered (a little way in from the edges of what covers it)
     gone = (hand > 0.5) & (pos[:, 1] < wrist - 0.03)
     trunk = body.W[:, 8:].sum(1) < 0.35
-    gone |= trunk & (pos[:, 1] > lo + 0.022) & (pos[:, 1] < hi - 0.012)
+    gone |= trunk & (pos[:, 1] > lo + 0.022) & (pos[:, 1] < hi - 0.003)
     # (not the arms, hung down beside it: they're nothing to do with where the cloth goes)
     skin = (pos[trunk], body.nrm[trunk])
     faces = quads(base.faces, [g == 'helper-tights' for g in base.groups])
@@ -253,9 +253,22 @@ def build(base, sex, tile, eyes_tile, donors):
         clothes.append(('top', cloth(base, bodies, rest, origin, faces, a, b, 'top', hip, skin)))
         gone |= trunk & (pos[:, 1] > a + 0.02) & (pos[:, 1] < b - 0.02)
     kept = ~gone[body.tri_v].all(1)
+    # (the side of the chest, under the arm, stays where it is as that goes up: it was drawn out after it like a wing)
+    arm = body.W[:, 8:].sum(1)
+    low = np.where(arm < 0.55, 1 - smooth(sh[1] - 0.15, sh[1] - 0.075, pos[:, 1]), 0)
+    body.W[:, 0] += (body.W[:, 8:] * low[:, None]).sum(1)
+    body.W[:, 8:] *= (1 - low)[:, None]
     body.W = eased(body.W, body.tri_v)
+    # (and round the top of the shoulder it's eased a good deal more: as an arm goes up, all of that goes some of the way with it)
+    s = np.where(pos[:, 0] >= 0, 1, -1)
+    from_joint = np.linalg.norm(pos - np.stack([s * (sh[0] - 0.02), np.full(len(pos), sh[1] + 0.02), np.full(len(pos), sh[2])], 1), axis=1)
+    top = smooth(sh[1] - 0.07, sh[1], pos[:, 1])
+    for times, near in ((14, np.exp(-(from_joint / 0.12) ** 2)), (30, np.exp(-(from_joint / 0.13) ** 2) * top)):
+        body.W = body.W * (1 - near[:, None]) + eased(body.W, body.tri_v, times) * near[:, None]
     # (kept in what part it's of, for want of anywhere else: 100 and up is skin, octagonSkin.ts takes it out again)
-    shade = np.round(120 + 20 * hollows(pos, body.nrm, body.tri_v)).astype(int)
+    # (less of it in the fold at the front of the shoulder, which opens as the arm comes up: it was a smudge there)
+    fold = np.linalg.norm(pos - np.stack([s * (sh[0] - 0.045), np.full(len(pos), sh[1] - 0.045), np.full(len(pos), sh[2] + 0.05)], 1), axis=1)
+    shade = np.round(120 + 20 * hollows(pos, body.nrm, body.tri_v) * (1 - 0.8 * np.exp(-(fold / 0.07) ** 2))).astype(int)
     print(sex, 'body', len(body.pos), 'corners,', len(body.tri_v), 'triangles, keeping', int(kept.sum()))
 
     out = {k: [] for k in ('P', 'N', 'UV', 'W', 'PT', 'H')}

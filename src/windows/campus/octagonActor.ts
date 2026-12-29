@@ -141,7 +141,7 @@ export class Actor {
     if (e.landed !== 'clean') return;
     // (a jab's a nuisance; one with everything behind it takes the head round, and the shoulders after it. There's no mistaking the one for
     // the other: six times as much of it, from the least to the most)
-    const k = 0.24 + 2.25 * p ** 1.12;
+    const k = 0.16 + 2.55 * p;
     Object.assign(this.caught, { zone: e.zone ?? 'head', much: smooth(0.12, 0.72, p), x: lx, z: lz, up: Math.max(0, dy) });
     if (e.zone === 'head') {
       body.push(C.HYaw, 13 * k * lx);

@@ -20,7 +20,7 @@ void main() {
   vLeft = what.z;
   vec4 at = modelViewMatrix * vec4(position, 1.0);
   gl_Position = projectionMatrix * at;
-  gl_PointSize = what.z > 0.0 ? clamp(what.y * uTall * projectionMatrix[1][1] * 0.5 / -at.z, 1.0, 14.0) : 0.0;
+  gl_PointSize = what.z > 0.0 ? clamp(what.y * uTall * projectionMatrix[1][1] * 0.5 / -at.z, 1.0, 9.0) : 0.0;
 }`;
 const FRAG = /* glsl */ `
 varying float vKind;

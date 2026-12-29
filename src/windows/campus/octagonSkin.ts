@@ -182,8 +182,8 @@ const TINT = /* glsl */ `
     // working hard: the face and the chest colour up
     skin = mix(skin, skin * vec3(1.1, 0.8, 0.76), ${W('flush')} * 0.55 * smoothstep(1.05, 1.5, b.y) * (0.6 + 0.8 * mottle));
     // (in between the muscles, and on top of them; nothing of it on the face, which has its own)
-    float spine = step(vRest.w, 0.0) * (1.0 - smoothstep(0.02, 0.065, abs(b.x)));
-    skin *= 1.0 - (vHollow > 0.0 ? 0.62 - 0.42 * spine : 0.24) * vHollow * (1.0 - smoothstep(1.46, 1.53, f.y));
+    float spine = step(vRest.w, 0.0) * (1.0 - smoothstep(0.045, 0.1, abs(b.x)));
+    skin *= 1.0 - (vHollow > 0.0 ? 0.62 - 0.54 * spine : 0.24) * vHollow * (1.0 - smoothstep(1.46, 1.53, f.y));
     float k = 0.0, blood = 0.0;
     if (f.y > 1.44) {
       k = max(k, near(f, vec3(0.034, 1.624, 0.142), vec3(0.036, 0.028, 0.05)) * ${W('eyeL')});
@@ -237,7 +237,7 @@ const TINT = /* glsl */ `
     skin = bruised(skin, clamp(k * (0.72 + 0.56 * mottle), 0.0, 1.0));
     tint = skin;
     // (hers has straps: over the shoulders, and to the middle at the back)
-    if (her && vRest.y > 1.19 && vArm < 0.6) {
+    if (her && vRest.y > 1.19 && vRest.y < 1.335 && vArm < 0.6) {
       float up = smoothstep(1.2, 1.3, vRest.y);
       float mid = vRest.w > -0.05 ? 0.082 - 0.012 * up : 0.05 + 0.022 * up;
       float strap = 1.0 - smoothstep(0.0135, 0.0155, abs(abs(vRest.x) - mid));

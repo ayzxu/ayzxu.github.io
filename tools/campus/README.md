@@ -6,6 +6,8 @@ Data tools that build `src/data/campus.json` (`fetch-campus.mjs`, `build-campus.
 
 `people.py` builds the campus's people from MakeHuman's CC0 assets: `public/campus/people.bin.gz` (every outfit's meshes at three levels of detail) and `public/campus/people.webp` (their texture atlas). Its docstring lists what it needs. As its last step it runs `people-pack.mjs`, so it needs Node and the site's `node_modules` too (`npm ci`).
 
+`fighters.py` builds the two bodies fight night is fought in (`src/windows/campus/octagon*.ts`): `public/campus/fighters.bin.gz`, in the same format, packed the same way, and fetched only by somebody near the octagon. The people above have only as much body as shows round their clothes; these are one skin from the neck to the toes, more muscled than the campus's, with trunks (and a woman's top) cut from the suit MakeHuman fits its clothes with. They keep the campus's heads, so anybody's hair fits them, and use the same texture atlas: run it again if `people.py`'s outfits change, as that moves things about on it. It uses `people.py`'s sources and functions, and takes a few seconds once they're downloaded.
+
 `people-pack.mjs` makes the meshes file smaller without losing anything. The campus's loading screen waits for this file, because the player's own body is in it.
 
 ```sh
