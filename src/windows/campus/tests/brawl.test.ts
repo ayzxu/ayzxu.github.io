@@ -1,7 +1,8 @@
 /* A click's a punch, three quick ones a kick, and on round again (brawl.ts): the timing of it, who it gets, and what becomes of them. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
-import { BLOWS, LINK, armsLength, askBlow, brawl, brawlPush, endBrawl, pull, stepBrawl } from '../brawl';
+import { ARM, BLOWS, LINK, armsLength, askBlow, brawl, brawlPush, endBrawl, pull, stepBrawl } from '../brawl';
+import { letGoOf, strike } from '../strike';
 import { GUARD, RigFight, SETTLED, during, type Blow } from '../brawlPose';
 import { J } from '../fightBody';
 import { endScraps } from '../scrap';
@@ -223,7 +224,7 @@ describe('a punch', () => {
     }
   });
 
-  it('goes on landing on somebody who’s a ragdoll on the ground: a fist jolts them where they lie, a kick sends them off again, and they’re not up while you’re at it', () => {
+  it('goes on landing on somebody who’s a ragdoll on the ground: a fist jolts them where they lie, the foot at the end of it has them up off the grass again, and they’re not up while you’re at it', () => {
     // (put down)
     on(4, (f) => {
       if (!w.limp && f % 9 === 0) askBlow();
@@ -247,6 +248,8 @@ describe('a punch', () => {
     let high = 0;
     on(0.6, () => (high = Math.max(high, w.hop)));
     expect(brawl.blow).toBe('jab');
+    // (thrown down at them)
+    expect(brawl.ground).toBe(true);
     expect(brawl.hits.length).toBe(1);
     expect(brawl.hits[0].y - w.y).toBeLessThan(0.6);
     expect(high).toBeLessThan(0.35);
@@ -270,15 +273,23 @@ describe('a punch', () => {
     for (let f = 0; f < 600 && w.react !== Act.Down; f++) on(DT);
     endBrawl();
     over();
-    const [x1, z1] = [w.x, w.z];
     high = 0;
+    // (whatever you're holding, it's a foot down on them, and never the one that goes round and round)
+    s.keys.add('KeyW');
+    const thrown = new Set<string>();
+    let far = 0;
     on(6, (f) => {
       if (high < 0.5 && f % 9 === 0) askBlow();
+      if (brawl.on && high < 0.5) thrown.add(`${brawl.blow}${brawl.ground ? ' down' : ''}`);
       w.hp = undefined;
       high = Math.max(high, w.hop);
+      far = Math.max(far, Math.hypot(w.x - s.x, w.z - s.z));
     });
+    s.keys.clear();
+    expect([...thrown].sort()).toEqual(['cross down', 'jab down', 'kick down']);
+    // (up off the grass with it, and not off across the lawn)
     expect(high).toBeGreaterThan(0.5);
-    expect(Math.hypot(w.x - x1, w.z - z1)).toBeGreaterThan(2);
+    expect(far).toBeLessThan(4);
   });
 
   it('is only ever a jab if you leave it too long', () => {
@@ -372,7 +383,7 @@ describe('a punch', () => {
 
 describe('how it looks', () => {
   /** You, through these blows at these times, drawn as the scene does it: each frame's joints and feet */
-  function film(at: Record<number, Blow>, frames: number, each: (f: number, rig: ReturnType<typeof buildRunner>, fight: RigFight, face: number) => void) {
+  function film(at: Record<number, Blow>, frames: number, each: (f: number, rig: ReturnType<typeof buildRunner>, fight: RigFight, face: number) => void, ground: (f: number) => boolean = () => false) {
     const rig = buildRunner();
     const anim: RunnerAnim = { phase: 0, time: 0, air: 0, bank: 0 };
     const fight = new RigFight();
@@ -383,7 +394,7 @@ describe('how it looks', () => {
       rig.root.position.set(0, 0, 0);
       rig.root.rotation.set(0, 0, 0);
       animateRunner(rig, anim, 0, false, 0, DT, () => 0);
-      const move = blow ? (t < BLOWS[blow].len ? during(blow, t) : t < BLOWS[blow].len + 0.2 ? { as: GUARD, quick: SETTLED } : null) : null;
+      const move = blow ? (t < BLOWS[blow].len ? during(blow, t, false, ground(f)) : t < BLOWS[blow].len + 0.2 ? { as: GUARD, quick: SETTLED } : null) : null;
       const r = fight.step(rig, move, 0, 0, 0, 0, 0, 0, false, DT);
       if (r) rig.root.rotation.set(r.tip, r.turn, r.roll, 'YXZ');
       rig.root.updateMatrixWorld(true);
@@ -441,6 +452,100 @@ describe('how it looks', () => {
     });
     expect(worst, where).toBeLessThan(0.45);
     expect(dead).toBeLessThan(2);
+  });
+
+  it('is thrown down at somebody lying on the ground: bent over them, a fist driven down, and for the kick a knee up and the foot down on them', () => {
+    for (const blow of ['jab', 'cross', 'kick', 'finish', 'flickL', 'hookR', 'spun'] as const) {
+      const m = BLOWS[blow];
+      const foot = !!m.send;
+      const right = foot || ARM[blow] === 1;
+      let [low, lifted, other, hips, under, turned] = [Infinity, 0, 0, 0, Infinity, 0];
+      const at = new THREE.Vector3();
+      film(
+        { 0: blow },
+        Math.round(m.len / DT),
+        (_f, rig, _fight, t) => {
+          for (const o of [...rig.hands, ...rig.ankle, ...rig.knee, rig.neck]) under = Math.min(under, o.getWorldPosition(v).y);
+          turned = Math.max(turned, Math.abs(rig.root.rotation.y));
+          (foot ? rig.ankle[1] : rig.hands[right ? 1 : 0]).getWorldPosition(v);
+          if (t < m.hit[0]) lifted = Math.max(lifted, v.y);
+          if (t < m.hit[0] || t > m.hit[1] || v.y > low) return;
+          low = v.y;
+          at.copy(v);
+          other = rig.hands[right ? 0 : 1].getWorldPosition(v).y;
+          hips = rig.body.getWorldPosition(v).y;
+        },
+        () => true,
+      );
+      // down where they are, out in front of you; and nothing of you through the grass, nor any going round
+      expect(low, blow).toBeLessThan(foot ? 0.3 : 0.42);
+      expect(at.z, blow).toBeGreaterThan(0.3);
+      expect(Math.abs(at.x), blow).toBeLessThan(0.3);
+      expect(under, blow).toBeGreaterThan(-0.02);
+      expect(turned, blow).toBeLessThan(0.6);
+      if (foot) {
+        // (the knee up first, and you still stood up)
+        expect(lifted, blow).toBeGreaterThan(0.45);
+        expect(hips, blow).toBeGreaterThan(0.65);
+      } else {
+        // (bent right over them, the other hand still up)
+        expect(hips, blow).toBeLessThan(0.7);
+        expect(other, blow).toBeGreaterThan(0.55);
+      }
+    }
+  });
+
+  it('and the fist, or the foot, is on them as it lands, wherever about you they’re lying', () => {
+    for (const blow of ['jab', 'cross', 'kick', 'flickR'] as const) {
+      for (const [dx, dz] of [[0, 0.62], [0.25, 0.5], [-0.3, 0.75], [0, 1.1]]) {
+        const m = BLOWS[blow];
+        const lying = { x: dx, y: 0, z: dz, hop: 0.03, limp: {}, look: w.look } as unknown as Person;
+        let best = Infinity;
+        letGoOf();
+        film(
+          { 0: blow },
+          Math.round(m.len / DT),
+          (_f, rig, _fight, t) => {
+            Object.assign(brawl, { on: true, blow, t, at: lying, ground: true, rush: 0 });
+            strike(rig, 0, 0, DT);
+            rig.root.updateMatrixWorld(true);
+            if (t < m.hit[0] - 0.01 || t > m.hit[1]) return;
+            (m.send ? rig.ankle[1] : rig.hands[ARM[blow]!]).getWorldPosition(v);
+            // (as near them as it gets: they're only so far out in front of you)
+            const d = Math.hypot(dx, dz);
+            const out = Math.min(d, m.send ? 0.55 : 0.8) / d;
+            best = Math.min(best, Math.hypot(v.x - dx * out, v.y - 0.23, v.z - dz * out));
+          },
+          () => true,
+        );
+        endBrawl();
+        letGoOf();
+        expect(best, `${blow} at ${dx}, ${dz}`).toBeLessThan(0.2);
+      }
+    }
+  });
+
+  it('is as smooth as the rest: from one of those into the next, and back up out of it', () => {
+    const last: number[][] = [];
+    let worst = 0;
+    let where = '';
+    // (down at them for the first three, and stood up again for the next)
+    film(
+      COMBO,
+      205,
+      (f, rig, _fight, t) => {
+        const now = [rig.spine, rig.neck, ...rig.hip, ...rig.knee, ...rig.ankle, ...rig.shoulder, ...rig.elbow].flatMap((o) => [o.rotation.x, o.rotation.z]);
+        last.push(now);
+        if (last.length > 3) last.shift();
+        if (last.length < 3) return;
+        now.forEach((q, i) => {
+          const jolt = Math.abs(q - 2 * last[1][i] + last[0][i]);
+          if (jolt > worst) [worst, where] = [jolt, `joint ${i} at frame ${f}, ${t.toFixed(2)} s in`];
+        });
+      },
+      (f) => f < 76,
+    );
+    expect(worst, where).toBeLessThan(0.45);
   });
 
   it('and so are the spinning ones, and the ones in the air: round, or over, at a pace, and never a jerk', () => {
