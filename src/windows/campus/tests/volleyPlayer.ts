@@ -13,8 +13,8 @@ import type { LawnYou } from '../spikeballGame';
 import { restoreRandom, seedRandom } from './seeded';
 import { afterFrame, botFrame, makeBot } from './volleyBot';
 
-/** (`each`: every frame of it, you as you're stood) */
-export function playVolley(seed: number, smart: boolean, each?: (you: LawnYou, dt: number) => void): { us: number; them: number; beat: typeof volley.beat } {
+/** (`each`: every frame of it, you as you're stood; `reads`: it goes by whoever's about to hit it) */
+export function playVolley(seed: number, smart: boolean, each?: (you: LawnYou, dt: number) => void, reads = false): { us: number; them: number; beat: typeof volley.beat } {
   seedRandom(seed);
   people.length = balls.length = 0;
   clearTouches();
@@ -26,6 +26,7 @@ export function playVolley(seed: number, smart: boolean, each?: (you: LawnYou, d
   startVolley(x0, z0);
   const bot = makeBot(x0, z0, seed, smart);
   bot.commits = true;
+  bot.reads = reads;
   const dt = 1 / 60;
   for (let t = 0; t < 900 && volley.phase !== 'over'; t += dt) {
     sim.rate = 1;

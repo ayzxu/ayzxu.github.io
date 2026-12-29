@@ -1,7 +1,8 @@
 /* hardMode — the same games against people who are really good at them.
 
    Not quicker, stronger or luckier than anyone's allowed to be: the bodies and the
-   rules are the ones you've got. They see the open man, hit where you aren't, get
+   rules are the ones you've got (at volleyball they jump higher and hit harder than the usual pair,
+   and still not as high or as hard as you can). They see the open man, hit where you aren't, get
    back to where they should be, and hardly ever give one away. What each game makes of it is in the game
    (hoopsGame.ts and the dunk contest's contestJudge.ts, volleyGame.ts, spikeballGame.ts, tennisGame.ts, penalty.ts, octagonGame.ts,
    and the chess's andyBot.worker.ts); here's only whether it's on, for which, and

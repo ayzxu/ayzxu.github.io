@@ -122,6 +122,8 @@ export type Play = {
   flow?: boolean;
   run?: number;
   easy?: number;
+  /** how high they go up to hit one, of what anyone does (lawnBody.ts: 1 if it's not said) */
+  spring?: number;
   eyes?: [number, number, number] | null;
   fade?: number;
   fadeFor?: number;

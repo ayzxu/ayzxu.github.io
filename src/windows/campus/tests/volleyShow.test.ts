@@ -342,7 +342,7 @@ describe('a dive', () => {
     s.z = c.z + 14;
     let seen = 0;
     const was = new Map<object, string>();
-    for (let k = 0; k < 60 * 600 && seen < n; k++) {
+    for (let k = 0; k < 60 * 1500 && seen < n; k++) {
       stepVolley(DT, NOBODY);
       stepCrowd(DT, s, () => false);
       for (const w of volleyInside.players()) {

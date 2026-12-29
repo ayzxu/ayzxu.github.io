@@ -91,7 +91,7 @@ const KEYBOARD: ControlSection[] = [
       { keys: ['`'], what: 'The look: 1984 or today (anywhere on the desktop, too)' },
       { keys: ['I'], what: 'Sound off or on' },
       { keys: ['B'], what: 'By a court: play 2-on-2, tennis, volleyball or spikeball. By a soccer goal: a penalty shootout' },
-      { keys: ['X'], what: 'By a court, the spikeball, a soccer goal or the chess table: hard mode, on or off, for the next game against the computer. They’re a lot better, and they can be beaten' },
+      { keys: ['X'], what: 'By a court, the spikeball, a soccer goal or the chess table: hard mode, on or off, for the next game against the computer. They’re a lot better, and they can be beaten (at volleyball, watch their shoulders: that’s where it’s going)' },
       { keys: ['N'], what: 'By a court, the spikeball, a soccer goal or the chess table: you’ve got next, for a game with whoever else is on campus. Anywhere else: off to whoever’s just said they’re waiting for one' },
       { keys: ['K'], what: 'By the field: kick a field goal' },
       { keys: ['C'], what: 'By the chess table: sit down and play. Click a piece on the board, then where it goes; Esc stands you up. Playing somebody else there (N), you’ve ten minutes each, Enter says something, and Esc asks if you’re giving up' },

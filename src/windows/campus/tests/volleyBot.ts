@@ -10,11 +10,11 @@ import { mulberry } from './seeded';
 export const TOP = 1.25;
 
 /** You, at the keys: a body that runs and jumps as the scene's would, and a head that reads the ring */
-export type Bot = { facing: number; x: number; z: number; y: number; up: number; vy: number; air: boolean; vx: number; vz: number; tossT: number; rand: () => number; smart: boolean; seen: object | null; react: number; masher: boolean; away: number; cut: boolean; /** it makes its mind up as it goes up for one (as people do), not anew every frame; and what it's settled on */ commits: boolean; aim: [number, number] | null };
+export type Bot = { facing: number; x: number; z: number; y: number; up: number; vy: number; air: boolean; vx: number; vz: number; tossT: number; rand: () => number; smart: boolean; seen: object | null; react: number; masher: boolean; away: number; cut: boolean; /** it makes its mind up as it goes up for one (as people do), not anew every frame; and what it's settled on */ commits: boolean; aim: [number, number] | null; /** it watches whoever's going up to hit one at it, and goes where their shoulders say */ reads: boolean };
 
 /** `smart`: it aims its spikes away from the two across the net (otherwise anywhere); `masher`: it presses anything, anywhere */
 export function makeBot(x: number, z: number, seed: number, smart = false, masher = false): Bot {
-  return { facing: 0, x, z, y: groundAt(x, z), up: 0, vy: 0, air: false, vx: 0, vz: 0, tossT: -1, rand: mulberry(seed * 31 + 7), smart, seen: null, react: 0, masher, away: 0, cut: false, commits: false, aim: null };
+  return { facing: 0, x, z, y: groundAt(x, z), up: 0, vy: 0, air: false, vx: 0, vz: 0, tossT: -1, rand: mulberry(seed * 31 + 7), smart, seen: null, react: 0, masher, away: 0, cut: false, commits: false, aim: null, reads: false };
 }
 
 /** Where the bot aims: anywhere, or (smart) the emptiest of a few spots on their half */
@@ -75,6 +75,14 @@ export function botFrame(bot: Bot, DT = 1 / 60): LawnYou {
     const nx = volleyInside.next();
     const spot: [number, number] = nx.team === 0 ? [-3.5, lane * 2] : [-5, lane * 2];
     target = volleyInside.world(...spot);
+    const up = bot.reads && nx.team === 1 && nx.n === 3 ? volleyInside.players()[nx.who] : null;
+    if (up?.play && up.play.move === 'spike' && up.play.t > 0.14) {
+      // (as near as they are to the way it'll come)
+      const [ax, az] = [Math.sin(up.yaw), Math.cos(up.yaw)];
+      const along = Math.max(3.5, Math.min(7.5, (bot.x - up.x) * ax + (bot.z - up.z) * az));
+      const to = [up.x + ax * along, up.z + az * along] as [number, number];
+      if (Math.hypot(to[0] - bot.x, to[1] - bot.z) < 3.4) target = to;
+    }
   }
   if (bot.masher) {
     // anywhere, now and then (and off for a wander once)
