@@ -235,7 +235,7 @@ export const LOADS = { for: 0.55, more: 0.6, costs: 0.35 };
 
 /** How hard one was, for anybody to say or to show: 0 a touch, 1 a good clean one, 2 hard, 3 as hard as they come. (A jab's a 0, a cross a 1, an
     overhand a 2; and any of them's more, wound up, or thrown straight back at a miss) */
-export const HARD = [0.17, 0.33, 0.53] as const;
+export const HARD = [0.17, 0.37, 0.58] as const;
 export const hardness = (power: number): 0 | 1 | 2 | 3 => (power < HARD[0] ? 0 : power < HARD[1] ? 1 : power < HARD[2] ? 2 : 3);
 
 /* --- And what it does there --------------------------------------------------------------------------- */

@@ -26,8 +26,9 @@ function on(frames = 1, each?: (i: number) => void, dt = DT) {
 const got = (kind: FightEvent['kind']) => heard.filter((e) => e.kind === kind);
 const press = (button: Button, tech = false, low = false) => hands.presses.push({ button, tech, low });
 /** In there, the horn gone, this far apart, nobody thinking for the other one */
+let hardly = false;
 function ring(far = 1.3) {
-  startFight(0, false);
+  startFight(0, hardly);
   they = takeOver(1);
   fight.t = WALKOUT;
   on();
@@ -46,6 +47,7 @@ const you = () => fight.fighters[0];
 const foe = () => fight.fighters[1];
 
 beforeEach(() => {
+  hardly = false;
   seedRandom(3);
   letGo();
   heard.length = 0;
@@ -131,6 +133,8 @@ describe('what you press', () => {
     expect(you().block).toBeGreaterThan(0.9);
   });
   it('the same thing over and over gets slower, softer and dearer', () => {
+    // (on hard, it all costs you what it costs)
+    hardly = true;
     ring();
     const did: number[] = [];
     for (let i = 0; i < 6; i++) {

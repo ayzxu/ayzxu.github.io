@@ -181,6 +181,7 @@ function Cast({ people, closet, foe }: { people: [HumanSet, Bodies]; closet: Clo
 let last = 0;
 let clock = -1;
 let dripping = 0;
+let begun = -1;
 
 /** Everybody on by dt, and where they all are by then */
 function stepCast(g: Made, dt: number) {
@@ -188,6 +189,13 @@ function stepCast(g: Made, dt: number) {
   // (a fight begun again: nobody's come from anywhere)
   const again = fight.clock < clock - 0.01 || !seen.on;
   clock = fight.clock;
+  if (begun !== fight.begun) {
+    begun = fight.begun;
+    if (!again) {
+      for (const a of actors) a.reset();
+      official.reset();
+    }
+  }
   if (again) {
     for (const a of actors) a.reset();
     for (const w of g.hurt) w.reset();

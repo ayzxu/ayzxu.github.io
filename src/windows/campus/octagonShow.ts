@@ -290,7 +290,9 @@ export function shotFor(view: View, t: number, aspect: number): Shot {
       const [wx, wz] = spot(fight.fighters[other(l)]);
       const k = ease(t / 1.3);
       const far = lerp(3.3, 2.7, k) * room;
-      const [mx, mz] = [lerp(x, wx, 0.22), lerp(z, wz, 0.22)];
+      // (a bit toward them: only a bit, if they've gone off to the far side of it)
+      const u = Math.min(0.22, 0.4 / Math.max(0.1, Math.hypot(wx - x, wz - z)));
+      const [mx, mz] = [lerp(x, wx, u), lerp(z, wz, u)];
       const high = lerp(1.05, 0.6, k);
       return { at: [mx + Math.sin(eye.a) * far, high, mz + Math.cos(eye.a) * far], look: [mx, aimed(high, far - 0.5, 0.09, 46), mz], fov: 46 };
     }
@@ -400,7 +402,7 @@ function stepSlow(dt: number) {
     it's all but stopped for as it lands, at what rate, and getting going again (s) */
 const FELT = { lens: [0, 0.03, 0.1, 0.21], jump: [0, 0.07, 0.26, 0.58], stop: [0, 0, 0.032, 0.06], rate: [1, 1, 0.22, 0.1], back: [0, 0, 0.09, 0.2] } as const;
 
-const on = { going: false, fell: null as { at: number; who: Who } | null, phase: null as typeof fight.phase | null, t: 0, said: 0, from: null as Shot | null, over: 0, last: null as Shot | null, punch: 0 };
+const on = { going: false, fell: null as { at: number; who: Who } | null, phase: null as typeof fight.phase | null, t: 0, said: 0, from: null as Shot | null, over: 0, last: null as Shot | null, punch: 0, begun: -1 };
 
 function react() {
   const { now, fresh } = since(on.said);
@@ -470,6 +472,10 @@ export function stepShow(dt: number) {
   if (!fight.on) return;
   const [you, them] = fight.fighters;
   const aspect = arena.aspect || 1.6;
+  // (put on their marks: it's a cut to them there, and not a swing round after them)
+  const marks = on.going && on.begun !== fight.begun && fight.phase === 'fight';
+  on.begun = fight.begun;
+  if (marks) eye.far = -1;
   const fresh = !on.going;
   if (fresh) {
     Object.assign(on, { going: true, fell: null, phase: null, t: 0, said: 0, from: null, over: 0, last: null, punch: 0 });
@@ -506,7 +512,7 @@ export function stepShow(dt: number) {
   stepEye(dt, you, them, aspect, fresh || eye.far < 0);
 
   const view = viewOf(on.t);
-  let cut = fresh;
+  let cut = fresh || (marks && show.view === view);
   if (view !== show.view || fresh) {
     const over = fresh ? undefined : moves[show.view]?.[view];
     on.from = over && on.last ? on.last : null;

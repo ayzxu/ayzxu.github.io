@@ -93,6 +93,16 @@ export class Actor {
 
   /** What's happened to them */
   feel(e: FightEvent, foe: Actor) {
+    if (e.kind === 'guardBreak') {
+      // (both hands gone, and nothing in front of them)
+      const { body } = this;
+      body.push(C.LX, 3.4);
+      body.push(C.RX, -3.4);
+      for (const h of [C.LY, C.RY]) body.push(h, -3);
+      body.push(C.CPitch, -3.2);
+      body.push(C.PZ, -0.9);
+      return;
+    }
     if (e.kind !== 'land' || !e.landed) return;
     const p = clamp(e.power ?? 0.4, 0.05, 1);
     const { body } = this;

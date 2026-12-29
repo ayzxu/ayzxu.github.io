@@ -297,6 +297,11 @@ export function endFight() {
 export const againFight = () => startFight(fight.foe, fight.hard);
 export const nextFight = () => startFight(Math.min(fight.foe + 1, CARD.length - 1), fight.hard);
 
+const FULLY = { hurts: 1, tires: 1 };
+/** How easy it's being made for you (octagonCard.ts): not at all on hard, nor for somebody who's only standing in for you */
+const gentle = () => (fight.hard || corners[0].brain ? FULLY : CARD[fight.foe].gentle);
+const tires = (f: Fighter) => (f.who === 0 ? gentle().tires : 1);
+
 function phase(p: Phase) {
   fight.phase = p;
   fight.t = 0;
@@ -439,6 +444,7 @@ function tick(h: number) {
         fight.replay.on = false;
         // (on their feet again, for the cards or for the look of it)
         for (const f of fight.fighters) if (f.who !== fight.winner) does(f, 'lost');
+        lineUp();
         phase('result');
       }
       break;
@@ -452,6 +458,18 @@ function tick(h: number) {
 }
 /** How long they're kept waiting on the cards (s) */
 export const REVEAL = 2.4;
+
+/** The end of the night: the picture's cut to it, and they're nearly where they're wanted by then (or it's a referee going by right in front of
+    the lens, and one of them stood behind the other) */
+function lineUp() {
+  for (const f of fight.fighters) {
+    const s = f.who ? 1 : -1;
+    Object.assign(f, { x: s * 1.05, z: -0.15, yaw: -s * 0.5, vx: 0, vz: 0, lay: null });
+    Object.assign(corners[f.who], { gx: 0, gz: 0 });
+  }
+  Object.assign(fight.ref, { x: 0, z: -0.5, yaw: 0 });
+  fight.begun++;
+}
 
 function does(f: Fighter, act: Fighter['act']) {
   f.act = act;
@@ -486,6 +504,7 @@ let toWarm = false;
 let heard = 0;
 /** The horn, and off they go */
 function begin() {
+  fight.begun++;
   for (const f of fight.fighters) {
     const c = corners[f.who];
     f.x = f.who ? MARK : -MARK;
@@ -566,6 +585,7 @@ function horn() {
   fight.winner = won;
   fight.how = won === null ? 'draw' : 'cards';
   over();
+  lineUp();
   phase('result');
 }
 
@@ -783,7 +803,7 @@ function throws(f: Fighter, c: Corner, id: StrikeId, button: Button | null, at: 
   c.last = id;
   const leg = s.limb === 'leg' ? f.health[legOf(f, id)] : 100;
   const pace = c.body.speed * briskness(f.wind / 100) * (on ? 1.09 : 1) * (c.again > 2 ? 0.92 : 1) * (f.rocked > 0 ? 0.86 : 1) * (0.86 + 0.14 * Math.min(1, leg / 40)) * (f.bodied > 0 ? 0.9 : 1);
-  const cost = costs(s, null, c.again);
+  const cost = costs(s, null, c.again) * tires(f);
   f.wind = Math.max(0, f.wind - cost);
   f.gas = Math.max(30, f.gas - cost * (f.wind > 35 ? 0.09 : 0.2) / c.body.cardio);
   does(f, 'strike');
@@ -826,7 +846,7 @@ function winds(f: Fighter, c: Corner, h: number): boolean {
     if (st.loading) {
       st.loading = false;
       // (paid for as it goes)
-      f.wind = Math.max(0, f.wind - s.cost * LOADS.costs * st.load);
+      f.wind = Math.max(0, f.wind - s.cost * LOADS.costs * st.load * tires(f));
       c.button = null;
     }
     return false;
@@ -877,7 +897,7 @@ function arrives(f: Fighter, c: Corner) {
   c.paying = false;
 
   if (m.landed === 'missed' || m.landed === 'slipped') {
-    f.wind = Math.max(0, f.wind - costs(s, m.landed, c.again));
+    f.wind = Math.max(0, f.wind - costs(s, m.landed, c.again) * tires(f));
     if (m.landed === 'slipped') {
       oc.counter = COUNTER;
       // (nothing to stop them coming straight out of it)
@@ -889,9 +909,11 @@ function arrives(f: Fighter, c: Corner) {
   const t = fight.tallies[f.who];
   const pinned = outside(f.x, f.z).by > -0.8 && f.x * ax + f.z * az < 0;
   const mid = o.act === 'strike' && o.strike && !o.strike.feint ? o.strike : null;
+  const soft = o.who === 0 ? gentle().hurts : 1;
   const d =
     s.damage *
     HURTS *
+    soft *
     m.worth *
     (m.landed === 'clean' ? flush(s, far) * (0.92 + 0.16 * Math.random()) : 1) *
     force({
@@ -908,7 +930,8 @@ function arrives(f: Fighter, c: Corner) {
       cocky: o.act === 'taunt',
       load: st.load,
     });
-  const power = clamp(d / 26, 0, 1);
+  // (how hard it was, to look at and to hear: it's only what it takes off you that's ever let off)
+  const power = clamp(d / soft / 26, 0, 1);
 
   if (m.landed === 'checked') {
     // shin to shin, and it's the one who threw it that's sorry
@@ -951,7 +974,7 @@ function arrives(f: Fighter, c: Corner) {
   // (a trade, if theirs is already on its way and this isn't much; otherwise it's knocked out of them)
   const trades = !!mid && mid.landed === null && mid.t >= STRIKES[mid.id].commit && d < 9;
   if (!trades || m.broke) {
-    oc.dazed = m.broke ? 0.55 : 0.1 + 0.34 * Math.min(1, power * 1.25);
+    oc.dazed = m.broke ? 0.55 : 0.1 + 0.34 * Math.min(1, (d / 26) * 1.25);
     if (o.act !== 'hit' || oc.dazed > 0.2) does(o, 'hit');
     oc.asks.length = 0;
     oc.thrown = [];

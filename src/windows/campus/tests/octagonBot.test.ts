@@ -7,6 +7,7 @@ import { CARD, forgetFights, onHard } from '../octagonCard';
 import { autopilot, BODIES, endFight, OFF_FENCE, startFight, stepFight } from '../octagonGame';
 import { STRIKES, type StrikeId } from '../octagonMoves';
 import { fight, since, type Finish } from '../octagonState';
+import { played, type Kind } from './learner';
 import { restoreRandom, seedRandom, seedsFor } from './seeded';
 
 afterAll(() => {
@@ -146,4 +147,23 @@ describe('fought', () => {
     expect(soonest).toBeGreaterThanOrEqual(QUICKEST - 0.01);
     expect(soonest).toBeLessThan(0.4);
   });
+});
+
+describe('somebody who has never been in there', () => {
+  const N = 10;
+  const wins = (foe: number, kind: Kind, hard = false) => Array.from({ length: N }, (_, i) => played(foe, kind, i + 1, hard)).reduce((a, b) => a + b, 0) / N;
+  it('only mashing the keys, they have a good chance with the first of them; learning, with most of them; and there is always further to go', () => {
+    const learner = CARD.map((_, foe) => wins(foe, 'learner'));
+    const masher = [wins(0, 'masher'), wins(4, 'masher')];
+    const say = `learner ${learner.join(' ')}, masher ${masher.join(' ')}`;
+    expect(masher[0], say).toBeGreaterThanOrEqual(0.5);
+    expect(learner[0], say).toBeGreaterThanOrEqual(0.6);
+    expect((learner[0] + learner[1] + learner[2]) / 3, say).toBeGreaterThanOrEqual(0.55);
+    // (and nobody's given the belt)
+    expect(masher[1], say).toBeLessThanOrEqual(0.35);
+    expect((learner[3] + learner[4]) / 2, say).toBeLessThanOrEqual(0.75);
+  }, 60000);
+  it('and on hard, nobody is let off anything', () => {
+    expect(wins(1, 'masher', true)).toBeLessThanOrEqual(0.2);
+  }, 30000);
 });

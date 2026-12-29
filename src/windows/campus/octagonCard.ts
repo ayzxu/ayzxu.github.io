@@ -60,6 +60,10 @@ export type Foe = {
   habits: Habit[];
   /** changes stance now and then */
   switches?: boolean;
+  /** off hard, how much of what they land you feel, and how much of what you throw takes it out of you (1: all of it): nobody's anybody's equal the
+      first time they're in there, and there's no learning it flat on your back. (Found by having somebody lose at it: octagonBot.test.ts has a
+      learner, and somebody who only mashes the keys. It isn't the better of them that's the harder on you: there's more in how they fight) */
+  gentle: { hurts: number; tires: number };
   /** for the belt: five rounds */
   title?: boolean;
 };
@@ -77,6 +81,7 @@ export const CARD: Foe[] = [
     style: 'All-rounder',
     about: 'Open door, honest jab. Drops both hands after a cross.',
     lead: 1,
+    gentle: { hurts: 0.57, tires: 0.66 },
     ...both({ skin: '#7a4a2e', hair: ['white-tee', 'male'], hairColour: '#17120f', trunks: '#1b3a78', trim: '#ffc72c', gloves: '#1b3a78', heavy: 0.3 }, { hair: ['sweater', 'female'], heavy: 0.15 }),
     body: { power: 0.88, speed: 0.93, chin: 0.9, cardio: 0.95, feet: 0.92 },
     mind: { sees: 0.34, guards: 0.34, reads: 0.55, slick: 0.15, busy: 0.5, flows: 0.35, counters: 0.12, range: 0.55, patience: 0.4, finisher: 0.3, likes: 1.4, presses: 0.1 },
@@ -98,6 +103,7 @@ export const CARD: Foe[] = [
     style: 'Swarming boxer',
     about: 'Hooks to the body until something gives. Hates being kicked.',
     lead: 1,
+    gentle: { hurts: 0.64, tires: 0.66 },
     ...both({ skin: '#e2b08c', hair: ['jacket', 'male'], hairColour: '#2c1c12', trunks: '#0b6b3a', trim: '#f4f4f2', gloves: '#0b6b3a', heavy: 0.55 }, { hair: ['tee-jeans', 'female'], heavy: 0.35 }),
     body: { power: 0.95, speed: 1, chin: 1.16, cardio: 1.1, feet: 1 },
     mind: { sees: 0.29, guards: 0.46, reads: 0.62, slick: 0.45, busy: 0.82, flows: 0.7, counters: 0.25, range: 0.7, patience: 0.35, finisher: 0.6, likes: 1.0, presses: 0.85 },
@@ -120,6 +126,7 @@ export const CARD: Foe[] = [
     style: 'Long-range kicker',
     about: 'Front kicks, leg kicks, never where you left them. Get inside.',
     lead: -1,
+    gentle: { hurts: 0.46, tires: 0.51 },
     ...both({ skin: '#f1cdb0', hair: ['polo-cargo', 'male'], hairColour: '#c9a765', trunks: '#5b2a86', trim: '#f2c14a', gloves: '#5b2a86', heavy: 0 }, { hair: ['sport', 'female'] }),
     body: { power: 1.1, speed: 1.02, chin: 0.95, cardio: 1.04, feet: 1.08 },
     mind: { sees: 0.27, guards: 0.52, reads: 0.68, slick: 0.35, busy: 0.62, flows: 0.5, counters: 0.35, range: 0.82, patience: 0.6, finisher: 0.6, likes: 1.62, presses: -0.35 },
@@ -144,6 +151,7 @@ export const CARD: Foe[] = [
     style: 'Counter-striker',
     about: 'Waits for your mistake, then grades it. Don’t lead with the big one.',
     lead: 1,
+    gentle: { hurts: 0.53, tires: 0.56 },
     ...both({ skin: '#a26a45', hair: ['shirt', 'male'], hairColour: '#17120f', trunks: '#1b1c22', trim: '#c9ced6', gloves: '#1b1c22', heavy: 0.2 }, { hair: ['tee-shorts', 'female'], heavy: 0.1 }),
     body: { power: 1, speed: 1.02, chin: 0.98, cardio: 1.02, feet: 1.05 },
     mind: { sees: 0.27, guards: 0.56, reads: 0.66, slick: 0.66, busy: 0.44, flows: 0.55, counters: 0.52, range: 0.84, patience: 0.75, finisher: 0.6, likes: 1.5, presses: -0.1 },
@@ -166,6 +174,7 @@ export const CARD: Foe[] = [
     style: 'Champion',
     about: 'Everything, from either side, for five rounds. Counts for the whole grade.',
     lead: 1,
+    gentle: { hurts: 0.59, tires: 0.61 },
     ...both({ skin: '#c98f68', hair: ['tee-jeans', 'male'], hairColour: '#1c1613', trunks: '#c9a23a', trim: '#101114', gloves: '#101114', heavy: 0.4 }, { hair: ['tee-jeans', 'female'], heavy: 0.2 }),
     body: { power: 1.03, speed: 1.04, chin: 1.06, cardio: 1.08, feet: 1.06 },
     mind: { sees: 0.25, guards: 0.62, reads: 0.72, slick: 0.5, busy: 0.58, flows: 0.66, counters: 0.46, range: 0.87, patience: 0.7, finisher: 0.7, likes: 1.36, presses: 0.4 },

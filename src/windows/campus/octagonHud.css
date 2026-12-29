@@ -289,29 +289,29 @@
 .cage-hits small {
   grid-column: 1 / -1;
   justify-self: end;
+  padding: 2px 7px;
+  background: var(--ink);
   font-size: calc(10.5px * var(--big));
   font-weight: 500;
-  opacity: 0.85;
-  text-shadow: 0 1px 3px #000000;
 }
 
 /* --- the warm-up: the one thing to be done, and how much of it there's left */
 .cage-warm {
   position: absolute;
-  left: 50%;
-  top: 62px;
+  left: 10px;
+  top: 74px;
   display: grid;
-  gap: 5px;
-  justify-items: center;
-  padding: 9px 20px 10px;
+  gap: 6px;
+  width: min(31%, 230px);
+  box-sizing: border-box;
+  padding: 9px 14px 11px;
   background: var(--ink);
   border-top: 3px solid var(--gold);
-  text-align: center;
-  transform: translateX(-50%);
 }
 
 .cage-warm b {
-  font-size: calc(18px * var(--big));
+  font-size: calc(16px * var(--big));
+  line-height: 1.2;
   animation: cage-beat 0.25s ease-out both;
 }
 
@@ -789,7 +789,7 @@
   overflow: visible;
 }
 
-:root[data-theme="modern"] .cage-hud :is(.cage-call, .cage-cards li, .cage-belt, .cage-hold li, .cage-hits span) {
+:root[data-theme="modern"] .cage-hud :is(.cage-call, .cage-cards li, .cage-belt, .cage-hold li, .cage-hits > *) {
   border-radius: 6px;
 }
 

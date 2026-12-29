@@ -120,7 +120,7 @@ export class Spray {
     if (outside(x, z).by > -0.05) return;
     const i = this.spot;
     this.spot = (this.spot + 1) % SPOTS;
-    const r = size * rand(1.1, 2.4);
+    const r = size * rand(0.7, 1.7);
     // (flung, it's a streak; let fall, it's round)
     const long = 1 + Math.min(1.8, fast * 0.45);
     this.m.compose(this.p.set(x, 0.002 + i * 1e-6, z), this.q.setFromAxisAngle(this.s.set(0, 1, 0), rand(0, 6.28)), this.s.set(r * long, 1, r));

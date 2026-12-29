@@ -107,7 +107,7 @@ export function FightKeys() {
           </span>
         ))}
         <small>
-          Hold for more <kbd>G</kbd> hides
+          Hold one: harder · <kbd>G</kbd> hides this
         </small>
       </div>
     </div>

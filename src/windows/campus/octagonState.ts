@@ -194,6 +194,8 @@ export const fight = {
   /** what's happened lately, the newest last; and how many there have ever been */
   events: [] as FightEvent[],
   said: 0,
+  /** how many times they've been put on their marks (whoever draws them, or films them, has nothing to come from) */
+  begun: 0,
 
   /** the end of it seen again: the cameras say when (`at`, on the fight's clock) and that they've done; the fighters are drawn as they were then */
   replay: { on: false, at: 0, of: 0, done: false },
