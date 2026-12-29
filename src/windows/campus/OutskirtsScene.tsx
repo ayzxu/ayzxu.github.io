@@ -14,6 +14,7 @@
    one mesh a material) and its trees (instanced). They're made and removed by hand, outside React: nothing
    here re-renders as you move. */
 
+import Gondola from './Gondola';
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
@@ -1005,6 +1006,8 @@ export function Outskirts({
       {/* the land beyond the chunks, cut away where they are */}
       {modern && <FarLand hole={Math.min(reach, MAX_REACH) - 60} under={detail ? MID_REACH + 600 : 0} />}
       {modern && grass > 0 && season !== 'winter' && <CityGrass count={grass} still={still} season={season} />}
+      {/* the gondola up to the park on the Transit Center in San Francisco, once you're near it */}
+      <Gondola modern={modern} />
     </>
   );
 }
