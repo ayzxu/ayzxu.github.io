@@ -1004,7 +1004,7 @@ describe('grass doubles: dives and hammered spikes', () => {
     you = alone(122, -1.2, 0);
     const base = you();
     const up = { ...base, y: base.y + TOP, up: TOP, airborne: true };
-    volleyInside.place(-1.0, 0.1, up.y - volleyInside.groundY() + 3.6, 0, 0, 0, 1 - volleyInside.you());
+    volleyInside.place(-1.0, 0.1, up.y - volleyInside.groundY() + 3.6, 0, 0, 0, 1 - volleyInside.you(), 2);
     early = 0;
     t0 = volleyStats.yourSpikes;
     for (let k = 0; k < 200 && volleyStats.yourSpikes === t0; k++) {
@@ -1044,7 +1044,7 @@ describe('grass doubles: dives and hammered spikes', () => {
     const base = you();
     const up = { ...base, y: base.y + TOP, up: TOP, airborne: true };
     // (yours, but you never press)
-    volleyInside.place(-1.0, 0.1, up.y - volleyInside.groundY() + 3.6, 0, 0, 0, 1 - volleyInside.you());
+    volleyInside.place(-1.0, 0.1, up.y - volleyInside.groundY() + 3.6, 0, 0, 0, 1 - volleyInside.you(), 2);
     let swung = false;
     for (let k = 0; k < 240; k++) {
       frame(k < 70 ? up : you());

@@ -433,8 +433,12 @@ const JUMP = 6.0;
 const PLANT = 1.6;
 /** the scene's gravity, on you (m/s²) */
 const GRAVITY = 20;
-/** and going up to hit one, off a run at it: about 1.25 m, so it's met well over the tape and can be hit straight down */
-const LEAP = 7.07;
+/** and going up to hit one, off a run at it: about 1.15 m, so it's met well over the tape and can be hit straight down */
+const LEAP = 6.78;
+/** and up at the net to block one of theirs: about 1.05 m (between the two) */
+const BLOCK_JUMP = 6.48;
+/** how near the net you're up to block, not just off the ground (m back from it) */
+const BLOCK_ZONE = 2.5;
 /** your reach: sideways, and up over your feet (hands up); a press this early still counts */
 const REACH = 1.6;
 const REACH_UP = 2.55;
@@ -487,7 +491,7 @@ const HIT_SPOT = 1.0;
 /** yours is set a little tighter: the nearer the net it's met, the steeper it goes down */
 const YOUR_SPOT = 0.8;
 /** the ball's height over the grass where you're best off spiking it (the top of your leap) */
-const YOU_SPIKE = 3.5;
+const YOU_SPIKE = 3.4;
 const NPC_SPIKE = 3.0;
 /** and where one of the others is, by how tall they are */
 const hitsAt = (i: number) => NPC_SPIKE * (S.slots[i].w?.look.size ?? 1) + (pro(i) ? PRO_UP : 0);
@@ -1596,7 +1600,8 @@ export function stepVolley(dt: number, you: LawnYou) {
     arena.run = down ? 0 : planted ? PLANT : RUN;
     arena.sprint = down ? 0 : planted ? PLANT : SPRINT;
     // (your side's to attack with: up to hit it, not just off the ground)
-    arena.jump = down ? 0 : attacking() ? LEAP : JUMP;
+    // (and theirs to hit, with you up at the net: up to block it)
+    arena.jump = down ? 0 : attacking() ? LEAP : blocking() ? BLOCK_JUMP : JUMP;
     S.youVy = you.airborne && dt > 0 && Math.abs(you.y - S.youY) < 0.5 ? (you.y - S.youY) / dt : 0;
     S.youY = you.y;
     if (you.hit) S.press = { alt: false, t: 0 };
@@ -2383,6 +2388,8 @@ function yourServe(dt: number, you: LawnYou) {
     const fault = q < 0.3 && Math.random() < 0.4 ? 'net' : null;
     onIt('serve');
     serveFrom(S.you, q, you.aimX, you.aimY, you.airborne && you.up > 0.3, fault);
+    // (one that wins it is seen again, as a jump serve's is)
+    S.hitT = S.clock;
     return;
   }
   if (S.press && !S.press.alt && toss.t > 0.12 && b.y - you.y < REACH_UP + 0.3) {
@@ -4528,7 +4535,8 @@ function anticipate(you: LawnYou, dt: number) {
       // down to where that meets it (over your feet): in the air a swing, on
       // the grass a pass (a set for the second touch, or with Q down)
       let move: 'bump' | 'set' | 'spike' | null = null;
-      if (you.airborne) move = S.press?.alt ? 'set' : 'spike';
+      // (up for the second touch, it's a jump set till you swing at it: no arm drawn back for a hit you're not making)
+      if (you.airborne) move = S.press ? (S.press.alt ? 'set' : 'spike') : S.next.n === 2 ? 'set' : 'spike';
       else if (S.cueKind === 'spike' && !S.press && c && c.who === 'you' && c.T - c.t < LOAD[0] && c.T - c.t > LOAD[1]) {
         // (one to go up for: down into it, the arms thrown back behind, till you go)
         move = 'spike';
@@ -5239,7 +5247,8 @@ function yourSpike(you: LawnYou, rel: number, stretch: number, standing = false)
 /** How well one's met: `rel` over your feet, `up` off the ground (m), `stretch` of your reach away (0 … 1) */
 function spikeQuality(rel: number, up: number, stretch: number): number {
   const qh = clamp(1 - Math.abs(rel - MEET.spike) / 1.1, 0, 1);
-  const qu = clamp(up / 1.1, 0, 1);
+  // (all of it from a metre up: just short of the top of your leap)
+  const qu = clamp(up, 0, 1);
   return clamp(0.35 + 0.65 * qh * (0.4 + 0.6 * qu) - stretch * 0.15, 0, 1);
 }
 
@@ -5265,6 +5274,10 @@ function missed() {
 
 /** Your side's ball, passed already: one to attack with */
 const attacking = () => volley.phase === 'rally' && !!S.f?.live && S.next.team === 0 && S.next.n > 1;
+/** and going up to hit it: the third touch, or the second once you've swung at it (up for the second otherwise, it's a jump set) */
+const hitter = () => attacking() && (S.next.n > 2 || S.swingAt >= 0 || arena.pose === 'spike');
+/** Theirs to send over, and you up at the net for it */
+const blocking = () => volley.phase === 'rally' && !!S.f?.live && S.next.team === 1 && S.yu > -BLOCK_ZONE;
 
 /** A run of yours has gone on this long (s) before you turn to it, and this long going back: till then it's a shuffle, or a back-pedal */
 const TURN_IN = 0.08;
@@ -5299,7 +5312,7 @@ function yourFacing(you: LawnYou, dt: number) {
   // so there's no spinning round in the air to look for it)
   const cue = volley.cue;
   const upNext = attacking() && !!cue && cue.who === 'you' && S.cueKind === 'spike' && cue.T - cue.t < SQUARE_UP;
-  if (volley.phase === 'rally' && f.live && ((you.airborne && attacking()) || upNext || (S.myT < 0.6 && arena.pose === 'spike'))) arena.face = arena.yaw;
+  if (volley.phase === 'rally' && f.live && ((you.airborne && hitter()) || upNext || (S.myT < 0.6 && arena.pose === 'spike'))) arena.face = arena.yaw;
   else if (volley.phase === 'rally' && f.live && f.u < 1 && Math.hypot(b.x - you.x, b.z - you.z) > 0.4) arena.face = Math.atan2(-(b.x - you.x), -(b.z - you.z));
   else if (volley.phase !== 'rally' && (lead > 2.2 || Math.hypot(you.vx, you.vz) > 3)) arena.face = null;
   else arena.face = arena.yaw;
@@ -5373,7 +5386,7 @@ function updateCue(you: LawnYou) {
     else if (n === 2) [key, tap] = [`Q to set ${mate} · F bumps it over`, `Set to set ${mate} · Hit bumps it over`];
     else if (S.cueKind === 'spike') [key, tap] = you.airborne ? ['F to spike! · aim with WASD', 'Hit to spike!'] : ['Space, then F in the air to spike', 'Jump, then Hit to spike'];
     else [key, tap] = ['F to bump it over · Q to set it over', 'Hit to bump it over · Set to set it over'];
-  } else if (volley.phase === 'rally' && f.live && S.next.team === 1 && S.next.n === 3 && S.yu > -2.5) [key, tap] = ['Space, then Q at the net to block', 'Jump, then Set at the net to block'];
+  } else if (volley.phase === 'rally' && f.live && S.next.team === 1 && S.next.n === 3 && S.yu > -BLOCK_ZONE) [key, tap] = ['Space, then Q at the net to block', 'Jump, then Set at the net to block'];
   aimMark(you, mine && !!c);
   if (key !== volley.prompt || tap !== volley.touchPrompt) {
     volley.prompt = key;
@@ -5426,7 +5439,7 @@ function yourLook(offTheGround: boolean) {
   if (volley.phase === 'serve') on = S.server === S.you ? (S.toss ? 0.5 : 0) : 1;
   else if (volley.phase === 'rally' && f.live) {
     // (going up to hit one, you're square to the net, and it's over you)
-    hitting = attacking() && ((offTheGround && S.yu > -4) || (!!cue && cue.who === 'you' && S.cueKind === 'spike' && cue.T - cue.t < SQUARE_UP));
+    hitting = attacking() && ((offTheGround && hitter() && S.yu > -4) || (!!cue && cue.who === 'you' && S.cueKind === 'spike' && cue.T - cue.t < SQUARE_UP));
     // (and one that's coming to you, you watch into your hands)
     const mine = !!cue && cue.who === 'you' && cue.T - cue.t < 1.2;
     up = hitting ? 0.36 : mine ? 0.3 : 0.62;
@@ -5867,8 +5880,8 @@ export const volleyInside = {
   },
   /** play a touch for a slot now, as the game would (the rules apply) */
   touch: (i: number, kind: Touch) => touchBy(i, kind),
-  /** put the ball somewhere, in play, as if `by` had just sent it */
-  place: (u: number, v: number, h: number, vu: number, vv: number, vh: number, by: number) => {
+  /** put the ball somewhere, in play, as if `by` had just sent it (their side's first touch, or its `touches`th) */
+  place: (u: number, v: number, h: number, vu: number, vv: number, vh: number, by: number, touches = 1) => {
     const f = S.f!;
     Object.assign(f, { u, v, h, vu, vv, vh, t: 0, dip: 0, live: true, netted: false, by, kind: 'over' as Touch });
     f.gen++;
@@ -5879,7 +5892,7 @@ export const volleyInside = {
     S.lob.on = false;
     S.lastTeam = S.slots[by].team;
     S.poss = S.slots[by].team;
-    S.touches = 1;
+    S.touches = touches;
     S.last = by;
   },
 };
