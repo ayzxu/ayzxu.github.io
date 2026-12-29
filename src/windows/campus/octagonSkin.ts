@@ -291,6 +291,9 @@ const ROUGH = `float roughnessFactor = fightCloth > 0.5 ? 0.62 : vPart < 0.5 ? m
 
 export const FIGHT_LOOK: Look = { name: '-fight', wide: ROW + FROM + WOUNDS / 4, vertex: VERTEX, shape: SHAPE, fragment: FRAGMENT, tint: TINT, normal: NORMAL, rough: ROUGH };
 
+/** …and if those bodies can't be had, whoever's there in their stead is drawn as anybody is (with room for all that's kept of a fighter) */
+export const PLAIN_LOOK: Look = { name: '', wide: FIGHT_LOOK.wide };
+
 /** The baker leaves how far into a groove (or out on a muscle) each bit of skin is in with what part it's of: put where the shader has it */
 function shaded(m: HumanModel): HumanModel {
   for (const g of m.lods) {

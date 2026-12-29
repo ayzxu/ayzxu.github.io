@@ -19,10 +19,10 @@ Output: public/campus/fighters.bin.gz, in people.py's own format and packed the 
 """
 
 import os
-import subprocess
 import sys
 
 import numpy as np
+from scipy.sparse import coo_matrix, diags
 from scipy.spatial import cKDTree
 
 import people as P
@@ -61,11 +61,10 @@ def shaped(base, sex, blend, keep):
 
 def joined(tris, n):
     """Each corner's neighbours, as a matrix that averages them"""
-    from scipy.sparse import coo_matrix, diags
     e = np.concatenate([tris[:, [0, 1]], tris[:, [1, 2]], tris[:, [2, 0]]])
     e = np.unique(np.concatenate([e, e[:, ::-1]]), axis=0)
     m = coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), (n, n)).tocsr()
-    return diags(1 / np.maximum(m.sum(1).A1 if hasattr(m.sum(1), 'A1') else np.asarray(m.sum(1)).ravel(), 1)) @ m
+    return diags(1 / np.maximum(np.asarray(m.sum(1)).ravel(), 1)) @ m
 
 
 def eased(W, tris, times=6):
@@ -296,7 +295,7 @@ def build(base, sex, tile, eyes_tile, donors):
     piece(brow, 'hair', donors['brows'], True)
     # (cloth's plain: all of it at the one spot on the picture; it's coloured by where on it it is)
     for part, (p, n, h, w, t) in clothes:
-        add(p, n, np.full((len(p), 2), 0.5) * 0 + donors['plain'], w, part, h, t, True)
+        add(p, n, np.zeros((len(p), 2)), w, part, h, t, True)
 
     pos, nrm, uv, W, part, heavy = (np.concatenate(out[k]) for k in ('P', 'N', 'UV', 'W', 'PT', 'H'))
     tris, double = np.concatenate(tris), np.concatenate(double)
@@ -320,7 +319,6 @@ def build(base, sex, tile, eyes_tile, donors):
 def places(base):
     """Where on everybody's picture each thing is: people.py puts them in the one order, so by going through it again"""
     atlas = P.Atlas()
-    atlas.add_to = None
     for o in P.OUTFITS:
         P.build(base, atlas, *o)
     return atlas
@@ -332,15 +330,12 @@ def main():
     P.LODS = [1.0]
     atlas = places(base)
     tiles = atlas.tiles
-    key = lambda name, mode: next(v for k, v in tiles.items() if k[0] and os.path.basename(k[0]).startswith(name) and k[2] == mode)
-    for k, v in tiles.items():
-        print(' ', os.path.relpath(k[0], P.CACHE) if k[0] else None, k[2], v)
     skins = {s: next(v for k, v in tiles.items() if k[0] and f'/skins/{os.path.basename(P.SKIN[s])}/' in k[0]) for s in ('male', 'female')}
     eyes = next(v for k, v in tiles.items() if k[0] and '/eyes/' in k[0] and 'eyebrow' not in k[0])
     models = []
     for s in ('male', 'female'):
         hair = os.path.basename(BUILDS[s]['hair'])
-        d = {'hair': next(v for k, v in tiles.items() if k[0] and f'/hair/{hair}/' in k[0]), 'brows': next(v for k, v in tiles.items() if k[0] and f'/{BUILDS[s]["brows"]}/' in k[0]), 'plain': 0.0}
+        d = {'hair': next(v for k, v in tiles.items() if k[0] and f'/hair/{hair}/' in k[0]), 'brows': next(v for k, v in tiles.items() if k[0] and f'/{BUILDS[s]["brows"]}/' in k[0])}
         models.append(build(base, s, skins[s], eyes, d))
     h = atlas.bottom + (-atlas.bottom) % 4
     header = {'version': 1, 'drivers': P.DRIVERS, 'parts': P.PART, 'scale': {'position': 2.5, 'heavy': 0.12}, 'atlas': {'width': P.ATLAS, 'height': h, 'vScale': P.ATLAS_H / h}}

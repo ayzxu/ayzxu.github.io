@@ -22,7 +22,7 @@ import { Gloves } from './octagonGloves';
 import { Official } from './octagonOfficial';
 import { smooth } from './octagonPose';
 import { fight, since, subscribeFight } from './octagonState';
-import { FIGHT_LOOK, fringeUp, HIPS, loadFighters, woundTexels } from './octagonSkin';
+import { FIGHT_LOOK, fringeUp, HIPS, loadFighters, PLAIN_LOOK, woundTexels } from './octagonSkin';
 import { Spray } from './octagonSpray';
 import { Tape } from './octagonTape';
 import { Wounds } from './octagonWounds';
@@ -80,17 +80,17 @@ const AT = new THREE.Matrix4();
 /** A moment for everything else there is to be done: all of this in one go was a fifth of a second of nothing moving */
 const breath = () => new Promise<void>((r) => setTimeout(r));
 
-async function make(people: HumanSet, bodies: Bodies, looks: [FighterLook, FighterLook]): Promise<Made> {
+async function make(people: HumanSet, bodies: Bodies | null, looks: [FighterLook, FighterLook]): Promise<Made> {
   const find = (name: string, sex: 'male' | 'female') => people.models.find((m) => m.name === name && m.sex === sex) ?? people.models.find((m) => m.sex === sex)!;
   const haired: HumanModel[] = [];
-  for (const [body, donor] of [...looks.map((l) => [bodies[l.build], find(...l.hair)] as const), [find('polo-cargo', 'male'), find('white-tee', 'male')] as const]) {
+  for (const [body, donor] of [...looks.map((l) => [bodies?.[l.build] ?? find(l.build === 'm' ? 'tee-jeans' : 'sport', l.build === 'm' ? 'male' : 'female'), find(...l.hair)] as const), [find('polo-cargo', 'male'), find('white-tee', 'male')] as const]) {
     const lods = [withHair(body, donor)];
     if (haired.length < 2) fringeUp(lods[0], { y: body.skeleton.neck[1] + 0.1, z: body.sex === 'male' ? 0.174 : 0.134 });
     haired.push({ ...body, lods });
     await breath();
   }
   const spliced = haired.map((m) => m.lods[0]);
-  const human = new HumanCrowd({ models: haired.slice(0, 2), atlas: people.atlas }, 2, false, FIGHT_LOOK);
+  const human = new HumanCrowd({ models: haired.slice(0, 2), atlas: people.atlas }, 2, false, bodies ? FIGHT_LOOK : PLAIN_LOOK);
   const third = new HumanCrowd({ models: haired.slice(2), atlas: people.atlas }, 1);
   const ones: One[] = [];
   for (const body of haired) {
@@ -105,7 +105,7 @@ async function make(people: HumanSet, bodies: Bodies, looks: [FighterLook, Fight
   const gloves = new Gloves(2);
   looks.forEach((l, i) => {
     const skin = new THREE.Color(l.skin);
-    human.colours(i, skin, new THREE.Color(l.hairColour), new THREE.Color(l.trunks), new THREE.Color(l.trunks), l.heavy, fightKit(l.build, l.trunks, l.trim));
+    human.colours(i, skin, new THREE.Color(l.hairColour), new THREE.Color(l.trunks), new THREE.Color(l.trunks), l.heavy, bodies ? fightKit(l.build, l.trunks, l.trim) : null);
     gloves.colour(i, skin.clone().multiplyScalar(0.9), new THREE.Color(l.gloves));
   });
   third.colours(0, new THREE.Color('#d9a684'), new THREE.Color('#3a3a3e'), new THREE.Color('#0d0e11'), new THREE.Color('#15161a'), 0.35);
@@ -143,10 +143,10 @@ export function OctagonCast({ closet }: { closet: Closet; still: boolean }) {
   // (or about to be: they're got ready as you walk up)
   const on = useSyncExternalStore(subscribeFight, () => fight.on || fight.near);
   const foe = useSyncExternalStore(subscribeFight, () => fight.foe);
-  const [people, setPeople] = useState<[HumanSet, Bodies] | null>(null);
+  const [people, setPeople] = useState<[HumanSet, Bodies | null] | null>(null);
   useEffect(() => {
     let live = true;
-    if (on) void Promise.all([loadHumans(), loadFighters()]).then(([set, bodies]) => live && set && bodies && setPeople([set, bodies]));
+    if (on) void Promise.all([loadHumans(), loadFighters()]).then(([set, bodies]) => live && set && setPeople([set, bodies]));
     return () => {
       live = false;
     };
@@ -154,7 +154,7 @@ export function OctagonCast({ closet }: { closet: Closet; still: boolean }) {
   return on && people ? <Cast key={`${foe} ${closet.skin} ${closet.hair} ${closet.hairColour} ${FITS[closet.fit].build}`} people={people} closet={closet} foe={foe} /> : null;
 }
 
-function Cast({ people, closet, foe }: { people: [HumanSet, Bodies]; closet: Closet; foe: number }) {
+function Cast({ people, closet, foe }: { people: [HumanSet, Bodies | null]; closet: Closet; foe: number }) {
   const [group, setGroup] = useState<Made | null>(null);
   useEffect(() => {
     const you = yourLook(closet);

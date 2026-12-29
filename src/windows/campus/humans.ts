@@ -796,14 +796,14 @@ export type Look = {
   name: string;
   wide: number;
   /** has `mat4 skinMatrix()` in it */
-  vertex: string;
+  vertex?: string;
   /** once `skinM` and `shaped` are known */
-  shape: string;
-  fragment: string;
+  shape?: string;
+  fragment?: string;
   /** what's under the texture (`tint`, and `texel` itself), which way it faces (`normal`), and `roughnessFactor` */
-  tint: string;
-  normal: string;
-  rough: string;
+  tint?: string;
+  normal?: string;
+  rough?: string;
 };
 
 /** the joints' blend, the colour of this part, and how heavy they are */
