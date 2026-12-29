@@ -479,7 +479,6 @@ export function chunkFromRaw(key: string, raw: RawChunk, w: World): Chunk {
       paths.filter((p) => p.k === 'road' && !p.b).map((p) => ({ line: lineOf(p), half: p.w / 2, kerb: 'kerb' in p ? p.kerb : undefined })),
       groundAt,
       { x0, z0, size: w.chunk },
-      cut,
       Math.max(4, CELL / 2),
       paths.filter((p) => p.b).map((p) => ({ line: lineOf(p), half: p.w / 2 })),
     );

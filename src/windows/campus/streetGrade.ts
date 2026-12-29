@@ -86,7 +86,8 @@ export function eased(d: number[], h: number[], sigma: number): number[] {
   }
   /** (past an end: as far the other side of the end's own height as the line is this side of it) */
   const get = (k: number): number => (k < 0 ? 2 * even[0] - get(Math.min(m, -k)) : k > m ? 2 * even[m] - get(Math.max(0, 2 * m - k)) : even[k]);
-  const reach = Math.ceil((sigma * 3) / step);
+  // (no further than the line is long: turned about an end once, not over and over)
+  const reach = Math.min(m, Math.ceil((sigma * 3) / step));
   const bell = Array.from({ length: reach + 1 }, (_, k) => Math.exp(-((k * step) ** 2) / (2 * sigma * sigma)));
   const weight = bell.reduce((a, w, k) => a + (k ? 2 * w : w), 0);
   const done = even.map((_, k) => {
@@ -103,11 +104,10 @@ export function eased(d: number[], h: number[], sigma: number): number[] {
 
 /** How far the ground's to be moved for a chunk's streets: a grid of
     `size / GRADE_CELL + 1` points a side, row by row from (x0, z0), or null
-    where there's nothing to move. `base`: the ground as it is; `cut`:
-    whether a street's end is only where the chunk cut it; `sigma`: how wide
+    where there's nothing to move. `base`: the ground as it is; `sigma`: how wide
     the folds taken out of a street's line are (about half the ground's own
     spacing); `keep`: the decks, whose ground stays as it is. */
-export function gradeStreets(streets: Street[], base: (x: number, z: number) => number, box: { x0: number; z0: number; size: number }, cut: (x: number, z: number) => boolean, sigma = 8, keep: Street[] = []): Float32Array | null {
+export function gradeStreets(streets: Street[], base: (x: number, z: number) => number, box: { x0: number; z0: number; size: number }, sigma = 8, keep: Street[] = []): Float32Array | null {
   const { x0, z0, size } = box;
   const n = Math.round(size / GRADE_CELL);
   const side = n + 1;
@@ -122,7 +122,9 @@ export function gradeStreets(streets: Street[], base: (x: number, z: number) => 
   const near = new Float32Array(side * side);
   const high = new Float32Array(side * side);
   const mine = new Int32Array(side * side).fill(-1);
-  const edgeOf = (x: number, z: number) => (x <= x0 + 0.2 ? 1 : 0) | (x >= x0 + size - 0.2 ? 2 : 0) | (z <= z0 + 0.2 ? 4 : 0) | (z >= z0 + size - 0.2 ? 8 : 0);
+  /** which edges of the chunk a point's on: 1 west, 2 east, 4 north, 8 south. (Right on it: a street's cut on the
+      edge to the decimetre, and one that only ends near it isn't cut at all, and the chunk across knows nothing of it.) */
+  const edgeOf = (x: number, z: number) => (x <= x0 + 0.051 ? 1 : 0) | (x >= x0 + size - 0.051 ? 2 : 0) | (z <= z0 + 0.051 ? 4 : 0) | (z >= z0 + size - 0.051 ? 8 : 0);
   const fall = (d: number, level0: number) => (d <= level0 ? 1 : d >= level0 + EASE ? 0 : smooth(1 - (d - level0) / EASE));
   let any = false;
   let turn = 0;
@@ -138,15 +140,16 @@ export function gradeStreets(streets: Street[], base: (x: number, z: number) => 
     const level0 = FLAT + (s.kerb ?? 0);
     const reach = s.half + level0 + EASE;
     /** the edges of the chunk it's cut on */
-    const crossed = [st[0], st[st.length - 1]].reduce((m, p) => m | (cut(p.x, p.z) ? edgeOf(p.x, p.z) : 0), 0);
+    const crossed = edgeOf(st[0].x, st[0].z) | edgeOf(st[st.length - 1].x, st[st.length - 1].z);
     /** the points in reach of some of the street (all of it, or the ends of it that are cut), each with the height where it's nearest */
-    const spread = (which: 0 | 1) => {
+    const spread = (which: 0 | 1, only = -1) => {
       const id = turn++;
       const touched: number[] = [];
       st.forEach((p, k) => {
-        /** which edges of the chunk it's cut on: 1 west, 2 east, 4 north, 8 south */
-        const ends = which && (k === 0 || k === st.length - 1) && cut(p.x, p.z) ? edgeOf(p.x, p.z) : 0;
-        if (which && !ends) return;
+        if (only >= 0 && k !== only) return;
+        /** which edge of the chunk it's cut on (in a corner, which is four chunks', neither) */
+        const ends = which ? edgeOf(p.x, p.z) : 0;
+        if (which && (!ends || (ends & 3 && ends & 12))) return;
         const c0 = Math.max(0, Math.ceil((p.x - reach - x0) / GRADE_CELL));
         const c1 = Math.min(n, Math.floor((p.x + reach - x0) / GRADE_CELL));
         const r0 = Math.max(0, Math.ceil((p.z - reach - z0) / GRADE_CELL));
@@ -188,7 +191,9 @@ export function gradeStreets(streets: Street[], base: (x: number, z: number) => 
       }
     };
     spread(0);
-    spread(1);
+    // (each cut end by itself: the chunk across the edge may have the two ends of one street here as the ends of two)
+    spread(1, 0);
+    spread(1, st.length - 1);
   }
   if (!any) return null;
   const out = new Float32Array(side * side);
