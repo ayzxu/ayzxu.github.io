@@ -288,9 +288,10 @@ describe('hitting back', () => {
       if (i % 13 === 0 && !s.thrown) askBlow();
       frame(s);
       expect(fighting()).toBeLessThanOrEqual(MOST);
+      // (for as long as they're sat: one knocked off their seat is on their feet, and may well mind)
+      if (sat.kind === 'sit') expect(sat.scrap ?? null).toBe(null);
     }
     expect(them).toContain(sat);
-    expect(sat.scrap ?? null).toBe(null);
     for (const w of people) for (const v of [w.x, w.y, w.z, w.ox, w.oz, w.yaw]) expect(Number.isFinite(v)).toBe(true);
   });
 
