@@ -28,6 +28,7 @@ import { J } from './fightBody';
 import type { PlayerState } from './runner';
 import { healthOf, hurt } from './health';
 import { forgetWave, hado, letGo, stepHado, watchWave, waved, waving } from './hado';
+import { KAME_BUTTON, KAME_KEY } from './controls';
 import { HOLDS, FILLS, endKame, fadeKame, firing, gather, gathering, kame, release, standing } from './kame';
 import { SKY, climb, endLadder, height, isRung, kickOff, ladder, overhead, sendOn, stepLadder, type Rung } from './ladder';
 import { covers, hangBack, hitScrap, isOpen, reads, setOnIt, slipped, stepScraps } from './scrap';
@@ -223,9 +224,6 @@ const QUICKER = 0.35;
 /** Let go of after this many, it ends with one that sends them off; and with this many gone by, the others have stopped waiting their turn */
 const ENOUGH = 5;
 const TIRED_OF_IT = 24;
-/** Let go of sooner than this, up there, it was a blow; still held, it's the kamehameha, and nothing else first (s). (Whichever blow it was
-    has had that long already: it lands no later for the waiting) */
-const TAP = 0.13;
 /** Going up through them again is another press, with Jump held, as you come out over the top: no sooner than this into the last, and
     for so long; a bit less for each it's been, down to this (s). Miss it and that's the end of it, this time up */
 const TIMED = 0.26;
@@ -295,11 +293,10 @@ export const brawl = {
   /** how long the button's been held for (s), if it was pressed for this; how many of the flurry that's been; and how quickly it's all going (1 as ever) */
   held: 0,
   mine: false,
-  /** (and if you were off the ground when it was; and in time to go up through them again, ladder.ts) */
-  high: false,
+  /** (and if it was in time to go up through them again, ladder.ts) */
   linked: false,
-  /** how long you've been waiting to see whether it'd be let go of (s) */
-  waited: 0,
+  /** the kamehameha's own key's had its one: it's to be let go of, and pressed again, for another */
+  spent: false,
   rush: 0,
   pace: 1,
   /** it's been let go of, and there's the last one to come; and it's the ball that's been asked for */
@@ -380,7 +377,7 @@ export const dazed = () => brawl.hurt.t < DAZED;
 export function endBrawl() {
   off.forEach(send);
   off.length = 0;
-  Object.assign(brawl, { on: false, ground: false, t: 0, step: 0, since: 9, asked: false, kept: false, up: false, held: 0, mine: false, rush: 0, pace: 1, ends: false, ball: false, at: null, landed: 0, open: 0, round: 0, leapt: false, float: 0, aloft: 0, idle: 0, count: 0, last: 9, rate: 1, slow: 1, hold: 0, high: false, linked: false, waited: 0 });
+  Object.assign(brawl, { on: false, ground: false, t: 0, step: 0, since: 9, asked: false, kept: false, up: false, held: 0, mine: false, rush: 0, pace: 1, ends: false, ball: false, at: null, landed: 0, open: 0, round: 0, leapt: false, float: 0, aloft: 0, idle: 0, count: 0, last: 9, rate: 1, slow: 1, hold: 0, linked: false });
   brawl.hurt.t = 9;
   hado.charge = 0;
   forgetWave();
@@ -975,15 +972,16 @@ export function stepBrawl(s: PlayerState, dt: number, able: boolean) {
   if ((b.last += dt) > GOING) b.count = 0;
   const pressed = s.keys.has('Mouse0') || s.keys.has('KeyF');
   b.held = pressed && b.mine ? b.held + dt : 0;
-  if (!pressed) b.mine = b.high = false;
+  if (!pressed) b.mine = false;
+  // (the kamehameha has a key of its own, and a button: a punch up there is only ever a punch)
+  const calling = s.keys.has(KAME_KEY) || s.keys.has(KAME_BUTTON);
+  if (!calling) b.spent = false;
   watchWave(+(s.keys.has('KeyW') || s.keys.has('ArrowUp')) - +(s.keys.has('KeyS') || s.keys.has('ArrowDown')) - s.joy.y, dt);
   const next = () => {
     const blow = s.airborne ? aerial(s) : b.ball ? 'hado' : b.up ? 'rise' : b.step === 2 ? third(s) : COMBO[b.step];
     begin(s, blow);
-    // (it's been this long coming, while there was no telling whether it'd be let go of)
-    if (BLOWS[blow].air && !isRung(blow)) b.t = Math.max(0, Math.min(b.waited, BLOWS[blow].hit[0] - 0.035));
     b.up = b.ball = b.ends = b.linked = false;
-    b.rush = b.waited = 0;
+    b.rush = 0;
     b.pace = 1;
     b.step = blow === 'jab' ? 1 : blow === 'cross' ? 2 : 0;
   };
@@ -1011,8 +1009,6 @@ export function stepBrawl(s: PlayerState, dt: number, able: boolean) {
     b.asked = false;
     b.kept = b.mine = true;
     b.linked = links(s);
-    b.high = s.airborne && !b.linked;
-    b.waited = 0;
     if (!s.airborne && !b.up && waved()) b.ball = true;
   }
   // held on to: it's one after another after another
@@ -1025,18 +1021,12 @@ export function stepBrawl(s: PlayerState, dt: number, able: boolean) {
     b.step = 0;
   };
   if (!b.on && rushing) rush();
-  // pressed up there: let go of, it's a blow; held on to, it's both hands and everything you've got. Till it's one or the other, you wait to see
-  const calls = pressed && b.high && s.airborne && !dazed() && !s.jet.equipped && !(b.on && b.blow === 'kame') && height(s) > 0.12;
-  const unsure = calls && b.kept && b.held <= TAP;
-  if (unsure && !b.on) {
-    b.waited += dt;
-    // (you've stopped falling already)
-    s.vy = Math.max(s.vy, -0.5);
-  }
-  if (calls && b.held > TAP && (!b.on || b.t > lastOf(b.blow))) {
+  // its key, held up there: both hands and everything you've got (once whatever you'd thrown has landed; and not on the way up through them)
+  const calls = calling && !b.spent && s.airborne && !dazed() && !s.jet.equipped && !(b.on && (b.blow === 'kame' || isRung(b.blow))) && height(s) > 0.12;
+  if (calls && (!b.on || b.t > lastOf(b.blow))) {
     begin(s, 'kame');
     // (the once: it's to be let go of, and pressed again, for another)
-    Object.assign(b, { kept: false, high: false, rush: 0, pace: 1, step: 0 });
+    Object.assign(b, { kept: false, spent: true, rush: 0, pace: 1, step: 0 });
   }
   // (and let go of, there's the one that it was all leading up to: or the ball, if that's what you've asked for)
   if (!pressed && b.rush && b.on && isRush(b.blow) && !b.ends) {
@@ -1045,7 +1035,7 @@ export function stepBrawl(s: PlayerState, dt: number, able: boolean) {
       b.ball ||= waved();
     } else b.rush = 0;
   }
-  if (!b.on && b.kept && b.open <= 0 && !unsure) next();
+  if (!b.on && b.kept && b.open <= 0) next();
   if (!b.on) {
     if ((b.since += dt) > LINK) b.step = b.landed = 0;
     b.rush = 0;
@@ -1095,7 +1085,7 @@ export function stepBrawl(s: PlayerState, dt: number, able: boolean) {
       const word = gathering(g, s.yaw, s.pitch);
       if (word) say(word);
       // held on to: and let go of, or it's more than you can hold
-      if (was < CUPPED && b.t >= CUPPED && ((pressed && kame.t < FILLS + HOLDS) || kame.t < 0.4)) b.t = CUPPED - 1e-4;
+      if (was < CUPPED && b.t >= CUPPED && ((calling && kame.t < FILLS + HOLDS) || kame.t < 0.4)) b.t = CUPPED - 1e-4;
       if (b.t >= m.hit[0]) {
         Object.assign(kame, { x: s.x + kame.dx * 0.75, y: s.y + 1.3 + kame.dy * 0.75, z: s.z + kame.dz * 0.75 });
         release();
@@ -1145,7 +1135,7 @@ export function stepBrawl(s: PlayerState, dt: number, able: boolean) {
   else if (b.ends && b.t >= m.next) {
     begin(s, 'finish');
     Object.assign(b, { ends: false, kept: false, rush: 0, pace: 1, step: 0 });
-  } else if (b.kept && b.t >= m.next && b.open <= 0 && !unsure && !(m.third && s.airborne)) next();
+  } else if (b.kept && b.t >= m.next && b.open <= 0 && !(m.third && s.airborne)) next();
   else if (b.t >= m.len) {
     b.on = false;
     b.since = 0;

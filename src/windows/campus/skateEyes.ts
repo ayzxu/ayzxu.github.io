@@ -6,6 +6,9 @@
    flip. Which way you look (the mouse, or a thumb) is on top of all that,
    from the way you're going.
 
+   Under it there's all of them but the head, as there is on foot (humans.ts
+   bodyOf): arms and legs alone are cut open at the shoulder and the hip.
+
    A spin that lands facing the way you came leaves the view facing it too:
    it goes on round, the way it was turning, till you're looking where
    you're going again. */
@@ -27,6 +30,11 @@ const LEAN = 0.4;
 const EYES_UP = 0.17;
 const EYES_ON = 0.12;
 const EYES_OUT = 0.16;
+/** How much of a look up or down is the neck's (the eyes do the rest): looking down swings them forward
+    over your chest, as on foot (ownBody.ts); so it's your board you see, and not down the inside of your collar */
+const BOWED = 0.66;
+/** As far down as the view goes, whatever there is to look at, radians */
+const STRAIGHT_DOWN = -1.5;
 /** How quickly the view follows the head about, 1/s; and how quickly it comes round after a spin */
 const FOLLOW = 22;
 const ROUND = 8.5;
@@ -144,10 +152,11 @@ export function stepTurn(e: SkateEyes, r: RideState, dt: number) {
   e.spun = spun;
 }
 
-/** How near to their eyes there's anything to see, metres: an arm, when
-    there's one across the view (always, and the far off would shimmer) */
-export function nearArm(r: RideState): number {
-  return r.airborne || r.skate.grab > 0 || r.skate.air.bigK > 0 ? 0.16 : 0.25;
+/** How near to their eyes there's anything of them to see, metres: an arm, when there's one across
+    the view, and all of them under it, looking down (never nearer than there's need: the far off would shimmer) */
+export function nearSelf(e: SkateEyes, r: RideState, pitch: number): number {
+  const look = pitch + e.glance;
+  return look < -0.75 ? 0.07 : look < -0.15 ? 0.1 : r.airborne || r.skate.grab > 0 || r.skate.air.bigK > 0 ? 0.13 : 0.16;
 }
 
 /** What there is to see just now, up or down from the way ahead */
@@ -203,10 +212,16 @@ export function throughEyes(e: SkateEyes, cam: THREE.Object3D, s: { yaw: number 
   if (fresh) e.body.copy(turnQ);
   else e.body.slerp(turnQ, 1 - Math.exp(-EASE * dt));
   // …and which way they're looking, from there: that's at once
-  euler.set(pitch + e.glance, s.yaw - way, (r.skate.board?.lean ?? r.lean) * LEAN, 'YXZ');
+  // (looking down already, and down again at a hand on the board: never past straight down, which is over backwards)
+  const down = Math.max(STRAIGHT_DOWN, pitch + e.glance);
+  euler.set(down, s.yaw - way, (r.skate.board?.lean ?? r.lean) * LEAN, 'YXZ');
   cam.quaternion.copy(e.body).multiply(look.setFromEuler(euler));
   at.copy(e.head);
   cam.position.set(r.x, r.y, r.z).add(shift).add(at.applyQuaternion(q));
+  // their eyes, out in front of the neck and up from it, the head bowed with the look: the way they're
+  // facing, level (`e.head` has them straight up from it already)
+  const bow = down * BOWED;
+  cam.position.add(at.set(0, EYES_UP * (Math.cos(bow) - 1) + EYES_ON * Math.sin(bow), -(EYES_ON * Math.cos(bow) - EYES_UP * Math.sin(bow))).applyQuaternion(look.setFromAxisAngle(UP, s.yaw - way).premultiply(e.body)));
   const stoop = Math.max(r.skate.grab, a.big === 'rocket' ? offIt(a) : 0);
-  cam.position.add(at.set(0, 0.3 * EYES_OUT * stoop, -EYES_ON - EYES_OUT * stoop).applyQuaternion(cam.quaternion));
+  cam.position.add(at.set(0, 0.3 * EYES_OUT * stoop, -EYES_OUT * stoop).applyQuaternion(cam.quaternion));
 }

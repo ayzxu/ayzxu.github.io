@@ -1,9 +1,10 @@
-/* The kamehameha (kame.ts): held on to up in the air, hung there while there's more and more of it, and let go of. */
+/* The kamehameha (kame.ts): its own key, held up in the air; hung there while there's more and more of it, and let go of. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { askBlow, brawl, stepBrawl } from '../brawl';
 import { clearCraters, craters } from '../craters';
 import { knockPerson, people, type Person } from '../crowdSim';
 import { healthOf } from '../health';
+import { KAME_BUTTON, KAME_KEY } from '../controls';
 import { FADES, FILLS, HOLDS, RANGE, SAID, aimAlong, kame, kameLasts } from '../kame';
 import type { PlayerState } from '../runner';
 import { groundAt } from '../world';
@@ -22,24 +23,26 @@ const run = (s: PlayerState, secs: number, each?: () => void) => {
     each?.();
   }
 };
-/** Up, and the punch held (or only pressed) */
-function up(far = 9, held = true): { s: PlayerState; w: Person } {
+const KEY = 'KeyR';
+/** Up, and its key held (or, `punch`: a punch thrown instead, and that held) */
+function up(far = 9, punch = false): { s: PlayerState; w: Person } {
   const { s, them } = ring(6);
   const w = them[0];
   stand(s, w, far);
   s.jump = true;
   frame(s);
   run(s, 0.16);
-  askBlow();
-  s.keys.add('KeyF');
+  if (punch) {
+    askBlow();
+    s.keys.add('KeyF');
+  } else s.keys.add(KEY);
   frame(s);
-  if (!held) s.keys.delete('KeyF');
   return { s, w };
 }
 const off = (s: PlayerState) => s.y - groundAt(s.x, s.z);
 
 describe('the kamehameha', () => {
-  it('is a punch held on to in the air: you hang there, for as long as it takes', () => {
+  it('is its own key, held in the air: you hang there, for as long as it takes', () => {
     const { s } = up();
     // (and nothing else on the way there)
     const thrown = new Set<string>();
@@ -57,34 +60,78 @@ describe('the kamehameha', () => {
     expect(kame.phase).toBe('fire');
   });
 
-  it('only pressed, it’s whatever it always was', () => {
-    const { s } = up(9, false);
+  it('is that key’s and nothing else’s: a punch up there, however long it’s held, is the punch it always was', () => {
+    expect(KEY).toBe(KAME_KEY);
+    const { s } = up(9, true);
     let kames = 0;
     const thrown = new Set<string>();
     run(s, 1.5, () => {
       kames += +(kame.phase !== 'off');
-      if (brawl.on) thrown.add(brawl.blow);
+      // (down again with it still held, it's the flurry it is on the ground)
+      if (brawl.on && s.airborne) thrown.add(brawl.blow);
     });
     expect(kames).toBe(0);
     expect([...thrown]).toEqual(['nair']);
     expect(s.airborne).toBe(false);
   });
 
-  it('a tap lands as soon as it ever did', () => {
-    // (a neutral air can land 0.07 s in: let go of 0.08 after it's pressed, it's 0.115 at the most)
-    const { s } = up(9);
+  it('and that punch lands at once: there’s no waiting to see whether it’ll be held', () => {
+    // (a neutral air can land 0.07 s in)
+    const { s } = up(9, true);
     let t = 0;
     let landsAt = -1;
     run(s, 0.4, () => {
       t += DT;
-      if (t > 0.08) s.keys.delete('KeyF');
       if (landsAt < 0 && brawl.on && brawl.blow === 'nair' && brawl.t >= 0.07) landsAt = t;
     });
     expect(landsAt).toBeGreaterThan(0);
-    expect(landsAt).toBeLessThan(0.15);
+    expect(landsAt).toBeLessThan(0.09);
   });
 
-  it('nor is it, on the ground: there it’s a flurry', () => {
+  it('comes after a punch that’s on its way, once that’s landed', () => {
+    const { s } = up(9, true);
+    s.keys.delete(KEY);
+    s.keys.add(KEY);
+    const thrown: string[] = [];
+    run(s, 0.6, () => brawl.on && thrown[thrown.length - 1] !== brawl.blow && thrown.push(brawl.blow));
+    expect(thrown).toEqual(['nair', 'kame']);
+    expect(kame.phase).toBe('gather');
+  });
+
+  it('works from the button a touch screen has for it', () => {
+    const { s } = ring(6);
+    s.jump = true;
+    frame(s);
+    run(s, 0.16);
+    s.keys.add(KAME_BUTTON);
+    run(s, 0.4);
+    expect(kame.phase).toBe('gather');
+    s.keys.delete(KAME_BUTTON);
+    run(s, 0.4);
+    expect(kame.phase).toBe('fire');
+  });
+
+  it('held from the ground, there’s one as soon as you’re up: and only the one, till it’s let go of', () => {
+    const { s } = ring(6);
+    s.keys.add(KEY);
+    run(s, 0.5);
+    expect(kame.phase).toBe('off');
+    expect(brawl.on).toBe(false);
+    s.jump = true;
+    run(s, 0.5);
+    expect(kame.phase).toBe('gather');
+    // (all of it, and down again, with the key never let go of)
+    let again = 0;
+    let was = kame.phase;
+    run(s, 9, () => {
+      again += +(kame.phase === 'gather' && was !== 'gather');
+      was = kame.phase;
+      if (!s.airborne && kame.phase === 'off' && !s.jump) s.jump = true;
+    });
+    expect(again).toBe(0);
+  });
+
+  it('held on the ground, a punch is still a flurry', () => {
     const { s } = ring(6);
     askBlow();
     s.keys.add('KeyF');
@@ -98,7 +145,7 @@ describe('the kamehameha', () => {
     const { s } = up(60);
     const heard: string[] = [];
     run(s, 2.2, () => heard.push(brawl.called));
-    s.keys.delete('KeyF');
+    s.keys.delete(KEY);
     run(s, 0.3, () => heard.push(brawl.called));
     const said = heard.filter((q, i) => q && q !== heard[i - 1]);
     expect(said.slice(-5)).toEqual([...SAID.map(([, q]) => q), 'Kamehameha!']);
@@ -110,7 +157,7 @@ describe('the kamehameha', () => {
     // (looking down at them)
     s.pitch = -0.12;
     run(s, 0.3);
-    s.keys.delete('KeyF');
+    s.keys.delete(KEY);
     run(s, 0.5);
     expect(kame.phase).toBe('fire');
     expect(kame.reach).toBeGreaterThan(8);
@@ -123,7 +170,7 @@ describe('the kamehameha', () => {
     const lasted = (secs: number) => {
       const { s } = up();
       run(s, secs);
-      s.keys.delete('KeyF');
+      s.keys.delete(KEY);
       let [t, thin] = [0, 0];
       run(s, 5, () => {
         t += +(kame.phase === 'fire') * DT;
@@ -145,7 +192,7 @@ describe('the kamehameha', () => {
     const { s } = up(60);
     s.pitch = -0.3;
     run(s, 2.4);
-    s.keys.delete('KeyF');
+    s.keys.delete(KEY);
     run(s, 0.5);
     expect(kame.meets).not.toBeNull();
     expect(kame.reach).toBeLessThan(12);
@@ -162,7 +209,7 @@ describe('the kamehameha', () => {
     const { s } = up(60);
     s.pitch = 0.9;
     run(s, 1.5);
-    s.keys.delete('KeyF');
+    s.keys.delete(KEY);
     run(s, 1.4);
     expect(kame.reach).toBe(RANGE);
     expect(kame.meets).toBeNull();
@@ -176,8 +223,7 @@ describe('the kamehameha', () => {
     s.jump = true;
     frame(s);
     run(s, 0.1);
-    askBlow();
-    s.keys.add('KeyF');
+    s.keys.add(KEY);
     const thrown = new Set<string>();
     run(s, 1.2, () => brawl.on && thrown.add(brawl.blow));
     expect([...thrown]).toEqual(['kame']);
@@ -191,13 +237,12 @@ describe('the kamehameha', () => {
   it('and again, straight after the last', () => {
     const { s } = up(60);
     run(s, 0.6);
-    s.keys.delete('KeyF');
+    s.keys.delete(KEY);
     run(s, 4);
     expect(kame.phase).toBe('off');
     s.jump = true;
     run(s, 0.18);
-    askBlow();
-    s.keys.add('KeyF');
+    s.keys.add(KEY);
     const thrown = new Set<string>();
     run(s, 0.4, () => brawl.on && thrown.add(brawl.blow));
     expect([...thrown]).toEqual(['kame']);

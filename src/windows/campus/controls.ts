@@ -32,6 +32,10 @@ export const PHOTO_KEYS = new Set([...MOVE_KEYS, 'Space', 'KeyE', 'KeyQ', 'KeyC'
     (CampusScene.tsx reads them) */
 export const SKATE_KEYS = new Set(['KeyQ', 'KeyR', 'KeyC', 'KeyF', 'KeyT', 'KeyZ', 'KeyX']);
 
+/** Held, up in the air: the kamehameha (brawl.ts). In a race it's what starts it again; and `KAME_BUTTON` is what the button for it on a touch screen holds down */
+export const KAME_KEY = 'KeyR';
+export const KAME_BUTTON = 'Kame';
+
 /** The other keys the view answers to (its key handler's cases), besides
     the two above: a new one belongs here and on the page below */
 export const ACTION_KEYS = [
@@ -76,7 +80,7 @@ const KEYBOARD: ControlSection[] = [
       { keys: ['S', 'W', 'F'], what: 'Back, forward, then punch, quickly: a hadouken. Hold the punch to make it a bigger one. It goes straight on from a jab, a cross, a kick or a flurry, too' },
       { keys: ['W', 'S'], what: 'Held for the third: toward them, a kick that goes round and round at them; away, a spinning sweep. Or Space after any of them: an uppercut that takes them up with you' },
       { keys: ['Space', 'F'], what: 'In the air, by which way you’re holding, the way it is in Smash. Nothing: a neutral air, spinning. Toward: a forward air. Away: a back air. Space held: an up air. Right over somebody: a stomp, and it leaves a dent in the ground. Each one that lands keeps the both of you up for the next' },
-      { keys: ['Space', 'F'], what: 'Jump, then hold the punch: you hang there and gather a kamehameha. The longer you hold it the more there is of it. Let go, and it goes wherever you’re looking; look around, and it goes with you' },
+      { keys: ['Space', 'R'], what: 'Jump, then hold R: you hang there and gather a kamehameha. The longer you hold it the more there is of it. Let go, and it goes wherever you’re looking; look around, and it goes with you' },
       { keys: ['Space', 'F'], what: 'The hard one. Land a punch, press Space for the uppercut and keep it held, then punch again as you go up: straight up through them, and out over the top. Each one after that is another press, just as you come out above them, with less and less time for it. Too soon or too late and it’s over. S and punch, in time, is a heel that brings them all the way down. Not in first person' },
       { keys: ['E'], what: 'Ride, or take a car you’re standing by. By the Ferris wheel on the CFA lawn: ride it' },
       { keys: ['E'], what: 'With the skateboard, at a run (or in the air): drop it under you and roll away at the speed you were going' },
@@ -356,7 +360,7 @@ const TOUCH: ControlSection[] = [
       { keys: ['Stick', 'Punch'], what: 'Stick back, forward, then Punch, quickly: a hadouken. Hold the punch to make it a bigger one. It goes straight on from anything else you’ve landed, too' },
       { keys: ['Stick'], what: 'Held for the third: toward them, a spinning kick; away, a sweep. Or Jump after any of them: an uppercut that takes them up with you' },
       { keys: ['Jump', 'Punch'], what: 'In the air, by the stick, the way it is in Smash. Nothing: a neutral air. Toward: a forward air. Away: a back air. Jump held: an up air. Right over somebody: a stomp, and it leaves a dent in the ground' },
-      { keys: ['Jump', 'Punch'], what: 'Jump, then hold Punch: you hang there and gather a kamehameha. Let go, and it goes wherever you’re looking; drag the view, and it goes with you' },
+      { keys: ['Jump', 'Kame'], what: 'Jump, then hold Kame: you hang there and gather a kamehameha. Let go, and it goes wherever you’re looking; drag the view, and it goes with you' },
       { keys: ['Jump', 'Punch'], what: 'The hard one. Land a punch, press Jump for the uppercut and keep it held, then Punch again as you go up: straight up through them, and out over the top. Each one after that is another press, just as you come out above them, with less and less time for it. Too soon or too late and it’s over. Stick back and Punch, in time, is a heel that brings them all the way down. Not in first person' },
       { keys: ['Ride'], what: 'Get on your ride' },
       { keys: ['Car'], what: 'Take the car you’re standing by' },

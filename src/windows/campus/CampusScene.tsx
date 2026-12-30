@@ -89,7 +89,7 @@ import { Visitors } from './Visitors';
 import { yourself } from './yourself';
 import { ChatPlaces } from './ChatPlaces';
 import { mapBlips } from './campusMap';
-import { nearArm, noteHead, skateEyes, throughEyes } from './skateEyes';
+import { nearSelf, noteHead, skateEyes, throughEyes } from './skateEyes';
 import { Guide } from './GuideScene';
 import { arena, flightAt, flightDown, flightOut } from './arena';
 import { graspFlight, plantFoot, seatFlight, steadyHands } from './dunkRig';
@@ -2305,6 +2305,7 @@ function Runner({
     const { human, rest } = figure;
     human.begin();
     let seen = false;
+    let riding = false;
     if (rig.root.visible) {
       rig.root.updateMatrixWorld(true);
       poseFigure(rig, rest, human, 0);
@@ -2321,12 +2322,15 @@ function Runner({
       human.draw(0, 0, 0);
       seen = true;
     } else if (skateEyes.on) {
-      // (posed, though it's not there to be seen: noteHead's brought it up to date)
+      // (posed, though it's not there to be seen: noteHead's brought it up to date. All of you under
+      // your eyes, as on foot, and the shadow of all of you: arms and legs alone are cut open at the top)
       poseFigure(rig, rest, human, 0);
-      human.draw(0, 1, 0);
+      human.draw(0, 2, 0);
+      human.draw(0, 0, 0);
+      riding = true;
     }
     human.end();
-    figure.human.meshes[0][0].layers.set(seen && !rig.root.visible ? SHADOW_ONLY_LAYER : 0);
+    figure.human.meshes[0][0].layers.set((seen && !rig.root.visible) || riding ? SHADOW_ONLY_LAYER : 0);
     fists.draw(rig, rest.fore, seen);
     if (seen && !rig.root.visible && !arena.on) letGo(rig);
   });
@@ -3512,7 +3516,8 @@ function Walker({ player, graphics, spec: garageSpec, reducedMotion, onPlace, on
       syncRider(s);
       const r = s.ride;
       s.yaw -= s.lookDX * LOOK;
-      s.pitch = THREE.MathUtils.clamp(s.pitch - s.lookDY * LOOK, eyes ? -1.1 : -1.1, eyes ? 0.9 : 0.45);
+      // (on a skateboard, in your own eyes, right down to your feet on it, as on foot)
+      s.pitch = THREE.MathUtils.clamp(s.pitch - s.lookDY * LOOK, eyes && spec.skate && !reducedMotion ? DOWN : -1.1, eyes ? 0.9 : 0.45);
       s.lookDX = s.lookDY = 0;
       // (on a skateboard the view goes where the skater does: skateEyes.ts. Asked for less motion, it stays level)
       const boardEyes = eyes && !!spec.skate && !reducedMotion && skateEyes.known;
@@ -3699,7 +3704,7 @@ function Walker({ player, graphics, spec: garageSpec, reducedMotion, onPlace, on
     const far = farPlane(s.mode === 'fly' || swooping ? Math.max(graphics.distance, 2200) : graphics.distance, regionAt(cam.position.x, cam.position.z)?.climate);
     // and the near plane in close to a wall, so it never cuts into it
     // (nor into your own sleeve, in your own eyes with a hand to a skateboard)
-    const near = Math.min(fitNear(cam, nextFov), skateEyes.on ? nearArm(s.ride) : which === 'court eyes' ? IN_HAND : which === 'walk eyes' ? nearYou(s.pitch, brawl.on || brawl.since < 1.5 || brawl.hurt.t < 0.8, brawl.blow === 'rise' && (brawl.on || brawl.since < 0.5)) : Infinity);
+    const near = Math.min(fitNear(cam, nextFov), skateEyes.on ? nearSelf(skateEyes, s.ride, s.pitch) : which === 'court eyes' ? IN_HAND : which === 'walk eyes' ? nearYou(s.pitch, brawl.on || brawl.since < 1.5 || brawl.hurt.t < 0.8, brawl.blow === 'rise' && (brawl.on || brawl.since < 0.5)) : Infinity);
     if (Math.abs(nextFov - cam.fov) > 0.01 || Math.abs(cam.far - far) > 0.5 || cam.near !== near) {
       cam.fov = nextFov;
       cam.far = far;

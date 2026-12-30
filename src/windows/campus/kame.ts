@@ -1,4 +1,4 @@
-/* kame — the kamehameha. Held on to up in the air, a punch turns into it: you stop
+/* kame — the kamehameha. Up in the air, with its own key held (R; a button, on a touch screen): you stop
    where you are, over nothing, with both hands at your hip and more and more of
    it between them, and as you let go it's all pushed out in front of you, a beam
    of it, for as long as what you'd gathered lasts. It goes where you're looking, and
