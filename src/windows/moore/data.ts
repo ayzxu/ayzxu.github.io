@@ -179,9 +179,9 @@ export type Diff = 'easy' | 'normal' | 'hard';
 
 /** The other machine: how much of what it's owed it gets, and how long it dithers */
 export const DIFFS: Record<Diff, { name: string; income: number; think: number; lag: number }> = {
-  easy: { name: 'Easy', income: 0.6, think: 1.4, lag: 30 },
-  normal: { name: 'Normal', income: 0.92, think: 0.9, lag: 12 },
-  hard: { name: 'Hard', income: 1.25, think: 0.5, lag: 0 },
+  easy: { name: 'Easy', income: 0.55, think: 1.5, lag: 30 },
+  normal: { name: 'Normal', income: 0.8, think: 1.0, lag: 14 },
+  hard: { name: 'Hard', income: 1.0, think: 0.6, lag: 4 },
 };
 
 /* --- the desk ------------------------------------------------------------------ */

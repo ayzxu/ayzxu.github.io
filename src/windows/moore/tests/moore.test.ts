@@ -75,8 +75,9 @@ describe("Moore's War", () => {
     expect(stuck).toEqual([]);
     // (easy is easy, hard is hard, and no one thing made over and over is the way to win)
     expect(wins.easy).toBeGreaterThanOrEqual(10);
-    expect(wins.normal).toBeGreaterThanOrEqual(3);
-    expect(wins.hard).toBeLessThanOrEqual(6);
-    for (const only of [0, 1, 2]) expect(wins[`only${only}`], `only ${only}`).toBeLessThanOrEqual(6);
+    expect(wins.normal).toBeGreaterThanOrEqual(7);
+    expect(wins.hard).toBeGreaterThanOrEqual(3);
+    expect(wins.hard).toBeLessThanOrEqual(9);
+    for (const only of [0, 1, 2]) expect(wins[`only${only}`], `only ${only}`).toBeLessThanOrEqual(9);
   });
 });

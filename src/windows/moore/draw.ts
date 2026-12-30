@@ -909,7 +909,7 @@ function drawGround(era: number, x0: number, x1: number) {
 
 type Bit = { x: number; y: number; vx: number; vy: number; age: number; life: number; size: number; tone: string; kind: 'chip' | 'puff' | 'spark' | 'ring' };
 type Word = { x: number; y: number; text: string; age: number; tone: string; big: boolean };
-type Boom = { kind: string; x: number; age: number; r: number; side: Side };
+type Boom = { kind: string; x: number; age: number; r: number; side: Side; y?: number };
 
 export type Fx = {
   bits: Bit[];
@@ -921,10 +921,12 @@ export type Fx = {
   fired: [number[], number[]];
   shake: number;
   special: { kind: SpecialKind; side: Side; age: number } | null;
+  /** the machine that's lost, coming apart */
+  fall: { side: Side; age: number; next: number } | null;
   clock: number;
 };
 
-export const newFx = (): Fx => ({ bits: [], words: [], booms: [], struck: [-9, -9], grew: [-9, -9], fired: [[], []], shake: 0, special: null, clock: 0 });
+export const newFx = (): Fx => ({ bits: [], words: [], booms: [], struck: [-9, -9], grew: [-9, -9], fired: [[], []], shake: 0, special: null, fall: null, clock: 0 });
 
 function burst(fx: Fx, x: number, y: number, n: number, tone: string, kind: Bit['kind'], speed = 70, size = 2.4) {
   for (let i = 0; i < n && fx.bits.length < 320; i++) {
@@ -971,7 +973,12 @@ export function noteFx(fx: Fx, g: Game, look: Look, list: Happening[]) {
         fx.shake = Math.min(6, fx.shake + 2);
         burst(fx, h.x, -4, 6, pal.smoke, 'puff', 50, 5);
       } else if (h.kind === 'bolt') burst(fx, h.x, -12, 8, bw ? pal.ink : pal.mat[4].glow, 'spark', 130, 2);
-    } else if (h.type === 'overclock') {
+    } else if (h.type === 'star') fx.words.push({ x: h.x, y: -46, text: '▲'.repeat(h.n), age: 0, tone: pal.gold, big: false });
+    else if (h.type === 'streak') {
+      fx.shake = Math.min(6, fx.shake + 2);
+      fx.words.push({ x: h.x, y: -64, text: h.side === 0 ? `${h.n}× COMBO  +${h.bits}` : `${h.n}× COMBO`, age: 0, tone: h.side === 0 ? pal.gold : pal.red, big: false });
+    } else if (h.type === 'over') fx.fall = { side: h.winner === 0 ? 1 : 0, age: 0, next: 0 };
+    else if (h.type === 'overclock') {
       const x = frontOf(h.side);
       fx.words.push({ x: x + dirOf(h.side) * 40, y: -70, text: 'OVERCLOCK!', age: 0, tone: pal.gold, big: false });
     }
@@ -982,6 +989,21 @@ export function noteFx(fx: Fx, g: Game, look: Look, list: Happening[]) {
 export function stepFx(fx: Fx, dt: number) {
   fx.clock += dt;
   fx.shake = Math.max(0, fx.shake - dt * 14);
+  if (fx.fall) {
+    // going up, a piece at a time
+    const f = fx.fall;
+    f.age += dt;
+    if (f.age < 3 && f.age >= f.next) {
+      f.next = f.age + 0.09 + Math.random() * 0.1;
+      const x = frontOf(f.side) - dirOf(f.side) * (10 + Math.random() * 110);
+      const y = -20 - Math.random() * 130;
+      fx.booms.push({ kind: 'blast', x, age: 0, r: 16 + Math.random() * 22, side: f.side, y });
+      burst(fx, x, y, 7, BW ? P.ink : P.gold, 'spark', 190, 2.6);
+      burst(fx, x, y, 4, P.team[f.side].body, 'chip', 150, 4);
+      burst(fx, x, y, 2, P.smoke, 'puff', 40, 9);
+      fx.shake = Math.max(fx.shake, 5);
+    }
+  }
   for (const b of fx.bits) {
     b.age += dt;
     b.x += b.vx * dt;
@@ -1063,6 +1085,8 @@ function drawUnit(u: Unit, g: Game, fx: Fx) {
     c.fillStyle = BW ? P.ink : u.hp / u.max > 0.35 ? P.hp : P.red;
     c.fillRect(-8.3, top + 0.7, 16.6 * Math.max(0, u.hp / u.max), 2.6);
   }
+  // its stripes
+  for (let i = 0; i < u.kills; i++) poly([-7 + i * 5, top - 3, -4.5 + i * 5, top - 7.5, -2 + i * 5, top - 3], BW ? P.ink : P.gold, 0.9);
   if (u.bugs > 0) {
     // moths at it
     for (let i = 0; i < 3; i++) {
@@ -1151,6 +1175,9 @@ function drawBooms(fx: Fx) {
         seg(b.x - w / 2 + 26, -99, b.x + w / 2 - 20, -99, 2);
         box(b.x + w / 2 - 30, -95, 22, 8, P.paper, 3, 1.2);
       }
+    } else if (b.kind === 'blast') {
+      if (k > 0.6) continue;
+      disc(b.x, b.y ?? -40, b.r * (0.3 + k * 1.4), k < 0.25 ? P.paper : BW ? null : P.gold, 2.4 * (1 - k / 0.6) + 0.4);
     } else if (b.kind === 'block' || b.kind === 'cog') {
       c.beginPath();
       c.ellipse(b.x, 0, b.r * (0.4 + k), 5 * (1 - k) + 1, 0, 0, TAU);
@@ -1283,6 +1310,12 @@ export function drawGame(ctx: CanvasRenderingContext2D, g: Game, fx: Fx, s: Show
     if (grew < 0.5) {
       const q = 1 + Math.sin((grew / 0.5) * Math.PI) * 0.06;
       c.scale(q, q);
+    }
+    if (fx.fall?.side === side) {
+      // (down it goes)
+      const q = Math.min(1, fx.fall.age / 2.6);
+      c.translate(0, q * q * 70);
+      c.rotate(-q * 0.07);
     }
     drawBase(team.era, side, team.hp / team.max, fx.clock + side * 3);
     for (let i = 0; i < team.turrets.length; i++) {
