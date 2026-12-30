@@ -20,6 +20,17 @@ describe('phoneLayout', () => {
     }
   });
 
+  it('keeps labeled dock buttons inside the dock on portrait phones', () => {
+    for (const vp of PHONES.filter((p) => p.h > p.w)) {
+      const layout = phoneLayout(vp);
+      expect(layout.dockLabels).toBe(true);
+      for (const id of DOCK_IDS) {
+        const bottom = layout.centres[id].y + layout.tile / 2 + layout.label + 14;
+        expect(bottom).toBeLessThanOrEqual(layout.dock.y + layout.dock.h);
+      }
+    }
+  });
+
   it('shows the hello widget on a tall phone and drops it sideways', () => {
     expect(phoneLayout({ w: 390, h: 844 }).widget).not.toBeNull();
     expect(phoneLayout({ w: 844, h: 390 }).widget).toBeNull();

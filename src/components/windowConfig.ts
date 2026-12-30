@@ -51,7 +51,7 @@ export type WindowMeta = {
 /* Default content sizes. The folder windows open noticeably larger than
    Read Me so they have room to display thumbnails / document icons. */
 export const WINDOW_META: Record<StaticWindowId, WindowMeta> = {
-  readme: { title: 'Read Me', w: 760, h: 700 },
+  readme: { title: 'Read Me', w: 760, h: 568 },
   projects: { title: 'Projects', w: 640, h: 420 },
   fun: { title: 'Fun', w: 980, h: 740 },
   about: { title: 'About Me', w: 720, h: 620 },

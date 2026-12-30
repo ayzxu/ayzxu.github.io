@@ -1,7 +1,5 @@
-/* asteroids — shared client for NASA's public NeoWs (Near Earth Object Web
-   Service) feed. Returns the asteroids making a close approach to Earth today,
-   closest first. Defaults to NASA's DEMO_KEY (rate-limited, no signup); set
-   VITE_NASA_API_KEY to use a personal key with higher limits. */
+/* Asteroids and the campus sky share the scheduled NASA snapshot.
+   Missing dates or elements fall back to public NeoWs. */
 
 import { httpsOn } from './safeLink';
 
@@ -41,12 +39,20 @@ type RawNeo = {
   }[];
 };
 
-/* The key comes from VITE_NASA_API_KEY, injected at build time (a GitHub
-   Actions secret in CI; a local .env.local for development). It falls back to
-   NASA's shared DEMO_KEY — fine for local poking but rate-limited to ~30 req/hr,
-   so production builds should always supply a personal key. A blank value falls
-   back rather than sending an empty api_key. */
-const API_KEY = import.meta.env.VITE_NASA_API_KEY?.trim() || 'DEMO_KEY';
+type Snapshot = {
+  days: Record<string, RawNeo[]>;
+  orbits: Record<string, RawOrbitalData>;
+};
+
+// This file only exists after a successful refresh. Vite splits it into
+// its own chunk so it costs nothing until someone looks at the sky.
+const snapshots = import.meta.glob<Snapshot>('../data/neo.snapshot.json', { import: 'default' });
+const loadSnapshot = snapshots['../data/neo.snapshot.json'];
+async function snapshot(): Promise<Snapshot | undefined> {
+  if (import.meta.env.PROD && import.meta.env.MODE !== 'test' && loadSnapshot) {
+    return loadSnapshot().catch(() => undefined);
+  }
+}
 
 /** Cap so the orbital map stays legible even on the busiest days. */
 const MAX_OBJECTS = 40;
@@ -85,7 +91,9 @@ function todayParam(): string {
     rate limit won't clear instantly). */
 export async function fetchNeoFeed(): Promise<NearEarthObject[]> {
   const day = todayParam();
-  const url = `https://api.nasa.gov/neo/rest/v1/feed?start_date=${day}&end_date=${day}&api_key=${API_KEY}`;
+  const saved = (await snapshot())?.days[day];
+  if (saved) return objectsFromFeed(saved);
+  const url = `https://api.nasa.gov/neo/rest/v1/feed?start_date=${day}&end_date=${day}&api_key=DEMO_KEY`;
 
   let res: Response;
   try {
@@ -115,7 +123,10 @@ export async function fetchNeoFeed(): Promise<NearEarthObject[]> {
   const data: { near_earth_objects: Record<string, RawNeo[]> } =
     await res.json();
 
-  const raw = data.near_earth_objects[day] ?? [];
+  return objectsFromFeed(data.near_earth_objects[day] ?? []);
+}
+
+function objectsFromFeed(raw: RawNeo[]): NearEarthObject[] {
   const objects: NearEarthObject[] = [];
   for (const neo of raw) {
     const approach = neo.close_approach_data[0];
@@ -272,10 +283,7 @@ function parseOrbitalData(od: RawOrbitalData): NeoOrbit | null {
 
 /** Fetch one object's elements (cache-first). Throws NeoError on failure. */
 async function fetchOrbit(id: string): Promise<NeoOrbit> {
-  const cached = readOrbitCache(id);
-  if (cached) return cached;
-
-  const url = `https://api.nasa.gov/neo/rest/v1/neo/${id}?api_key=${API_KEY}`;
+  const url = `https://api.nasa.gov/neo/rest/v1/neo/${id}?api_key=DEMO_KEY`;
   let res: Response;
   try {
     res = await fetch(url);
@@ -300,6 +308,7 @@ export async function fetchOrbits(
   onResult: (id: string, orbit: NeoOrbit | null) => void,
   signal?: AbortSignal,
 ): Promise<void> {
+  const elements = (await snapshot())?.orbits;
   const queue = [...ids];
   let rateLimited = false;
 
@@ -307,7 +316,8 @@ export async function fetchOrbits(
     for (;;) {
       const id = queue.shift();
       if (id === undefined || signal?.aborted) return;
-      const cached = readOrbitCache(id);
+      const saved = elements?.[id];
+      const cached = (saved && parseOrbitalData(saved)) || readOrbitCache(id);
       if (cached) {
         onResult(id, cached);
         continue;

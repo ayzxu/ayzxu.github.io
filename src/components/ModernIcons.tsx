@@ -431,18 +431,9 @@ const ART: Record<ModernIconId, (props: ArtProps) => ReactNode> = {
       <TextLines ys={[25.4, 28.8, 32.2]} ws={[28, 24, 26]} />
       <rect x="18" y="36.4" width="8" height="1.8" rx="0.9" fill="#1a7cf0" />
       <TextLines ys={[40.2, 43.6]} ws={[26, 20]} />
-      <text
-        x="32"
-        y="54.6"
-        textAnchor="middle"
-        fontFamily={SYSTEM_FONT}
-        fontSize="5.6"
-        fontWeight="700"
-        letterSpacing="0.3"
-        fill="#e5483f"
-      >
-        PDF
-      </text>
+      {/* PDF in outlines, so the tiny badge isn't read as part of the app's name. */}
+      <path fill="none" stroke="#e5483f" strokeWidth=".85"
+        d="M26.6 54.6v-4h1.6a1.1 1.1 0 0 1 0 2.2h-1.6 M30.8 50.6v4h1a2 2 0 0 0 0-4z M38 50.6h-2.6v4m0-2h2" />
     </Page>
   ),
   'andywrite-doc': ({ p }) => (

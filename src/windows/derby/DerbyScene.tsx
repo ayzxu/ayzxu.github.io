@@ -27,7 +27,7 @@ import { along, DRIFT_TIERS } from '../campus/drive';
 import { CHESS_SEAT, CHESS_TABLE, clearOfBuildings, floorAt, groundAt } from '../campus/world';
 import { sim } from '../campus/sim';
 import { sfxQueue } from '../campus/sfx';
-import { FrameCap } from '../campus/FrameCap';
+import { FrameCap } from '../campus/FrameLimiter';
 import { Karts } from './Karts';
 import { TrackDressing } from './TrackDressing';
 import { DerbyAudio } from './DerbySound';

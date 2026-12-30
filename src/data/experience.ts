@@ -39,12 +39,10 @@ export type ExperienceItem = {
 /* --- Intro (Read Me window) ---------------------------------------------- */
 
 export const intro = {
-  heading: "Hi, I'm Andy.",
+  heading: "Hi, I’m Andy Xu.",
   body:
-    "I'm a Member of Technical Staff at Mercor, on the Applied AI and " +
-    'Forward Deployed Engineering team, and I graduated from Carnegie ' +
-    "Mellon in 2026. Lately I'm most excited about reinforcement learning " +
-    'and post-training.',
+    "I’m a Member of Technical Staff at Mercor, working on applied AI and forward deployed engineering. " +
+    "I graduated from Carnegie Mellon in 2026. Lately I’m into reinforcement learning and post-training.",
   portrait: pfp,
 };
 

@@ -536,7 +536,7 @@
   font-size: var(--phone-label);
   font-weight: 500;
   line-height: 1.2;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+  text-shadow: 0 1px 2px #000, 0 0 5px #000;
 }
 
 :root[data-theme="modern"] .phone-app:focus-visible .phone-tile {
@@ -658,4 +658,19 @@
 
 :root[data-theme="modern"] .mac-window--full {
   overflow: hidden;
+}
+
+@media (max-width: 380px) {
+  .phone-widget-photo, :root[data-theme="modern"] .phone-widget-photo {
+    width: 66px;
+    height: 66px;
+  }
+  .phone-widget-heading { font-size: 10px; }
+  .phone-widget-body { font-size: 16px; }
+  :root[data-theme="modern"] .phone-widget-heading { font-size: 17px; }
+}
+
+/* The Home bar has a 22px hit area. Keep the scrollable welcome page clear. */
+.mac-window--full .window-body:has(> .readme-content) {
+  margin-bottom: 22px;
 }

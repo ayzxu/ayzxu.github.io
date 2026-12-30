@@ -52,7 +52,7 @@ export default function PhoneStatusBar({
       <button
         type="button"
         className={`phone-status${inApp ? ' phone-status--app' : ''}`}
-        aria-label="Control Center"
+        aria-label={`${clock}, Control Center`}
         aria-expanded={open}
         onClick={() => setOpen(true)}
         onPointerDown={(e) => {

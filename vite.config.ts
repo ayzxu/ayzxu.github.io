@@ -9,6 +9,9 @@ export default defineConfig({
     tailwindcss(), 
   ],
   base: "/",
+  // Only this public address belongs in the browser. In particular the
+  // legacy VITE_NASA_API_KEY is for the Node prebuild step alone.
+  envPrefix: "VITE_CAMPUS_ONLINE_URL",
   build: {
     // read by copy-404.js to start the campus's code early on /cmu and
     // /derby (then deleted, so it isn't published)

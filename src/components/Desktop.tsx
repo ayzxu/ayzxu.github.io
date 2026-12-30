@@ -56,8 +56,6 @@ import {
 } from '../lib/iconLayout';
 import { useIconDrag } from './useIconDrag';
 import { useMarqueeSelect } from './useMarqueeSelect';
-import ShadowUser from './ShadowUser';
-import ShadowOrb from './ShadowOrb';
 import { playBasso, playWindowClick } from '../lib/sounds';
 import { phoneLayout } from '../lib/phoneLayout';
 import { README_CHECKLIST } from '../lib/readmeChecklist';
@@ -66,92 +64,78 @@ import ReadMeWindow from '../windows/ReadMeWindow';
 import { WALLPAPERS } from '../lib/wallpapers';
 import ErrorBoundary, { WindowCrash } from './ErrorBoundary';
 import { CampusBoot } from '../windows/campus/CampusLoader';
-import { afterOpening, isOpening } from '../windows/campus/boot';
+import { isOpening } from '../windows/campus/boot';
 import { getSettings, settingsTitle, useSettings } from '../lib/settings';
 
-/* The campus world brings Three.js with it, so it loads only when opened */
-/* Every window but the Read Me (open from the start) loads when it's first
-   opened, so a first visit downloads only the desktop. Once the desktop is
-   live and the page has settled they're all fetched in the background, so
-   opening one is instant by the time anyone clicks; the campus, much the biggest, waits until the
-   pointer (or the keyboard) reaches its icon. */
-const LOADERS = {
-  ProjectsWindow: () => import('../windows/ProjectsWindow'),
-  ProjectWindow: () => import('../windows/ProjectWindow'),
-  WritingsWindow: () => import('../windows/WritingsWindow'),
-  WritingReaderWindow: () => import('../windows/WritingReaderWindow'),
-  TerminalWindow: () => import('../windows/TerminalWindow'),
-  FunWindow: () => import('../windows/FunWindow'),
-  AboutWindow: () => import('../windows/AboutWindow'),
-  ResumeWindow: () => import('../windows/ResumeWindow'),
-  ChessWindow: () => import('../windows/ChessWindow'),
-  PaintWindow: () => import('../windows/PaintWindow'),
-  AndyWriteWindow: () => import('../windows/AndyWriteWindow'),
-  MusicWindow: () => import('../windows/MusicWindow'),
-  PuzzleWindow: () => import('../windows/PuzzleWindow'),
-  CalculatorWindow: () => import('../windows/CalculatorWindow'),
-  AppsWindow: () => import('../windows/AppsWindow'),
-  AsteroidsWindow: () => import('../windows/AsteroidsWindow'),
-  MooreWindow: () => import('../windows/moore/MooreWindow'),
-  TrashWindow: () => import('../windows/TrashWindow'),
-  SettingsWindow: () => import('../windows/SettingsWindow'),
-};
-const ProjectsWindow = lazy(LOADERS.ProjectsWindow);
-const ProjectWindow = lazy(LOADERS.ProjectWindow);
-const WritingsWindow = lazy(LOADERS.WritingsWindow);
-const WritingReaderWindow = lazy(LOADERS.WritingReaderWindow);
-const TerminalWindow = lazy(LOADERS.TerminalWindow);
-const FunWindow = lazy(LOADERS.FunWindow);
-const AboutWindow = lazy(LOADERS.AboutWindow);
-const ResumeWindow = lazy(LOADERS.ResumeWindow);
-const ChessWindow = lazy(LOADERS.ChessWindow);
-const PaintWindow = lazy(LOADERS.PaintWindow);
-const AndyWriteWindow = lazy(LOADERS.AndyWriteWindow);
-const MusicWindow = lazy(LOADERS.MusicWindow);
-const PuzzleWindow = lazy(LOADERS.PuzzleWindow);
-const CalculatorWindow = lazy(LOADERS.CalculatorWindow);
-const AppsWindow = lazy(LOADERS.AppsWindow);
-const AsteroidsWindow = lazy(LOADERS.AsteroidsWindow);
-const MooreWindow = lazy(LOADERS.MooreWindow);
-const TrashWindow = lazy(LOADERS.TrashWindow);
-const SettingsWindow = lazy(LOADERS.SettingsWindow);
-/* (the people's files start with the code, not after it: your own body is
-   in them, and it should be there when the campus first draws) */
-const loadCampus = () => {
-  warmPeople();
-  return import('../windows/campus/CampusWindow');
-};
-const CampusWindow = lazy(loadCampus);
-/* the derby races on the campus, so it's as big and waits the same way */
-const loadDerby = () => {
-  warmPeople();
-  return import('../windows/derby/DerbyWindow');
-};
-const DerbyWindow = lazy(loadDerby);
+const ShadowUser = lazy(() => import('./ShadowUser'));
+const ShadowOrb = lazy(() => import('./ShadowOrb'));
 
-/** Fetch every window's code (not the campus) while the browser is idle */
-function warmWindows() {
-  for (const load of Object.values(LOADERS)) void load();
+/* Fetch the chosen window during the desktop's hourglass beat. On phones
+   React.lazy starts it immediately. Only opening a 3D app loads its people. */
+const loaders = {
+  projects: () => import('../windows/ProjectsWindow'),
+  project: () => import('../windows/ProjectWindow'),
+  writings: () => import('../windows/WritingsWindow'),
+  writing: () => import('../windows/WritingReaderWindow'),
+  terminal: () => import('../windows/TerminalWindow'),
+  fun: () => import('../windows/FunWindow'),
+  about: () => import('../windows/AboutWindow'),
+  resume: () => import('../windows/ResumeWindow'),
+  chess: () => import('../windows/ChessWindow'),
+  paint: () => import('../windows/PaintWindow'),
+  andywrite: () => import('../windows/AndyWriteWindow'),
+  music: () => import('../windows/MusicWindow'),
+  puzzle: () => import('../windows/PuzzleWindow'),
+  calc: () => import('../windows/CalculatorWindow'),
+  apps: () => import('../windows/AppsWindow'),
+  asteroids: () => import('../windows/AsteroidsWindow'),
+  moore: () => import('../windows/moore/MooreWindow'),
+  trash: () => import('../windows/TrashWindow'),
+  settings: () => import('../windows/SettingsWindow'),
+  campus: () => {
+    warmPeople();
+    return import('../windows/campus/CampusWindow');
+  },
+  derby: () => {
+    warmPeople();
+    return import('../windows/derby/DerbyWindow');
+  },
+};
+
+function startWindowLoad(id: WindowId) {
+  const key = projectSlugFromWindowId(id) ? 'project' : writingSlugFromWindowId(id) ? 'writing' : id;
+  if (Object.prototype.hasOwnProperty.call(loaders, key)) {
+    // React.lazy and the window's error boundary handle failures at mount.
+    void loaders[key as keyof typeof loaders]().catch(() => {});
+  }
 }
 
-/** After the first paint and a breath: `fn` when the browser is idle */
-function whenSettled(fn: () => void, delay = 2500): () => void {
-  let idle = 0;
-  const timer = window.setTimeout(() => {
-    if ('requestIdleCallback' in window) idle = window.requestIdleCallback(fn, { timeout: 4000 });
-    else fn();
-  }, delay);
-  return () => {
-    window.clearTimeout(timer);
-    if (idle && 'cancelIdleCallback' in window) window.cancelIdleCallback(idle);
-  };
-}
+const ProjectsWindow = lazy(loaders.projects);
+const ProjectWindow = lazy(loaders.project);
+const WritingsWindow = lazy(loaders.writings);
+const WritingReaderWindow = lazy(loaders.writing);
+const TerminalWindow = lazy(loaders.terminal);
+const FunWindow = lazy(loaders.fun);
+const AboutWindow = lazy(loaders.about);
+const ResumeWindow = lazy(loaders.resume);
+const ChessWindow = lazy(loaders.chess);
+const PaintWindow = lazy(loaders.paint);
+const AndyWriteWindow = lazy(loaders.andywrite);
+const MusicWindow = lazy(loaders.music);
+const PuzzleWindow = lazy(loaders.puzzle);
+const CalculatorWindow = lazy(loaders.calc);
+const AppsWindow = lazy(loaders.apps);
+const AsteroidsWindow = lazy(loaders.asteroids);
+const MooreWindow = lazy(loaders.moore);
+const TrashWindow = lazy(loaders.trash);
+const SettingsWindow = lazy(loaders.settings);
+const CampusWindow = lazy(loaders.campus);
+const DerbyWindow = lazy(loaders.derby);
 
-/* Desktop wallpapers cycle with a slow crossfade, unless Settings pins one.
-   The starting wallpaper is randomized per visit (chosen once at module load
-   so it survives remounts). */
+/* Open on the compact Golden Gate panorama, then rotate through the rest.
+   A visitor's pinned photo always takes precedence. */
 const DESKTOP_BACKGROUNDS = WALLPAPERS;
-const INITIAL_BG_INDEX = Math.floor(Math.random() * DESKTOP_BACKGROUNDS.length);
+const INITIAL_BG_INDEX = 1;
 const BG_ROTATE_INTERVAL_MS = 30_000;
 
 /* `seq` is when the window was opened. Windows render in that order and
@@ -207,6 +191,7 @@ const DESKTOP_ICONS: {
 /** Shorter names under the phone's tiles, where a long one won't fit */
 const PHONE_LABELS: Partial<Record<DesktopIconId, string>> = {
   derby: 'Derby',
+  chess: 'Chess',
   settings: 'Settings',
 };
 
@@ -292,65 +277,35 @@ export default function Desktop({
       ? settings.wallpaper
       : null;
   const [shuffleIndex, setShuffleIndex] = useState(INITIAL_BG_INDEX);
-  /* the photos either side of this one (next to crossfade to) load only once
-     the page has settled, and the windows' code with them */
-  const [settled, setSettled] = useState(false);
-  const settledNow = useRef(false);
-  /* Not while the startup film is still playing: the desktop mounts as the
-     film starts, and eighteen chunks arriving and running mid-dive would
-     compete with the camera for the main thread. Nor while the campus is
-     opening over the desktop: on a slow connection they'd share the line
-     with its own files (boot.ts), so the page settles again once it's in. */
-  useEffect(() => {
-    if (!live) return;
-    let cancel = () => {};
-    const settle = () => {
-      cancel = whenSettled(() => {
-        if (isOpening()) cancel = afterOpening(settle);
-        else {
-          settledNow.current = true;
-          setSettled(true);
-          warmWindows();
-        }
-      });
-    };
-    settle();
-    return () => cancel();
-  }, [live]);
-  /* the campus's code (and three.js) starts coming the moment the pointer or
-     keyboard reaches its icon or Dock item, a beat before the click; the
-     derby's likewise */
-  useEffect(() => {
-    const wanted = { campus: loadCampus, derby: loadDerby };
-    const reach = (e: Event) => {
-      if (!(e.target instanceof Element)) return;
-      for (const [id, load] of Object.entries(wanted) as [keyof typeof wanted, () => Promise<unknown>][]) {
-        if (!e.target.closest(`[data-window="${id}"]`)) continue;
-        void load();
-        delete wanted[id];
-      }
-      if (Object.keys(wanted).length) return;
-      document.removeEventListener('pointerover', reach);
-      document.removeEventListener('focusin', reach);
-    };
-    document.addEventListener('pointerover', reach);
-    document.addEventListener('focusin', reach);
-    return () => {
-      document.removeEventListener('pointerover', reach);
-      document.removeEventListener('focusin', reach);
-    };
-  }, []);
-  useEffect(() => {
-    if (pinnedBg !== null) return;
-    const t = setInterval(() => {
-      // (not before the next photo has been fetched, which waits for a
-      // campus that's opening; nor while one is: a new photo would come down
-      // the line with its files)
-      if (settledNow.current && !isOpening()) setShuffleIndex((i) => (i + 1) % DESKTOP_BACKGROUNDS.length);
-    }, BG_ROTATE_INTERVAL_MS);
-    return () => clearInterval(t);
-  }, [pinnedBg]);
   const bgIndex = pinnedBg ?? shuffleIndex;
+  const [previousBg, setPreviousBg] = useState<number | null>(null);
+
+  // Decode just the next photo when it is due. Keep the old one for the
+  // crossfade. A hidden tab or a busy campus can wait another interval.
+  useEffect(() => {
+    if (!live || pinnedBg !== null) return;
+    let cancelled = false;
+    let next = (shuffleIndex + 1) % DESKTOP_BACKGROUNDS.length;
+    const timer = window.setInterval(async () => {
+      if (document.hidden || isOpening()) return;
+      const img = new Image();
+      img.fetchPriority = 'low';
+      img.src = DESKTOP_BACKGROUNDS[next].src;
+      try {
+        await img.decode();
+      } catch {
+        next = (next + 1) % DESKTOP_BACKGROUNDS.length;
+        return;
+      }
+      if (cancelled || document.hidden || isOpening()) return;
+      setPreviousBg(shuffleIndex);
+      setShuffleIndex(next);
+    }, BG_ROTATE_INTERVAL_MS);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [live, pinnedBg, shuffleIndex]);
 
   /* The startup film uncovers the desktop as the camera dives in. The photo
      it will show is fetched as the desktop mounts and decoded here, off the
@@ -511,6 +466,7 @@ export default function Desktop({
       if (!openQueue.current.includes(id)) openQueue.current.push(id);
       return;
     }
+    startWindowLoad(id);
     setBusy(true);
     const delay =
       OPEN_DELAY_MIN_MS +
@@ -650,6 +606,8 @@ export default function Desktop({
 
   return (
     <div
+      role="main"
+      aria-label="Andy Xu’s personal computer"
       className="desktop-root mac-desktop-surface"
       // The photo's brightness under the menu bar and the Dock, for the
       // modern theme's glass to adapt to
@@ -657,15 +615,7 @@ export default function Desktop({
       data-dock-tone={DESKTOP_BACKGROUNDS[bgIndex].dock}
     >
       {DESKTOP_BACKGROUNDS.map((bg, i) => {
-        /* (and till the page has settled there's only the one: each is a
-           full-screen layer, and the startup film has enough to carry) */
-        if (!settled && i !== bgIndex) return null;
-        /* Only the photo on screen, the one fading out and the next one carry
-           an image, so a visit downloads them as they rotate in rather than
-           all ten up front */
-        const n = DESKTOP_BACKGROUNDS.length;
-        const near =
-          i === bgIndex || (settled && (i === (bgIndex + 1) % n || i === (bgIndex - 1 + n) % n));
+        const near = i === bgIndex || (pinnedBg === null && i === previousBg);
         return (
           <div
             key={bg.src}
@@ -709,7 +659,7 @@ export default function Desktop({
       )}
 
       {phone && (
-        <div className="phone-home-layer">
+        <div className="phone-home-layer" inert={openWins.length > 0}>
           <PhoneHome
             layout={phone}
             theme={settings.theme}
@@ -881,36 +831,37 @@ export default function Desktop({
       {/* The AndyAI tour plays only when asked for (Replay Tour in the Apple
           menu or Settings). It starts its clock on mount, so it also waits
           for the landing. */}
-      {!live || tourNonce === 0 ? null : compactIcons ? (
-        <ShadowOrb
-          key={tourNonce}
-          viewport={viewport}
-          iconPositions={phone ? phone.positions : iconPositions}
-          replay={tourNonce > 0}
-          // Deep-linked boot: the orb narrates without pressing anything, so
-          // the tour never navigates the visitor away from shared content.
-          passive={initialWindow !== undefined && initialWindow !== 'readme'}
-          onSelectIcons={(ids) => setSelectedIcons(new Set(ids))}
-          onOpenWindow={openWindow}
-          onCloseWindow={closeWindow}
-          onHome={goHome}
-        />
-      ) : (
-        <ShadowUser
-          key={tourNonce}
-          viewport={viewport}
-          iconPositions={iconPositions}
-          replay={tourNonce > 0}
-          onMarquee={setGhostMarquee}
-          onSelectIcons={(ids) => setSelectedIcons(new Set(ids))}
-          onMoveIcon={(id, pos) =>
-            setIconPositions((prev) => ({ ...prev, [id]: pos }))
-          }
-          onOpenWindow={openWindow}
-          onCloseWindow={closeWindow}
-        />
-      )}
-
+      <Suspense fallback={null}>
+        {!live || tourNonce === 0 ? null : compactIcons ? (
+          <ShadowOrb
+            key={tourNonce}
+            viewport={viewport}
+            iconPositions={phone ? phone.positions : iconPositions}
+            replay={tourNonce > 0}
+            // Deep-linked boot: the orb narrates without pressing anything, so
+            // the tour never navigates the visitor away from shared content.
+            passive={initialWindow !== undefined && initialWindow !== 'readme'}
+            onSelectIcons={(ids) => setSelectedIcons(new Set(ids))}
+            onOpenWindow={openWindow}
+            onCloseWindow={closeWindow}
+            onHome={goHome}
+          />
+        ) : (
+          <ShadowUser
+            key={tourNonce}
+            viewport={viewport}
+            iconPositions={iconPositions}
+            replay={tourNonce > 0}
+            onMarquee={setGhostMarquee}
+            onSelectIcons={(ids) => setSelectedIcons(new Set(ids))}
+            onMoveIcon={(id, pos) =>
+              setIconPositions((prev) => ({ ...prev, [id]: pos }))
+            }
+            onOpenWindow={openWindow}
+            onCloseWindow={closeWindow}
+          />
+        )}
+      </Suspense>
       <Screensaver />
     </div>
   );

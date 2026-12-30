@@ -26,10 +26,8 @@
    The machine floats throughout, on a second clock that never stops or
    speeds up, and the float dies away exactly as the camera lands.
 
-   The intro can't be skipped or hurried: it plays through at one brisk pace
-   whatever is clicked, pressed or scrolled (sped up, it dropped frames), and
-   a hidden tab pauses it. Deep links and reduced-motion visitors start on
-   the desktop. */
+   The intro plays at one pace. Skip or Escape cuts straight to the
+   interactive desktop. Deep links and reduced-motion visitors start there. */
 
 import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -155,6 +153,7 @@ export default function App() {
   /** What was last picked from orbit, for the desktop to open */
   const [request, setRequest] = useState<OpenRequest | null>(null);
 
+  const skipIntro = useRef<(() => void) | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLDivElement>(null);
@@ -368,7 +367,14 @@ export default function App() {
           screen.removeAttribute('data-held');
           screen.style.removeProperty('--fine-detail');
         }
-        flushSync(() => setPhase('desktop'));
+        // A skip can arrive before the title font, or while the boot
+        // cover still hides the desktop. Clear the film's inline styles.
+        if (screen) screen.style.visibility = '';
+        if (desktopRef.current) desktopRef.current.style.visibility = '';
+        flushSync(() => {
+          setDesktopMounted(true);
+          setPhase('desktop');
+        });
       }
     };
 
@@ -434,9 +440,18 @@ export default function App() {
       }
     }
 
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') skipIntro.current?.();
+    };
+    if (opening) {
+      skipIntro.current = finish;
+      window.addEventListener('keydown', onEscape);
+    }
     draw();
     frame = requestAnimationFrame(tick);
     return () => {
+      skipIntro.current = null;
+      window.removeEventListener('keydown', onEscape);
       cancelAnimationFrame(frame);
       window.clearTimeout(fontTimer);
       finished = true;
@@ -551,6 +566,13 @@ export default function App() {
           onPick={openFromOrbit}
           onReturn={leaveOrbit}
         />
+      )}
+
+      {phase === 'intro' && (
+        <button type="button" className="intro-skip" aria-keyshortcuts="Escape"
+          onClick={() => skipIntro.current?.()}>
+          Skip intro <span aria-hidden>→</span>
+        </button>
       )}
 
       {phase === 'intro' && film === 'cold' && (

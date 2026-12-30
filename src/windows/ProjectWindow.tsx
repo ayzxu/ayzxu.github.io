@@ -4,7 +4,7 @@
 
 import type { Project } from '../data/projects';
 import Thumb from '../components/Thumb';
-import type { WindowId } from '../components/windowConfig';
+import { routeForWindow, type WindowId } from '../components/windowConfig';
 
 type ProjectWindowProps = {
   project: Project;
@@ -51,8 +51,9 @@ export default function ProjectWindow({
       {p.openApp ? (
         <p>
           <a
-            href="#"
+            href={routeForWindow(p.openApp)}
             onClick={(e) => {
+              if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
               e.preventDefault();
               onOpenWindow(p.openApp!);
             }}

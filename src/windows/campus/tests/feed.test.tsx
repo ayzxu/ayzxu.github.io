@@ -1,4 +1,4 @@
-/* Down the side (feed.ts, Feed.tsx): what's said, who's come and gone, and
+/* Down the side (feed.ts, CampusFeed.tsx): what's said, who's come and gone, and
    who's waiting for a game, with the way there; each there while it's news. */
 
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -121,7 +121,7 @@ describe('down the side', () => {
   type How = { shows?: 'all' | 'chat' | 'games'; others?: boolean; free?: boolean; near?: string | null };
   async function said() {
     const p = await page([[9, 0]]);
-    const { Feed } = await import('../Feed');
+    const { Feed } = await import('../CampusFeed');
     p.hear({ t: 'm', id: 9, m: 'anyone for <hoops>?' });
     p.hear({ t: 'next', c: [[HOOPS, [9], []]] });
     const html = (x: How = {}) => renderToStaticMarkup(<Feed shows={x.shows ?? 'all'} others={x.others ?? true} free={x.free ?? true} near={x.near ?? null} keys onGo={() => {}} onJoin={() => {}} />);

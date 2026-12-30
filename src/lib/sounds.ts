@@ -113,10 +113,9 @@ function preload(url: string): void {
     a window, which opens on the desktop with no chime: on a slow line that
     window wants the bandwidth. */
 export function warmStartupChime(compact: boolean): void {
-  preload(compact ? startupIphoneUrl : startupDesktopUrl);
+  if (!muted && masterVolume > 0) preload(compact ? startupIphoneUrl : startupDesktopUrl);
 }
-// The AndyAI tour clicks right after boot — warm its mouse click too.
-preload(clickUrl);
+
 
 function play(url: string, volume = 1): void {
   if (muted || masterVolume <= 0) return;

@@ -1,13 +1,11 @@
-/* The Read Me's "Things to check out": the work worth seeing, best first.
-   The phone's home-screen widget counts the same list. */
-
+/* Shared by Read Me and the progress counter on the phone. */
 import type { WindowId } from '../components/windowConfig';
 
-export const README_CHECKLIST: { id: WindowId; label: string }[] = [
-  { id: 'projects', label: 'Browse my Projects' },
-  { id: 'chess', label: 'Lose to Andy Chess Bot' },
-  { id: 'asteroids', label: "Track today's Asteroids" },
-  { id: 'campus', label: 'Walk around Carnegie Mellon' },
-  { id: 'writings', label: 'Read an essay in Writings' },
-  { id: 'resume', label: 'Read my Résumé' },
-];
+export const README_CHECKLIST = [
+  { id: 'projects', label: 'Browse my projects' },
+  { id: 'chess', label: 'Play my chess bot' },
+  { id: 'writings', label: 'Read my essays' },
+  { id: 'derby', label: 'Race Desktop Derby' },
+  { id: 'asteroids', label: "Track today’s asteroids" },
+  { id: 'about', label: 'See my work history' },
+] as const satisfies readonly { id: WindowId; label: string }[];
