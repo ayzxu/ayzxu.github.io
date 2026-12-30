@@ -151,7 +151,7 @@ import { useHdrCan, type HdrCan } from './hdr';
 import { WATER_BODIES, WATER_LABEL_OF, initialCraft, nextCraft, type WaterBody } from './craft';
 import { launch, leaveCraft } from './afloat';
 import type { Wetness } from './CampusScene';
-import { CONTROLS_KEY, CURSOR_KEY, FULL_KEY, keyLabel, MAP_KEY, MOVE_KEYS, MUTE_KEY, PHOTO_KEYS, SKATE_KEYS, SWAP_KEY, TOPPLE_KEY, type SectionId } from './controls';
+import { CONTROLS_KEY, CURSOR_KEY, FULL_KEY, KAME_BUTTON, KAME_KEY, keyLabel, MAP_KEY, MOVE_KEYS, MUTE_KEY, PHOTO_KEYS, SKATE_KEYS, SWAP_KEY, TOPPLE_KEY, type SectionId } from './controls';
 import { CampusMap, type Picked } from './CampusMap.tsx';
 import { MiniMap } from './MiniMap';
 import type { MapPlace } from './campusMap';
@@ -2207,8 +2207,11 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: Win
         if (!e.repeat && onTheWater) swapCraft(nextCraft(craft));
         else if (!e.repeat) swapTo(nextBody(garage.body));
         return;
-      case 'KeyR':
-        if (race !== 'off' && !e.repeat) startRace();
+      case KAME_KEY:
+        // (in a race, it starts it again; on foot, held up in the air, it's the kamehameha: brawl.ts)
+        if (race !== 'off') {
+          if (!e.repeat) startRace();
+        } else if (s.mode === 'walk') s.keys.add(KAME_KEY);
         return;
       case 'KeyX':
         if (!e.repeat && guide.on) endGuide();
@@ -3939,6 +3942,12 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: Win
                     >
                       {snowy ? 'Throw' : 'Punch'}
                     </button>
+                    {/* (where Glide is, with the jetpack on: there's no kamehameha with that on your back) */}
+                    {!jetOn && !inGame && !toppling && (
+                      <button type="button" className="mac-button" aria-label="Kamehameha: hold it in the air" {...holdKey(KAME_BUTTON)}>
+                        Kame
+                      </button>
+                    )}
                     {jetOn && (
                       <button
                         type="button"

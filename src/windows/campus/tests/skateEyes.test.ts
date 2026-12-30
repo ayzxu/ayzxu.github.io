@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { initialRide, stepRide, type RideInput, type RideState } from '../drive';
+import { along, initialRide, stepRide, type RideInput, type RideState } from '../drive';
 import { PITCHES, floorAt } from '../world';
 import { PARK, parkX, parkZ } from '../skatepark';
-import { newEyes, throughEyes } from '../skateEyes';
+import { nearSelf, newEyes, throughEyes } from '../skateEyes';
 import { deckTurn } from '../skatePose';
 import { Joint, limbsOf } from '../humans';
 import { specFor } from '../vehicle';
@@ -152,6 +152,56 @@ describe('leaving a ramp', () => {
       // (from just before it leaves the lip)
       expect(turning(turns.slice(-18)).jerk, `${speed} m/s`).toBeLessThan(4.5);
     }
+  });
+});
+
+describe('looking down at yourself', () => {
+  /** The view, a second into rolling along the field, looking `pitch` up or down; with a hand to the board, in the air, if `grab` */
+  function looking(pitch: number, grab = false) {
+    const r = onTheField();
+    const e = newEyes();
+    e.posed.set(0.15, 1.55, 0.2);
+    e.known = true;
+    const cam = new THREE.PerspectiveCamera();
+    const s = { yaw: r.heading };
+    let up = -1;
+    for (let t = 0; t < 1.3; t += DT) {
+      const input = grab && t > 1 ? (up < 0 ? { ...idle, drift: true } : { ...idle, grab: true }) : idle;
+      stepRide(r, spec, input, DT);
+      if (r.airborne) up = Math.max(0, up) + DT;
+      throughEyes(e, cam, s, pitch, r, 0, DT);
+    }
+    const to = along(r.heading + r.slide);
+    return { r, e, cam, ahead: (cam.position.x - r.x) * to.x + (cam.position.z - r.z) * to.z, on: new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion), top: new THREE.Vector3(0, 1, 0).applyQuaternion(cam.quaternion), to };
+  }
+
+  it('has your eyes go forward over your chest, the further down you look', () => {
+    const [level, some, right] = [looking(0), looking(-0.7), looking(-1.45)];
+    expect(some.ahead).toBeGreaterThan(level.ahead + 0.03);
+    expect(right.ahead).toBeGreaterThan(level.ahead + 0.03);
+    // (and no lower than your collar)
+    expect(right.cam.position.y - right.r.y).toBeGreaterThan(1.55 - 0.17 - 0.01);
+    // (straight ahead, they're where they always were)
+    expect(level.ahead).toBeCloseTo(0.2 + 0.12, 1);
+  });
+
+  it('never goes past straight down, with a hand on the board as well', () => {
+    for (const pitch of [-1.3, -1.45]) {
+      const { r, e, on, top, to } = looking(pitch, true);
+      expect(r.airborne && r.skate.grab > 0.5, 'in the air, holding it').toBe(true);
+      expect(pitch + e.glance).toBeLessThan(-1.6);
+      // (still the way you're going that's up the screen: not over backwards)
+      expect(top.x * to.x + top.z * to.z).toBeGreaterThan(0);
+      expect(on.x * to.x + on.z * to.z).toBeGreaterThan(0);
+    }
+  });
+
+  it('lets what’s under your eyes in close, and no closer than there’s need', () => {
+    const level = looking(0);
+    const down = looking(-1.2);
+    expect(nearSelf(level.e, level.r, 0)).toBe(0.16);
+    expect(nearSelf(down.e, down.r, -1.2)).toBe(0.07);
+    expect(nearSelf(down.e, down.r, -0.4)).toBe(0.1);
   });
 });
 
