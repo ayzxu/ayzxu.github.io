@@ -285,10 +285,11 @@ const STRIKE_KEYS: Record<StrikeId, Key[]> = {
   /* (the hand on the side that's kicking goes out in front, at their face, and not down past the hip: it's never where the knee comes up) */
   rearHeadKick: [
     [0.28, { [C.PX]: 0.05, [C.PZ]: 0.08, [C.PYaw]: -0.2, [C.CYaw]: -0.55, [C.FYaw]: 0.45, [C.FHeel]: 0.24, [C.BAir]: 0.5, [C.BHeel]: 0.8, [C.BAx]: -0.14, [C.BAy]: -0.64, [C.BAz]: -0.2, [C.BKx]: -0.35, [C.BKy]: 0.2, [C.BKz]: 1 }],
-    [0.62, { [C.PX]: 0.09, [C.PZ]: 0.12, [C.PD]: 0.03, [C.PYaw]: 0.62, [C.PRoll]: 0.3, [C.PPitch]: -0.1, [C.CYaw]: 0.08, [C.CRoll]: 0.46, [C.CPitch]: -0.16, [C.FYaw]: 1.2, [C.BAir]: 1, [C.BAx]: -0.4, [C.BAy]: -0.12, [C.BAz]: 0.12, [C.BKx]: -0.45, [C.BKy]: 1, [C.BKz]: 0.7, [C.BToe]: 0.8, [C.RX]: -0.07, [C.RY]: 0.02, [C.RZ]: 0.34, [C.REx]: -0.5, [C.REy]: -1, [C.REz]: 0 }],
-    [1, { [C.PX]: 0.08, [C.PZ]: 0.12, [C.PD]: 0, [C.PYaw]: 1.4, [C.PPitch]: -0.24, [C.PRoll]: 0.6, [C.CYaw]: 0.62, [C.CPitch]: -0.36, [C.CRoll]: 0.72, [C.HPitch]: 0.1, [C.HRoll]: 0.3, [C.FYaw]: 1.75, [C.FHeel]: 0.36, [C.BAir]: 1, [C.BAx]: -0.04, [C.BAy]: 0.5, [C.BAz]: 0.62, [C.BKx]: -0.8, [C.BKy]: 0.7, [C.BKz]: 0, [C.BToe]: 0.95, [C.RX]: -0.04, [C.RY]: 0, [C.RZ]: 0.46, [C.REx]: -0.5, [C.REy]: -1, [C.REz]: 0, [C.LX]: 0.05, [C.LY]: 0.08, [C.LZ]: 0.19 }],
-    [1.15, { [C.BAx]: 0.36, [C.BAy]: 0.46, [C.BAz]: 0.5, [C.PYaw]: 1.68, [C.FYaw]: 1.95 }],
-    [1.46, { [C.BAir]: 1, [C.BAx]: 0, [C.BAy]: -0.3, [C.BAz]: 0.28, [C.BKx]: -0.3, [C.BKy]: 0.8, [C.BKz]: 1, [C.PYaw]: 0.55, [C.PRoll]: 0.14, [C.CYaw]: 0.05, [C.CRoll]: 0.24, [C.CPitch]: 0, [C.FYaw]: 0.95, [C.PZ]: 0.1, [C.RX]: -0.08, [C.RY]: 0.02, [C.RZ]: 0.34 }],
+    [0.62, { [C.PX]: 0.09, [C.PZ]: 0.12, [C.PD]: 0.03, [C.PYaw]: 0.62, [C.PRoll]: 0.3, [C.PPitch]: -0.1, [C.CYaw]: 0.08, [C.CRoll]: 0.46, [C.CPitch]: -0.16, [C.FYaw]: 1.2, [C.BAir]: 1, [C.BAx]: -0.44, [C.BAy]: -0.22, [C.BAz]: 0, [C.BKx]: -0.1, [C.BKy]: 0.7, [C.BKz]: 1, [C.BToe]: 0.8, [C.RX]: -0.07, [C.RY]: 0.02, [C.RZ]: 0.34, [C.REx]: -0.5, [C.REy]: -1, [C.REz]: 0 }],
+    [0.84, { [C.BAx]: -0.36, [C.BAy]: 0.22, [C.BAz]: 0.3, [C.BKx]: 0.3, [C.BKy]: 0.45, [C.BKz]: 0.9, [C.PYaw]: 1.1 }],
+    [1, { [C.PX]: 0.08, [C.PZ]: 0.12, [C.PD]: 0, [C.PYaw]: 1.4, [C.PPitch]: -0.24, [C.PRoll]: 0.6, [C.CYaw]: 0.62, [C.CPitch]: -0.36, [C.CRoll]: 0.72, [C.HPitch]: 0.1, [C.HRoll]: 0.3, [C.FYaw]: 1.75, [C.FHeel]: 0.36, [C.BAir]: 1, [C.BAx]: -0.04, [C.BAy]: 0.5, [C.BAz]: 0.62, [C.BKx]: 0.65, [C.BKy]: 0.15, [C.BKz]: 0.6, [C.BToe]: 0.95, [C.RX]: -0.04, [C.RY]: 0, [C.RZ]: 0.46, [C.REx]: -0.5, [C.REy]: -1, [C.REz]: 0, [C.LX]: 0.05, [C.LY]: 0.08, [C.LZ]: 0.19 }],
+    [1.15, { [C.BAx]: 0.36, [C.BAy]: 0.46, [C.BAz]: 0.5, [C.BKx]: 0.55, [C.BKy]: 0.25, [C.BKz]: 0.65, [C.PYaw]: 1.68, [C.FYaw]: 1.95 }],
+    [1.46, { [C.BAir]: 1, [C.BAx]: 0, [C.BAy]: -0.3, [C.BAz]: 0.28, [C.BKx]: -0.1, [C.BKy]: 0.65, [C.BKz]: 1, [C.PYaw]: 0.55, [C.PRoll]: 0.14, [C.CYaw]: 0.05, [C.CRoll]: 0.24, [C.CPitch]: 0, [C.FYaw]: 0.95, [C.PZ]: 0.1, [C.RX]: -0.08, [C.RY]: 0.02, [C.RZ]: 0.34 }],
     [1.8, { [C.BAir]: 0, [C.BAx]: -0.14, [C.BAy]: -0.76, [C.BAz]: -0.18, [C.PYaw]: -0.25, [C.CYaw]: -0.45, [C.FYaw]: 0.1 }],
   ],
   /* and off the front leg: the weight goes back over the other one first */
@@ -313,10 +314,11 @@ const STRIKE_KEYS: Record<StrikeId, Key[]> = {
   leadHeadKick: [
     [0.12, { [C.BZ]: -0.04 }],
     [0.3, { [C.PX]: -0.07, [C.PZ]: -0.02, [C.PYaw]: -0.66, [C.CYaw]: -0.72, [C.BYaw]: -1.45, [C.BHeel]: 0.24, [C.FAir]: 0.6, [C.FHeel]: 0.5, [C.FAx]: 0.14, [C.FAy]: -0.6, [C.FAz]: 0.12, [C.FKx]: 0.45, [C.FKy]: 0.4, [C.FKz]: 1 }],
-    [0.62, { [C.PX]: -0.08, [C.PZ]: 0.02, [C.PD]: 0.03, [C.PYaw]: -1.3, [C.PRoll]: -0.3, [C.PPitch]: -0.1, [C.CYaw]: -0.96, [C.CRoll]: -0.46, [C.CPitch]: -0.16, [C.BYaw]: -2.15, [C.FAir]: 1, [C.FAx]: 0.38, [C.FAy]: -0.1, [C.FAz]: 0.2, [C.FKx]: 0.45, [C.FKy]: 1, [C.FKz]: 0.7, [C.FToe]: 0.8, [C.LX]: 0.07, [C.LY]: 0.02, [C.LZ]: 0.34, [C.LEx]: 0.5, [C.LEy]: -1, [C.LEz]: 0 }],
-    [1, { [C.PX]: -0.08, [C.PZ]: 0.07, [C.BZ]: -0.04, [C.PD]: 0, [C.PYaw]: -2, [C.PPitch]: -0.24, [C.PRoll]: -0.6, [C.CYaw]: -1.36, [C.CPitch]: -0.34, [C.CRoll]: -0.7, [C.HPitch]: 0.1, [C.HRoll]: -0.3, [C.BYaw]: -2.85, [C.BHeel]: 0.36, [C.FAir]: 1, [C.FAx]: 0.04, [C.FAy]: 0.5, [C.FAz]: 0.62, [C.FKx]: 0.8, [C.FKy]: 0.7, [C.FKz]: 0, [C.FToe]: 0.95, [C.LX]: 0.04, [C.LY]: 0, [C.LZ]: 0.46, [C.LEx]: 0.5, [C.LEy]: -1, [C.LEz]: 0, [C.RX]: -0.05, [C.RY]: 0.08, [C.RZ]: 0.18 }],
-    [1.15, { [C.FAx]: -0.34, [C.FAy]: 0.46, [C.FAz]: 0.5, [C.PYaw]: -2.26, [C.BYaw]: -3.05 }],
-    [1.48, { [C.FAir]: 1, [C.FAx]: 0.02, [C.FAy]: -0.32, [C.FAz]: 0.28, [C.FKx]: 0.3, [C.FKy]: 0.8, [C.FKz]: 1, [C.PYaw]: -1.25, [C.PRoll]: -0.14, [C.CYaw]: -0.95, [C.CRoll]: -0.22, [C.CPitch]: 0, [C.BYaw]: -1.9, [C.LX]: 0.08, [C.LY]: 0.02, [C.LZ]: 0.34, [C.PZ]: 0.02 }],
+    [0.62, { [C.PX]: -0.08, [C.PZ]: 0.02, [C.PD]: 0.03, [C.PYaw]: -1.3, [C.PRoll]: -0.3, [C.PPitch]: -0.1, [C.CYaw]: -0.96, [C.CRoll]: -0.46, [C.CPitch]: -0.16, [C.BYaw]: -2.15, [C.FAir]: 1, [C.FAx]: 0.42, [C.FAy]: -0.2, [C.FAz]: 0.08, [C.FKx]: 0.1, [C.FKy]: 0.7, [C.FKz]: 1, [C.FToe]: 0.8, [C.LX]: 0.07, [C.LY]: 0.02, [C.LZ]: 0.34, [C.LEx]: 0.5, [C.LEy]: -1, [C.LEz]: 0 }],
+    [0.84, { [C.FAx]: 0.36, [C.FAy]: 0.22, [C.FAz]: 0.34, [C.FKx]: -0.3, [C.FKy]: 0.45, [C.FKz]: 0.9, [C.PYaw]: -1.72 }],
+    [1, { [C.PX]: -0.08, [C.PZ]: 0.07, [C.BZ]: -0.04, [C.PD]: 0, [C.PYaw]: -2, [C.PPitch]: -0.24, [C.PRoll]: -0.6, [C.CYaw]: -1.36, [C.CPitch]: -0.34, [C.CRoll]: -0.7, [C.HPitch]: 0.1, [C.HRoll]: -0.3, [C.BYaw]: -2.85, [C.BHeel]: 0.36, [C.FAir]: 1, [C.FAx]: 0.04, [C.FAy]: 0.5, [C.FAz]: 0.62, [C.FKx]: -0.65, [C.FKy]: 0.15, [C.FKz]: 0.6, [C.FToe]: 0.95, [C.LX]: 0.04, [C.LY]: 0, [C.LZ]: 0.46, [C.LEx]: 0.5, [C.LEy]: -1, [C.LEz]: 0, [C.RX]: -0.05, [C.RY]: 0.08, [C.RZ]: 0.18 }],
+    [1.15, { [C.FAx]: -0.34, [C.FAy]: 0.46, [C.FAz]: 0.5, [C.FKx]: -0.55, [C.FKy]: 0.25, [C.FKz]: 0.65, [C.PYaw]: -2.26, [C.BYaw]: -3.05 }],
+    [1.48, { [C.FAir]: 1, [C.FAx]: 0.02, [C.FAy]: -0.32, [C.FAz]: 0.28, [C.FKx]: 0.1, [C.FKy]: 0.65, [C.FKz]: 1, [C.PYaw]: -1.25, [C.PRoll]: -0.14, [C.CYaw]: -0.95, [C.CRoll]: -0.22, [C.CPitch]: 0, [C.BYaw]: -1.9, [C.LX]: 0.08, [C.LY]: 0.02, [C.LZ]: 0.34, [C.PZ]: 0.02 }],
     [1.82, { [C.FAir]: 0, [C.FAx]: 0.06, [C.FAy]: -0.76, [C.FAz]: 0.24, [C.BYaw]: -1.1 }],
   ],
   /* the knee up to the chest, and the ball of the foot pushed out through them: a shove as much as a kick */

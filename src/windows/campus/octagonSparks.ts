@@ -106,8 +106,9 @@ export class Sparks {
       return;
     }
     const big = power ** 1.2;
-    this.put(1, x, y, z, 0, 0, 0, 0.3 + 1.1 * big, 0.09 + 0.14 * big, WHITE, 0.5 + 0.7 * big);
-    if (power > 0.3) this.put(2, x, y, z, 0, 0, 0, 0.5 + 1.5 * big, 0.2 + 0.2 * big, HOT, 0.5 + 0.5 * big);
+    // (never so big, or so bright, that whoever it's landed on can't be seen for it)
+    this.put(1, x, y, z, 0, 0, 0, 0.26 + 0.44 * big, 0.08 + 0.1 * big, WHITE, 0.4 + 0.3 * big);
+    if (power > 0.3) this.put(2, x, y, z, 0, 0, 0, 0.45 + 0.75 * big, 0.2 + 0.16 * big, HOT, 0.35 + 0.3 * big);
     const fast = 1.6 + 5 * power;
     for (let i = 0; i < 4 + Math.round(22 * big); i++) {
       const v = fast * rand(0.3, 1.1);

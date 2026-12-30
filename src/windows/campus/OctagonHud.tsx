@@ -189,7 +189,7 @@ function Going({ hard }: { hard: boolean }) {
           }
           if (was[e.on].run) was[e.on].run = at;
           flash(bars[e.on].root?.querySelector('.cage-life'), [{ transform: `translate(${e.on ? 4 : -4}px, ${hardly > 1 ? 3 : 1}px)`, filter: 'brightness(2.2)' }, {}], 150 + 70 * hardly);
-          if (hardly > 1 && !quiet()) flash(flashed.current, [{ opacity: e.on ? 0.16 + 0.08 * hardly : 0.3 + 0.12 * hardly }, { opacity: 0 }], 150 + 90 * hardly);
+          if (hardly > 1 && !quiet()) flash(flashed.current, [{ opacity: e.on ? 0.07 + 0.04 * hardly : 0.3 + 0.12 * hardly }, { opacity: 0 }], 150 + 90 * hardly);
           if (flashed.current && hardly > 1) flashed.current.dataset.on = e.on ? 'them' : 'you';
         }
       }
