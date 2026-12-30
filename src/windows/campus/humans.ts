@@ -804,6 +804,8 @@ export type Look = {
   tint?: string;
   normal?: string;
   rough?: string;
+  /** anything of its own it's told as it goes */
+  uniforms?: Record<string, THREE.IUniform>;
 };
 
 /** the joints' blend, the colour of this part, and how heavy they are */
@@ -938,6 +940,7 @@ function bodyMaterial(atlas: THREE.Texture, bones: THREE.Texture, side: THREE.Si
   m.onBeforeCompile = (shader) => {
     shader.uniforms.boneTex = { value: bones };
     shader.uniforms.printTex = printed;
+    Object.assign(shader.uniforms, look?.uniforms);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${VERTEX_PARS}\n${look?.vertex ?? BENDS}`)
       .replace('#include <beginnormal_vertex>', `${SKIN}\n${look?.shape ?? ''}\nvec3 objectNormal = mat3(skinM) * normal;`)

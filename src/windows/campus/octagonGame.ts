@@ -51,6 +51,9 @@ import { changed, facingCam, fight, hands, letGo, other, say, since, tally, type
 /* --- How long things go on for ----------------------------------------------------------------------- */
 
 /** The clock on the screen runs this much quicker than the world: three minutes in an hour and a quarter of seconds */
+/** How fast all of it goes, of the speed it's worked out at: a little under, so there's time to see one coming and to do something about it.
+    (Whoever steps it says: OctagonStep.tsx, and OctagonCast.tsx for what's drawn) */
+export const PACE = 0.9;
 export const CLOCK = 2.4;
 export const ROUND = 180;
 /** The walk in, squaring up, between rounds, and once it's stopped (s) */
@@ -85,7 +88,7 @@ const BURST = { more: 3.3, for: 0.2, costs: 5 };
 /** Two taps the same way inside this are one (s) */
 const TWICE = 0.27;
 /** Middle to middle, as near as they get (m); and from the fence */
-export const BODIES = 0.62;
+export const BODIES = 0.7;
 export const OFF_FENCE = 0.42;
 /** How quickly they come round to face them, and in the middle of throwing something (rad/s) */
 const TURNS = 9;
@@ -989,6 +992,13 @@ function arrives(f: Fighter, c: Corner) {
 function shove(c: Corner, ax: number, az: number, by: number) {
   c.shoved.x += ax * by;
   c.shoved.z += az * by;
+}
+
+/** How near somebody is to being rocked, 0 … 1: for whoever shows it (OctagonHud.tsx) */
+export function dazeOf(who: Who): number {
+  const f = fight.fighters[who];
+  const c = corners[who];
+  return f && c ? clamp(f.stun / stunnedAt(f.chin, c.body.chin), 0, 1) : 0;
 }
 
 /* --- What it does to them ---------------------------------------------------------------------------------------------- */

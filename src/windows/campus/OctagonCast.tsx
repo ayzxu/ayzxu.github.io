@@ -17,12 +17,13 @@ import type { FighterLook } from './octagonCard';
 import { CARD } from './octagonCard';
 import { drawn, seen } from './octagonDrawn';
 import { drill } from './octagonDrill';
-import { BREAK } from './octagonGame';
+import { BREAK, PACE } from './octagonGame';
 import { Gloves } from './octagonGloves';
 import { Official } from './octagonOfficial';
 import { smooth } from './octagonPose';
 import { fight, since, subscribeFight } from './octagonState';
 import { FIGHT_LOOK, fringeUp, HIPS, loadFighters, PLAIN_LOOK, woundTexels } from './octagonSkin';
+import { Sparks } from './octagonSparks';
 import { Spray } from './octagonSpray';
 import { Tape } from './octagonTape';
 import { Wounds } from './octagonWounds';
@@ -67,6 +68,8 @@ type Made = {
   hurt: [Wounds, Wounds];
   marks: Float32Array[];
   spray: Spray;
+  /** the light off whatever lands */
+  sparks: Sparks;
   actors: [Actor, Actor];
   official: Official;
   ones: One[];
@@ -113,6 +116,7 @@ async function make(people: HumanSet, bodies: Bodies | null, looks: [FighterLook
   const official = new Official(ones[2].rig, ones[2].rest);
   const sat = stools();
   const spray = new Spray();
+  const sparks = new Sparks();
   return {
     human,
     third,
@@ -121,6 +125,7 @@ async function make(people: HumanSet, bodies: Bodies | null, looks: [FighterLook
     hurt: [new Wounds(), new Wounds()],
     marks: [woundTexels(human, 0), woundTexels(human, 1)],
     spray,
+    sparks,
     actors,
     official,
     ones,
@@ -130,6 +135,7 @@ async function make(people: HumanSet, bodies: Bodies | null, looks: [FighterLook
       third.dispose();
       gloves.dispose();
       spray.dispose();
+      sparks.dispose();
       sat.geometry.dispose();
       (sat.material as THREE.Material).dispose();
       sat.dispose();
@@ -139,7 +145,7 @@ async function make(people: HumanSet, bodies: Bodies | null, looks: [FighterLook
   };
 }
 
-export function OctagonCast({ closet }: { closet: Closet; still: boolean }) {
+export function OctagonCast({ closet, still: quiet }: { closet: Closet; still: boolean }) {
   // (or about to be: they're got ready as you walk up)
   const on = useSyncExternalStore(subscribeFight, () => fight.on || fight.near);
   const foe = useSyncExternalStore(subscribeFight, () => fight.foe);
@@ -151,10 +157,10 @@ export function OctagonCast({ closet }: { closet: Closet; still: boolean }) {
       live = false;
     };
   }, [on]);
-  return on && people ? <Cast key={`${foe} ${closet.skin} ${closet.hair} ${closet.hairColour} ${FITS[closet.fit].build}`} people={people} closet={closet} foe={foe} /> : null;
+  return on && people ? <Cast key={`${foe} ${closet.skin} ${closet.hair} ${closet.hairColour} ${FITS[closet.fit].build}`} people={people} closet={closet} foe={foe} quiet={quiet} /> : null;
 }
 
-function Cast({ people, closet, foe }: { people: [HumanSet, Bodies | null]; closet: Closet; foe: number }) {
+function Cast({ people, closet, foe, quiet }: { people: [HumanSet, Bodies | null]; closet: Closet; foe: number; quiet: boolean }) {
   const [group, setGroup] = useState<Made | null>(null);
   useEffect(() => {
     const you = yourLook(closet);
@@ -175,14 +181,17 @@ function Cast({ people, closet, foe }: { people: [HumanSet, Bodies | null]; clos
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [people]);
 
+  still = quiet;
   useFrame(({ gl, size, viewport }, delta) => {
     if (!group) return;
     if (!fight.on) {
       if (seen.on || group.gloves.root.visible) away(group);
       return;
     }
-    stepCast(group, stepOf(delta));
-    group.spray.step(stepOf(delta), size.height * viewport.dpr, gl.toneMappingExposure);
+    const dt = stepOf(delta) * PACE;
+    stepCast(group, dt);
+    group.spray.step(dt, size.height * viewport.dpr, gl.toneMappingExposure);
+    group.sparks.step(dt, size.height * viewport.dpr);
   }, -2.5);
 
   if (!group) return null;
@@ -195,6 +204,7 @@ function Cast({ people, closet, foe }: { people: [HumanSet, Bodies | null]; clos
       <primitive object={group.stools} />
       <group position={[CAGE.x, CAGE.y, CAGE.z]} rotation-y={CAGE.yaw}>
         <primitive object={group.spray.root} />
+        <primitive object={group.sparks.root} />
       </group>
     </>
   );
@@ -204,14 +214,19 @@ let last = 0;
 let clock = -1;
 let dripping = 0;
 let begun = -1;
+/** The last one that landed hard: when (the fight's clock), where, and which way it was going */
+let told: { at: number; x: number; y: number; z: number; dx: number; dy: number; dz: number } | null = null;
+let again1 = Infinity;
+/** reduced motion: nothing flashes */
+let still = false;
 
 /** Nobody there: not begun yet, or it's over */
-function away({ human, third, gloves, stools, spray }: Made) {
+function away({ human, third, gloves, stools, spray, sparks }: Made) {
   for (const c of [human, third]) {
     c.begin();
     c.end();
   }
-  gloves.root.visible = stools.visible = spray.root.visible = false;
+  gloves.root.visible = stools.visible = spray.root.visible = sparks.root.visible = false;
   seen.on = false;
 }
 
@@ -232,6 +247,8 @@ function stepCast(g: Made, dt: number) {
     for (const a of actors) a.reset();
     for (const w of g.hurt) w.reset();
     g.spray.clear();
+    g.sparks.clear();
+    told = null;
     dripping = 0;
     official.reset();
     tape.clear();
@@ -239,11 +256,22 @@ function stepCast(g: Made, dt: number) {
   }
   IN_CAGE.makeRotationY(CAGE.yaw).setPosition(CAGE.x, CAGE.y, CAGE.z);
   const back = fight.replay.on && tape.show(fight.replay.at);
+  // (seen again, it lands again)
+  if (back && told && !still && again1 < told.at && fight.replay.at >= told.at && fight.replay.at - told.at < 0.2) g.sparks.hit(told.x, told.y, told.z, told.dx, told.dy, told.dz, 1);
+  again1 = back ? fight.replay.at : Infinity;
   if (!back) {
     const { now, fresh } = since(last);
     last = now;
     for (const e of fresh) {
       actors[e.on].feel(e, actors[e.by]);
+      // (the light off it: where it landed, or on the gloves that stopped it)
+      if (e.kind === 'land' && !still && (e.landed === 'clean' || e.landed === 'blocked' || e.landed === 'checked')) {
+        const p = e.landed !== 'clean' || e.zone === 'leg' ? null : e.zone === 'head' ? drawn[e.on].head : drawn[e.on].chest;
+        const [x, y, z] = p ? [p[0], p[1], p[2]] : [e.x ?? 0, e.y ?? 1, e.z ?? 0];
+        g.sparks.hit(x, y, z, e.dx ?? 0, e.dy ?? 0, e.dz ?? 0, e.power ?? 0.3, e.landed !== 'clean');
+        // (the last big one: it's what the end's shown again for)
+        if (e.landed === 'clean' && (e.power ?? 0) > 0.3) told = { at: e.at, x, y, z, dx: e.dx ?? 0, dy: e.dy ?? 0, dz: e.dz ?? 0 };
+      }
       if (drill.on) continue;
       const open = g.hurt[e.on].hit(e, fight.fighters[e.by], fight.fighters[e.on]);
       if (e.kind !== 'land' || e.landed !== 'clean' || e.zone === 'leg') continue;
@@ -298,6 +326,6 @@ function stepCast(g: Made, dt: number) {
   third.draw(0, 0, 0);
   third.end();
   gloves.show();
-  gloves.root.visible = g.spray.root.visible = true;
+  gloves.root.visible = g.spray.root.visible = g.sparks.root.visible = true;
   seen.on = true;
 }

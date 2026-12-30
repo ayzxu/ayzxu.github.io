@@ -1,19 +1,20 @@
 /* OctagonHud — what's on the screen at a fight, as it's done on television: who they are on the way in, and the tale of the tape; then
-   along the foot of it a plate each (a figure of them that colours up where they've been hit, their wind, and how much guard they've
-   got left) with the round and the clock in between; the count; how it's gone between rounds; and who won.
+   along the top a bar each (what their head's got left, and how near they are to going; their body, their legs and their wind) with the
+   round and the clock in between; what's just been landed under whoever landed it, and the big things across the middle; the
+   count; how it's gone between rounds; and who won.
 
-   What's hidden in the game's hidden here: that somebody's about to go is for you to see in their legs. When it's you, it's the
-   edges of the picture that go.
+   Nothing that decides it's hidden: how near somebody is to being rocked creeps along under their bar. When it's you, the
+   edges of the picture go as well.
 
    It reads octagonState.ts, re-rendering when that bumps its version; whatever moves is drawn straight to the page each frame. */
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { CursorFree } from './CursorFree';
 import { HardTag, HardToggle } from './HardToggle';
-import { callOf, toneOf } from './octagonCalls';
+import { callOf, shoutOf } from './octagonCalls';
 import { CARD, yourRecord } from './octagonCard';
 import { drill, LESSONS, subscribeDrill } from './octagonDrill';
-import { REVEAL, ROUND } from './octagonGame';
+import { dazeOf, REVEAL, ROUND } from './octagonGame';
 import { FightKeys } from './OctagonKeys';
 import { hardness } from './octagonRules';
 import { STRIKES } from './octagonMoves';
@@ -38,80 +39,104 @@ const clockOf = (s: number) => {
 };
 const stanceOf = (f: Fighter) => (f.lead > 0 ? 'Orthodox' : 'Southpaw');
 
-/* --- The plates ---------------------------------------------------------------------------------- */
-
-const PARTS = ['head', 'body', 'left', 'right'] as const;
-
-/** Them, facing you: each part of them that can be hurt. (Their left leg's on your right) */
-function Figure({ part }: { part: (which: (typeof PARTS)[number], el: SVGElement | null) => void }) {
-  return (
-    <svg className="cage-figure" viewBox="0 0 40 72" aria-hidden>
-      <path className="cage-figure-arms" d="M9.5 19.5 5 33l4.2 6.4 3-1.4-2.6-5 3.6-7zM30.5 19.5 35 33l-4.2 6.4-3-1.4 2.6-5-3.6-7z" />
-      <ellipse ref={(el) => part('head', el)} cx="20" cy="8.6" rx="5.6" ry="7" />
-      <path ref={(el) => part('body', el)} d="M12 17.6h16l1.6 5-2.8 11.6.9 5H12.3l.9-5-2.8-11.6z" />
-      <path ref={(el) => part('left', el)} d="M20.9 41h7l-.5 13.4.9 14.4h3v2h-7.2l-1.8-16z" />
-      <path ref={(el) => part('right', el)} d="M19.1 41h-7l.5 13.4-.9 14.4h-3v2h7.2l1.8-16z" />
-    </svg>
-  );
-}
+/* --- The bars ------------------------------------------------------------------------------------ */
 
 type Live = {
   root: HTMLDivElement | null;
+  head: HTMLElement | null;
+  most: HTMLElement | null;
+  lag: HTMLElement | null;
+  daze: HTMLElement | null;
+  body: HTMLElement | null;
+  legs: HTMLElement | null;
   wind: HTMLElement | null;
   gas: HTMLElement | null;
   guard: HTMLElement | null;
   call: HTMLElement | null;
-  /** how hard their last one was */
-  force: HTMLElement | null;
-  parts: Partial<Record<(typeof PARTS)[number], SVGElement | null>>;
+  run: HTMLElement | null;
 };
-const live = (): Live => ({ root: null, wind: null, gas: null, guard: null, call: null, force: null, parts: {} });
+const live = (): Live => ({ root: null, head: null, most: null, lag: null, daze: null, body: null, legs: null, wind: null, gas: null, guard: null, call: null, run: null });
 
-function Plate({ f, el, hard }: { f: Fighter; el: Live; hard: boolean }) {
-  const part = useMemo(() => (which: (typeof PARTS)[number], node: SVGElement | null) => void (el.parts[which] = node), [el]);
+/** One of them along the top: their name, what their head's got left (and the most it'll come back to), their body and their legs, their wind,
+    and under it what they've just landed */
+function Bar({ f, el, hard }: { f: Fighter; el: Live; hard: boolean }) {
   return (
-    <div className="cage-plate" data-side={f.who ? 'them' : 'you'} ref={(n) => void (el.root = n)}>
-      <Figure part={part} />
-      <div className="cage-plate-lines">
+    <div className="cage-side" data-side={f.who ? 'them' : 'you'} ref={(n) => void (el.root = n)}>
+      <div className="cage-who">
         <b>
           {f.name}
           {hard && <HardTag on />}
         </b>
-        <span className="cage-wind">
-          <i data-part="gas" ref={(n) => void (el.gas = n)} />
-          <i data-part="wind" ref={(n) => void (el.wind = n)} />
-        </span>
-        <span className="cage-guard">
-          <i ref={(n) => void (el.guard = n)} />
+        <span className="cage-downs" aria-hidden>
+          {Array.from({ length: Math.min(3, f.downsAll) }, (_, i) => (
+            <i key={i} />
+          ))}
         </span>
       </div>
-      <span className="cage-force" ref={(n) => void (el.force = n)}>
-        <i />
-        <i />
-        <i />
-        <i />
+      <span className="cage-life">
+        <i data-part="most" ref={(n) => void (el.most = n)} />
+        <i data-part="lag" ref={(n) => void (el.lag = n)} />
+        <i data-part="head" ref={(n) => void (el.head = n)} />
+        <i data-part="daze" ref={(n) => void (el.daze = n)} />
       </span>
-      <p className="cage-call" ref={(n) => void (el.call = n)} />
+      <div className="cage-rest">
+        <span className="cage-part">
+          <small>Body</small>
+          <span>
+            <i ref={(n) => void (el.body = n)} />
+          </span>
+        </span>
+        <span className="cage-part">
+          <small>Legs</small>
+          <span>
+            <i ref={(n) => void (el.legs = n)} />
+          </span>
+        </span>
+        <span className="cage-part" data-kind="wind">
+          <small>Wind</small>
+          <span>
+            <i data-part="gas" ref={(n) => void (el.gas = n)} />
+            <i data-part="wind" ref={(n) => void (el.wind = n)} />
+          </span>
+        </span>
+      </div>
+      <span className="cage-guard">
+        <i ref={(n) => void (el.guard = n)} />
+      </span>
+      <div className="cage-said">
+        <b className="cage-run" ref={(n) => void (el.run = n)} />
+        <p className="cage-call" ref={(n) => void (el.call = n)} />
+      </div>
     </div>
   );
 }
 
-/** Everything that moves while they're at it, drawn as it goes: the plates, the clock, what's called over them, and the edges of the picture */
+/** Everything that moves while they're at it, drawn as it goes: the bars, the clock, what's called, and what the picture does as something lands */
 function Going({ hard }: { hard: boolean }) {
-  const [plates] = useState(() => [live(), live()]);
+  const [bars] = useState(() => [live(), live()]);
   const clock = useRef<HTMLSpanElement>(null);
   const edges = useRef<HTMLDivElement>(null);
-  const bar = useRef<HTMLDivElement>(null);
+  const flashed = useRef<HTMLDivElement>(null);
+  const shout = useRef<HTMLParagraphElement>(null);
+  const top = useRef<HTMLDivElement>(null);
   // how much of the picture that covers, for the camera to keep them clear of it
   useEffect(() => {
-    const n = bar.current;
+    const n = top.current;
     const all = n?.closest<HTMLElement>('.cage-hud');
     if (!n || !all || typeof ResizeObserver === 'undefined') return;
     const measure = () => {
       const high = all.clientHeight;
-      if (high > 0) show.foot = (all.getBoundingClientRect().bottom - n.getBoundingClientRect().top) / high;
+      if (high <= 0) return;
+      // (under the campus's own buttons, wherever those are: behind a title bar or not)
       const buttons = all.closest('.campus-hud')?.querySelector('.campus-side .campus-actions');
-      if (high > 0) show.top = (buttons ? buttons.getBoundingClientRect().bottom - all.getBoundingClientRect().top + 4 : 44) / high;
+      if (buttons) n.style.top = `${Math.round(buttons.getBoundingClientRect().bottom - all.getBoundingClientRect().top + 8)}px`;
+      // (down to the bars themselves: what's under them is small, and what's said there comes and goes)
+      const bar = n.querySelector('.cage-life') ?? n;
+      show.top = (bar.getBoundingClientRect().bottom - all.getBoundingClientRect().top + 6) / high;
+      show.foot = 0.05;
+      const under = n.querySelector('.cage-rest');
+      const loud = all.querySelector<HTMLElement>('.cage-shout');
+      if (under && loud) loud.style.top = `${Math.round(under.getBoundingClientRect().bottom - all.getBoundingClientRect().top + 8)}px`;
     };
     const seen = new ResizeObserver(measure);
     seen.observe(n);
@@ -121,75 +146,106 @@ function Going({ hard }: { hard: boolean }) {
   useEffect(() => {
     let frame = 0;
     let said = fight.said;
-    const was = plates.map(() => ({ call: 0, force: 0, wind: -1, gas: -1, guard: -1, shown: false, parts: {} as Record<string, number> }));
+    const was = bars.map(() => ({ call: 0, run: 0, shown: false, lag: 100, held: 0, v: {} as Record<string, number> }));
     let shown = '';
     let rung = 0;
-    const flash = (n: Element | null | undefined, from: Keyframe, ms: number) => n?.animate?.([from, {}], { duration: ms, easing: 'ease-out' });
+    let shouted = 0;
+    let before = performance.now();
+    const quiet = () => typeof window.matchMedia === 'function' && window.matchMedia(STILL).matches;
+    const flash = (n: Element | null | undefined, frames: Keyframe[], ms: number) => n?.animate?.(frames, { duration: ms, easing: 'ease-out' });
     const tick = () => {
       frame = requestAnimationFrame(tick);
+      const at = performance.now();
+      const dt = Math.min(0.1, (at - before) / 1000);
+      before = at;
       const got = since(said);
       said = got.now;
       for (const e of got.fresh) {
         const call = callOf(e);
         if (call) {
-          const n = plates[call.who].call;
+          const n = bars[call.who].call;
           if (n) {
             n.textContent = call.text;
             n.dataset.big = call.big ? 'yes' : '';
-            was[call.who].call = performance.now() + (call.big ? 1700 : 1050);
+            flash(n, [{ opacity: 0, transform: `translateX(${call.who ? 14 : -14}px)` }, {}], 160);
+            was[call.who].call = at + (call.big ? 1700 : 1100);
           }
+        }
+        const loud = shoutOf(e);
+        if (loud && shout.current) {
+          shout.current.textContent = loud.text;
+          shout.current.dataset.tone = loud.tone;
+          flash(shout.current, [{ opacity: 0, transform: 'translateX(-50%) scale(1.9) skewX(-10deg)' }, { opacity: 1, transform: 'translateX(-50%) scale(0.96) skewX(-10deg)', offset: 0.6 }, {}], 260);
+          shouted = at + 1500;
         }
         if (e.kind === 'land' && e.landed === 'clean') {
-          const n = plates[e.by].force;
-          if (n) {
-            n.dataset.hard = String(hardness(e.power ?? 0) + 1);
-            was[e.by].force = performance.now() + 900;
+          const hardly = hardness(e.power ?? 0);
+          // (how many they've landed without one coming back)
+          const n = bars[e.by].run;
+          if (n && (e.combo ?? 0) >= 2) {
+            n.textContent = `${e.combo} hits`;
+            flash(n, [{ transform: 'scale(1.5)' }, {}], 180);
+            was[e.by].run = at + 1300;
           }
-          const f = fight.fighters[e.on];
-          // (which leg: the one that's in front takes it)
-          const which = e.zone === 'leg' ? (f.lead > 0 ? 'left' : 'right') : e.zone === 'body' ? 'body' : 'head';
-          flash(plates[e.on].parts[which], { fill: '#ffffff', transform: 'scale(1.16)' }, 180 + 260 * (e.power ?? 0.3));
-          if ((e.power ?? 0) > 0.5) flash(plates[e.on].root, { transform: `translateX(${e.on ? 5 : -5}px)` }, 220);
+          if (was[e.on].run) was[e.on].run = at;
+          flash(bars[e.on].root?.querySelector('.cage-life'), [{ transform: `translate(${e.on ? 4 : -4}px, ${hardly > 1 ? 3 : 1}px)`, filter: 'brightness(2.2)' }, {}], 150 + 70 * hardly);
+          if (hardly > 1 && !quiet()) flash(flashed.current, [{ opacity: e.on ? 0.16 + 0.08 * hardly : 0.3 + 0.12 * hardly }, { opacity: 0 }], 150 + 90 * hardly);
+          if (flashed.current && hardly > 1) flashed.current.dataset.on = e.on ? 'them' : 'you';
         }
       }
-      const at = performance.now();
+      if (shouted && at > shouted && shout.current) {
+        shout.current.textContent = '';
+        shouted = 0;
+      }
       fight.fighters.forEach((f, i) => {
-        const el = plates[i];
+        const el = bars[i];
         const w = was[i];
         if (w.call && at > w.call && el.call) {
           el.call.textContent = '';
           w.call = 0;
         }
-        if (w.force && at > w.force && el.force) {
-          el.force.dataset.hard = '';
-          w.force = 0;
+        if (w.run && at > w.run && el.run) {
+          el.run.textContent = '';
+          w.run = 0;
         }
-        const set = (n: HTMLElement | null, key: 'wind' | 'gas' | 'guard', v: number) => {
-          if (!n || Math.abs(w[key] - v) < 0.3) return;
-          w[key] = v;
-          n.style.transform = `scaleX(${(v / 100).toFixed(3)})`;
+        const set = (n: HTMLElement | null, key: string, v: number, fine = 0.3) => {
+          if (!n || Math.abs((w.v[key] ?? -1) - v) < fine) return;
+          w.v[key] = v;
+          n.style.transform = `scaleX(${(Math.max(0, v) / 100).toFixed(3)})`;
         };
+        const head = f.health.head;
+        // (what's just gone stays a moment, white, and then follows it down)
+        if (head < w.lag - 0.5) {
+          if (!w.held) w.held = at + 420;
+          if (at > w.held) w.lag = Math.max(head, w.lag - 70 * dt);
+        } else {
+          w.lag = head;
+          w.held = 0;
+        }
+        set(el.head, 'head', head);
+        set(el.most, 'most', f.most.head);
+        set(el.lag, 'lag', w.lag, 0.1);
+        set(el.daze, 'daze', f.rocked > 0 ? 100 : dazeOf(f.who) * 100, 1);
+        set(el.body, 'body', f.health.body);
+        set(el.legs, 'legs', Math.min(f.health.left, f.health.right));
         set(el.wind, 'wind', f.wind);
         set(el.gas, 'gas', f.gas);
         set(el.guard, 'guard', f.guard);
-        const low = f.wind < 25;
         if (el.root) {
-          if ((el.root.dataset.low === 'yes') !== low) el.root.dataset.low = low ? 'yes' : '';
+          const state = f.rocked > 0 ? 'rocked' : head < 30 ? 'low' : '';
+          if ((el.root.dataset.state ?? '') !== state) el.root.dataset.state = state;
+          const puffed = f.wind < 25;
+          if ((el.root.dataset.puffed === 'yes') !== puffed) el.root.dataset.puffed = puffed ? 'yes' : '';
+          for (const [key, v] of [['body', f.health.body], ['legs', Math.min(f.health.left, f.health.right)]] as const) {
+            const low = v < 35 ? 'yes' : '';
+            if ((el.root.dataset[key] ?? '') !== low) el.root.dataset[key] = low;
+          }
           // (the guard's only of any interest while it's up, or going)
           const up = f.block > 0.3 || f.guard < 70;
           if (up !== w.shown) {
             w.shown = up;
             el.root.dataset.guard = up ? 'yes' : '';
           }
-        }
-        for (const p of PARTS) {
-          const v = f.health[p];
-          const n = el.parts[p];
-          if (!n || Math.abs((w.parts[p] ?? -1) - v) < 0.4) continue;
-          w.parts[p] = v;
-          n.style.fill = toneOf(v);
-          // (and round the edge of it, what's never coming back)
-          n.style.stroke = toneOf(f.most[p]);
         }
       });
       const now = clockOf(fight.left);
@@ -205,25 +261,32 @@ function Going({ hard }: { hard: boolean }) {
     };
     tick();
     return () => cancelAnimationFrame(frame);
-  }, [plates]);
+  }, [bars]);
   const [you, them] = fight.fighters;
   const warm = useSyncExternalStore(subscribeDrill, () => drill.on);
   return (
     <>
       <div className="cage-edges" ref={edges} aria-hidden />
+      <div className="cage-flash" ref={flashed} aria-hidden />
       <WarmUp />
+      <div className="cage-top" ref={top} aria-hidden>
+        <Bar f={you} el={bars[0]} hard={false} />
+        <div className="cage-clock">
+          <small>{warm ? 'Warm-up' : `Round ${fight.round}`}</small>
+          <span ref={clock} />
+          {!warm && (
+            <em>
+              {Array.from({ length: fight.rounds }, (_, i) => (
+                <i key={i} data-at={i + 1 < fight.round ? 'done' : i + 1 === fight.round ? 'now' : undefined} />
+              ))}
+            </em>
+          )}
+        </div>
+        <Bar f={them} el={bars[1]} hard={hard} />
+      </div>
+      <p className="cage-shout" ref={shout} aria-hidden />
       <div className="cage-foot" aria-hidden>
         <FightKeys />
-        <div className="cage-bar" ref={bar}>
-          <Plate f={you} el={plates[0]} hard={false} />
-          <div className="cage-clock">
-            <small>
-              {warm ? 'Warm-up' : `Round ${fight.round} of ${fight.rounds}`}
-            </small>
-            <span ref={clock} />
-          </div>
-          <Plate f={them} el={plates[1]} hard={hard} />
-        </div>
       </div>
     </>
   );

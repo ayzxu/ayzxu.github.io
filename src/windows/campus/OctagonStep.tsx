@@ -4,7 +4,7 @@
 import { useFrame } from '@react-three/fiber';
 import { arena } from './arena';
 import { CAGE, toWorld, yawOut } from './octagon';
-import { stepFight } from './octagonGame';
+import { PACE, stepFight } from './octagonGame';
 import { leaveFight } from './octagonLeave';
 import { stepShow } from './octagonShow';
 import { stepFightSound } from './octagonSound';
@@ -31,9 +31,9 @@ export function OctagonStep({ player }: { player: React.RefObject<PlayerState> }
     hands.tech = k('ShiftLeft', 'ShiftRight');
     hands.low = k('KeyE');
     s.throwAsk = s.jump = false;
-    stepFight(stepOf(delta));
+    stepFight(stepOf(delta) * PACE);
     stepShow(sim.paused ? 0 : Math.min(delta, 0.05));
-    stepFightSound(stepOf(delta));
+    stepFightSound(stepOf(delta) * PACE);
     // (you're wherever your fighter is, for the camera, the map and everybody else on campus)
     const you = fight.fighters[0];
     const [x, z] = toWorld(you.x, you.z);

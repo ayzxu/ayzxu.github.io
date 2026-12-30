@@ -50,3 +50,26 @@ export function callOf(e: FightEvent): { who: Who; text: string; big?: boolean }
       return null;
   }
 }
+
+/** The few things worth shouting about, across the middle of the picture: what, and whether it's good news for you */
+export function shoutOf(e: FightEvent): { text: string; tone: 'good' | 'bad' | 'plain' } | null {
+  const mine = e.by === 0;
+  switch (e.kind) {
+    case 'land':
+      if (e.landed === 'slipped' && e.on === 0) return { text: 'Slipped it · hit back', tone: 'good' };
+      if (e.landed === 'clean' && e.counter && hardness(e.power ?? 0) > 1) return { text: 'Counter!', tone: mine ? 'good' : 'bad' };
+      return null;
+    case 'guardBreak':
+      return { text: 'Guard broken', tone: mine ? 'good' : 'bad' };
+    case 'rocked':
+      return mine ? { text: 'Rocked! Finish it', tone: 'good' } : { text: 'You’re hurt · cover up', tone: 'bad' };
+    case 'bodied':
+      return { text: 'Body shot!', tone: mine ? 'good' : 'bad' };
+    case 'buckled':
+      return { text: 'The leg’s gone', tone: mine ? 'good' : 'bad' };
+    case 'down':
+      return { text: 'Knockdown!', tone: mine ? 'good' : 'bad' };
+    default:
+      return null;
+  }
+}

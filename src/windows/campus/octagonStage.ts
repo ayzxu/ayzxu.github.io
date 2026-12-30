@@ -17,6 +17,8 @@ export const stageUniforms = () => ({
   uLit: { value: 0 },
   uGlow: { value: 0 },
   uT: { value: 0 },
+  /** the pool of light on the canvas, with the house dark (octagonHouse.ts): where its middle is, and how dark it is outside it (0: none of this) */
+  uSpot: { value: new THREE.Vector3() },
 });
 export type StageUniforms = ReturnType<typeof stageUniforms>;
 
@@ -519,7 +521,7 @@ export function floorMaterial(own: StageUniforms, paint: THREE.Texture) {
     Object.assign(sh.uniforms, own);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vAt;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = position.xz;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vAt;\nuniform float uLit;')
+      .replace('#include <common>', '#include <common>\nvarying vec2 vAt;\nuniform float uLit;\nuniform vec3 uSpot;')
       .replace(
         '#include <map_fragment>',
         `#include <map_fragment>
@@ -527,7 +529,7 @@ export function floorMaterial(own: StageUniforms, paint: THREE.Texture) {
         float fine = clamp(1.0 - max(fwidth(weave.x), fwidth(weave.y)) * 0.9, 0.0, 1.0);
         diffuseColor.rgb *= 1.0 + 0.07 * fine * (sin(weave.x * 3.1416) * sin(weave.y * 3.1416));`,
       )
-      .replace('#include <opaque_fragment>', 'outgoingLight += diffuseColor.rgb * uLit * (1.12 - 0.02 * dot(vAt, vAt));\n#include <opaque_fragment>');
+      .replace('#include <opaque_fragment>', 'outgoingLight += diffuseColor.rgb * uLit * (1.12 - 0.02 * dot(vAt, vAt));\noutgoingLight *= mix(1.0, 0.2 + 0.85 * (1.0 - smoothstep(1.3, 5.4, length(vAt - uSpot.xy))), uSpot.z);\n#include <opaque_fragment>');
   };
   m.customProgramCacheKey = () => 'octagon-floor';
   return m;
