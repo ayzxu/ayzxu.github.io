@@ -1,7 +1,7 @@
 /* Impossible mode at the volleyball (hardMode.ts, volleyGame.ts): the two across the net hammer it, and nothing but a block that's square to it at the top of your jump stops that. */
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { levelOf, nextLevel, readHard, setHard, setLevel, TOP_GAMES } from '../hardMode';
-import { PASS_BACK, volleyInside } from '../volleyGame';
+import { PASS_BACK, volley, volleyInside } from '../volleyGame';
 import { playVolley } from './volleyPlayer';
 
 vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {} });
@@ -10,20 +10,21 @@ afterAll(() => {
   vi.unstubAllGlobals();
 });
 
-type How = { blocks?: 0 | 1 | 2 | 3 | 4; hammers?: boolean; slips?: number; sees?: number; masher?: boolean; /** every serve of yours is a jump serve timed just right */ aces?: boolean };
+type How = { blocks?: 0 | 1 | 2 | 3 | 4; hammers?: boolean; slips?: number; sees?: number; masher?: boolean; spam?: boolean; /** every serve of yours is a jump serve timed just right */ aces?: boolean };
 /** A few matches of it, played by the bot as it's told: who won them, the points, how many of theirs were hammered, and what became of those */
 function matches(level: 0 | 1 | 2, how: How, seeds: number[]) {
   setLevel('volley', level);
-  const out = { wins: 0, us: 0, them: 0, hammered: 0, roofed: 0, mine: 0, passed: 0, dug: 0, mates: 0, tips: 0, tipped: 0, swatted: 0, again: 0, served: 0, free: 0, beat: [] as (string | null)[] };
+  const out = { wins: 0, us: 0, them: 0, hammered: 0, roofed: 0, mine: 0, passed: 0, dug: 0, mates: 0, tips: 0, tipped: 0, swatted: 0, again: 0, served: 0, free: 0, covered: 0, lost: 0, depth: {} as Record<string, number[]>, beat: [] as (string | null)[] };
   for (const seed of seeds) {
     let gen = -1;
     let hot = -1;
     let tip = -1;
+    let passed = '';
     let was = { kind: '', by: -1, slam: false };
     const g = playVolley(
       seed,
       true,
-      () => {
+      (you) => {
         const f = volleyInside.flight();
         if (!f) return;
         // (a serve of yours, as good as it gets)
@@ -46,6 +47,14 @@ function matches(level: 0 | 1 | 2, how: How, seeds: number[]) {
           out.served++;
           if (f.kind === 'over') out.free++;
         }
+        // (one of yours that's come back off their block, and you've got your arms to it: how that went)
+        if (was.kind === 'block' && was.by >= 2 && f.by === me && f.kind === 'pass') {
+          if (/Mashed|Shanked/.test(volley.grade?.text ?? '')) out.lost++;
+          else out.covered++;
+        }
+        // (how far off the net a pass of yours from the back of the court came down, by how it was timed)
+        if (passed && f.by !== me && f.by < 2) (out.depth.all ??= []).push(Math.abs(f.u));
+        passed = f.by === me && f.kind === 'pass' && was.kind !== 'block' && !/Mashed|Shanked/.test(volley.grade?.text ?? '') && volleyInside.local(you.x, you.z)[0] < -3.8 ? 'all' : '';
         was = { kind: f.kind, by: f.by, slam: f.slam };
         tip = -1;
         if (f.kind === 'tip' && f.by >= 2) {
@@ -201,10 +210,17 @@ describe('what they do instead of hammering it', () => {
 });
 
 describe('one that comes back off their block', () => {
+  const spammed = matches(1, { spam: true }, [1, 2, 3, 4, 5, 6, 7, 8]);
   it('isn’t swung at again, however the buttons are mashed', () => {
     const mashed = matches(0, { masher: true }, [1, 2, 3, 4]);
     expect(mashed.again).toBe(0);
-    for (const m of [usual, hard, plain, exact]) expect(m.again).toBe(0);
+    for (const m of [usual, hard, plain, exact, spammed]) expect(m.again).toBe(0);
+  });
+
+  it('isn’t got up by pressing F over and over: it’s off your arms and away, as a rule', () => {
+    console.log(`  off their block, F pressed over and over: ${spammed.lost} lost off the arms, ${spammed.covered} got up`);
+    expect(spammed.lost + spammed.covered).toBeGreaterThanOrEqual(4);
+    expect(spammed.lost).toBeGreaterThan(spammed.covered);
   });
 });
 
@@ -215,6 +231,18 @@ describe('timing', () => {
       expect(m.served, `level ${level}`).toBeGreaterThan(3);
       expect(m.free, `level ${level}`).toBe(m.served);
     }
+  });
+
+  it('a pass from the back of the court comes down nearer the net timed well than pressed for over and over', () => {
+    const mean = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
+    // (the bot presses once, as the ball gets to it: well timed, by and large. The other one never stops pressing)
+    const well = [...(usual.depth.all ?? []), ...(hard.depth.all ?? []), ...(plain.depth.all ?? [])];
+    const badly = matches(0, { spam: true }, [1, 2, 3, 4, 5, 6]).depth.all ?? [];
+    console.log(`  passes from the back, where your partner took them: timed well ${well.length} (${mean(well).toFixed(2)} m off the net), mashed ${badly.length} (${mean(badly).toFixed(2)} m)`);
+    expect(well.length).toBeGreaterThan(12);
+    expect(badly.length).toBeGreaterThan(12);
+    // (a good stride further off it, on the whole)
+    expect(mean(badly)).toBeGreaterThan(mean(well) + 0.15);
   });
 
   it('a pass comes down on the setter’s spot timed just right, and further off the net the worse it’s timed', () => {

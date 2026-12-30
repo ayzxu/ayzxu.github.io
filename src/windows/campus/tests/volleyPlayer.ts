@@ -14,7 +14,7 @@ import { restoreRandom, seedRandom } from './seeded';
 import { afterFrame, botFrame, makeBot } from './volleyBot';
 
 /** (`each`: every frame of it, you as you're stood; `reads`: it goes by whoever's about to hit it) */
-export function playVolley(seed: number, smart: boolean, each?: (you: LawnYou, dt: number) => void, reads = false, how: { blocks?: 0 | 1 | 2 | 3 | 4; hammers?: boolean; slips?: number; sees?: number; masher?: boolean } = {}): { us: number; them: number; beat: typeof volley.beat } {
+export function playVolley(seed: number, smart: boolean, each?: (you: LawnYou, dt: number) => void, reads = false, how: { blocks?: 0 | 1 | 2 | 3 | 4; hammers?: boolean; slips?: number; sees?: number; masher?: boolean; spam?: boolean } = {}): { us: number; them: number; beat: typeof volley.beat } {
   seedRandom(seed);
   people.length = balls.length = 0;
   clearTouches();
@@ -31,6 +31,7 @@ export function playVolley(seed: number, smart: boolean, each?: (you: LawnYou, d
   bot.hammers = how.hammers ?? false;
   bot.slips = how.slips ?? 0;
   bot.sees = how.sees ?? 0.15;
+  bot.spam = how.spam ?? false;
   const dt = 1 / 60;
   for (let t = 0; t < 900 && volley.phase !== 'over'; t += dt) {
     sim.rate = 1;

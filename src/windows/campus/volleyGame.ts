@@ -478,9 +478,12 @@ const FLINGS = 0.08;
     fall it keeps off the grass (and the most it goes up at, m/s), how slow the world goes as it's struck, for
     how long (real seconds), and how much less often it's dug or stuffed */
 const PERFECT = 0.9;
-/** Presses nearer together than this (s) are mashing, three of them and more: the touch that comes of it is as poor as a mistimed one, and a bit */
-const MASH = 0.4;
+/** This many presses at one ball, before your arms are on their way to it, is mashing: the touch that comes of it is as poor as a mistimed one, and a bit */
+const MASH = 3;
 const MASHED = 1.3;
+/** how often a pass that's mashed at is lost off your arms; and one off their block: timed no better than well enough, mistimed, and mashed at */
+const MASH_LOST = 0.33;
+const COVER_LOST = [0.2, 0.65, 0.92] as const;
 /** How far off the net your pass comes down for how well it was timed (m further back than where the setter wants it):
     on the spot, timed just right; a step off, near enough; and well off the net, early or late or not pressed for at all,
     where the set to you is from further away and not what it'd have been */
@@ -509,7 +512,7 @@ const SLAM_DIG = 0.4;
 const ACE_SLAM = 0.8;
 const MATE_SLAM = 0;
 /** and how often they dig one you've roofed */
-const ACE_ROOF = 0.6;
+const ACE_ROOF = 0.4;
 /** How often one that's stuffed straight back down at them is got up, by the usual four and by the good ones: seldom. It's on them before they've seen it */
 const STUFF_DIG = [0.16, 0.24] as const;
 /** To block one of theirs that's hammered (impossible mode): how square to it your hands have to be (1 dead in
@@ -521,7 +524,7 @@ const HAMMER_H = 2.6;
 const HAMMER_U = 2.4;
 const HAMMER_WIDE = 0.12;
 /** and how often they tip it instead, in impossible mode: with somebody up at the net in front of them, and with nobody */
-const TIPS = [0.3, 0.04] as const;
+const TIPS = [0.22, 0.04] as const;
 /** …where there's a place for it nobody will be within this far of (m) */
 const TIP_OPEN = 0.35;
 const SLAM_STUFF = 0.4;
@@ -709,9 +712,9 @@ const S = {
   slamT: -1,
   /** the ball (its `gen`) that's gone through your hands at the net, so it's only said once */
   through: -1,
-  /** when you last pressed for a touch, and how many presses on end that makes, each hard on the last */
-  tapAt: -9,
-  mash: 0,
+  /** how many times you've pressed for the ball that's in the air now (its `gen`), with no touch of yours under way */
+  tapGen: -1,
+  taps: 0,
   /** you've gone up to block one of theirs, and aren't down yet */
   wentUp: false,
   slowed: -1,
@@ -1658,11 +1661,12 @@ export function stepVolley(dt: number, you: LawnYou) {
     S.youY = you.y;
     if (you.hit) S.press = { alt: false, t: 0 };
     if (you.alt) S.press = { alt: true, t: 0 };
-    // (mashing it: one press after another with nothing under way. A touch made like that isn't timed, it's hoped for)
-    if ((you.hit || you.alt) && !S.meet && S.swingAt < 0) {
-      S.mash = S.clock - S.tapAt < MASH ? S.mash + 1 : 0;
-      S.tapAt = S.clock;
+    // (mashing it: press after press at the one ball, with nothing under way yet. A touch made like that isn't timed, it's hoped for)
+    if (f.gen !== S.tapGen) {
+      S.tapGen = f.gen;
+      S.taps = 0;
     }
+    if ((you.hit || you.alt) && !S.meet && S.swingAt < 0) S.taps++;
     if (down || (S.press && (S.press.t += dt) > BUFFER)) S.press = null;
     // (the ball's dead before your arm got to it)
     if (S.swingAt >= 0 && !f.live && !S.toss) {
@@ -4312,7 +4316,8 @@ function npcTouch(i: number, kind: Touch) {
   } else if (kind === 'pass') {
     // (dug off the grass at full stretch: it goes up, but not well)
     const hard = clamp((incoming - 9) / 10, 0, 1.2) + (incomingKind === 'block' ? 0.4 : 0) + (scrambled ? 0.9 : 0);
-    if (Math.random() < K.shank + hard * 0.1 + tired()) {
+    // (one that's come back off a block more than most: it's on them before they've seen it)
+    if (Math.random() < K.shank + hard * 0.1 + tired() + (incomingKind === 'block' ? (volley.impossible ? 0.1 : pro(i) ? 0.18 : 0.3) : 0)) {
       // shanked: anywhere
       send(s * rand(0.5, 8.5), rand(-6, 6), R, { top: rand(2.5, 6) });
     } else {
@@ -4617,7 +4622,7 @@ function stepMeet(you: LawnYou): boolean {
   const stretch = clamp((Math.hypot(f.u - S.yu, f.v - S.yv) - 0.6) / (REACH - 0.6), 0, 1);
   S.met = m.auto ? null : timed(m.wait, m.off, stretch);
   // (mashed: whatever it'd have been, it's a poor one)
-  if (S.met && S.mash >= 2 && S.clock - S.tapAt < MASH * 2) S.met = { how: S.met.how === 'late' ? 'late' : 'early', err: MASHED };
+  if (S.met && S.tapGen === f.gen && S.taps >= MASH) S.met = { how: S.met.how === 'late' ? 'late' : 'early', err: MASHED };
   const pose = m.how === 'set' ? 'set' : 'bump';
   if (m.auto) {
     volleyStats.autos++;
@@ -5186,20 +5191,34 @@ function yours(kind: Touch, pose: ArenaPose, power: number): boolean {
 /** A forearm pass: to your partner's setting spot (aimed for you), softer and wilder when you pressed nothing */
 function yourPass(stretch: number, rel: number, auto: boolean, pose: 'bump' | 'set' = 'bump') {
   const f = S.f!;
-  const hard = clamp((f.speed - 9) / 10, 0, 1.2) + (f.kind === 'block' ? 0.3 : 0);
+  const offBlock = f.kind === 'block';
+  const hard = clamp((f.speed - 9) / 10, 0, 1.2) + (offBlock ? 0.3 : 0);
   if (!yours('pass', pose, auto ? 0.35 : 0.5)) return;
   if (hard > 0.25) {
     volley.stats.digs++;
     arena.shake = Math.max(arena.shake, 0.2 + 0.25 * hard);
     if (!auto && S.met && S.met.how !== 'perfect') grade('Nice dig!', 'good');
   }
+  // One that's come back off their block is on you before you've landed, as like as not, and there's only getting
+  // it up if it's met right: mistimed, it's off your arms and away, more often than not; and mashed at, nearly
+  // always. (And mashing at any pass loses one in three of them.)
+  const mashed = S.met?.err === MASHED;
+  const poor = !!S.met && (S.met.how === 'early' || S.met.how === 'late');
+  const lost = offBlock ? (mashed ? COVER_LOST[2] : poor ? COVER_LOST[1] : S.met?.how === 'good' ? COVER_LOST[0] : 0) : mashed ? MASH_LOST : 0;
+  if (lost > 0 && Math.random() < lost) {
+    send(-rand(0.5, 8.5), rand(-6, 6), R, { top: rand(2.5, 6) });
+    grade(mashed ? 'Mashed it!' : 'Shanked!', 'bad');
+    return;
+  }
   const [, mv] = posOf(partner(S.you));
   const err = (0.25 + stretch * 0.45 + hard * 0.6 + (auto ? 0.6 : 0) + (rel > 1.9 ? 0.35 : 0)) * trueness();
   const tv = clamp((S.yv + mv) / 2, -2.2, 2.2);
-  // (and no nearer the net than it was timed for)
+  // (and no nearer the net than it was timed for. Close in, where there isn't that much room between you and the
+  // net to be off it by, what it can't be short by it's wide by)
   const back = PASS_BACK[auto ? 'auto' : (S.met?.how ?? 'good')];
-  // (but still on its way to the net from where you are: not straight up over your own head)
-  send(-clamp(Math.min(SET_SPOT + back + rand(-err, err), -S.yu - 1.5), 0.7, 5.4), clamp(tv + rand(-err, err), -HV + 0.3, HV - 0.3), 2.2, { top: auto ? rand(3.6, 4.2) : rand(4.6, 5.1) });
+  const room = Math.max(0, -S.yu - 1.5 - SET_SPOT);
+  const wide = err + Math.max(0, back - room) * 0.9;
+  send(-clamp(SET_SPOT + Math.min(back, room) + rand(-err, err), 0.7, 5.4), clamp(tv + rand(-wide, wide), -HV + 0.3, HV - 0.3), 2.2, { top: auto ? rand(3.6, 4.2) : rand(4.6, 5.1) });
 }
 
 /**
@@ -5266,7 +5285,14 @@ function yourDive(you: LawnYou, n: number, dist: number) {
   const f = S.f!;
   const hard = clamp((f.speed - 9) / 10, 0, 1.2) + (f.kind === 'block' ? 0.3 : 0);
   const far = clamp((dist - REACH) / DIVE_YOU, 0, 1);
+  const offBlock = f.kind === 'block';
   if (!yours(n === 3 ? 'over' : 'pass', 'dive', 0.45)) return;
+  // (flung at one that's come back off their block, mashing at it: off your arms, as it is on your feet)
+  if (offBlock && S.tapGen === f.gen && S.taps >= MASH && Math.random() < COVER_LOST[2]) {
+    send(-rand(0.5, 8.5), rand(-6, 6), R, { top: rand(2.5, 6) });
+    grade('Mashed it!', 'bad');
+    return;
+  }
   sfx('turf', you.x, you.y, you.z, 0.6);
   turf(you.x + S.diveX * 0.8, you.z + S.diveZ * 0.8, 26, 1.9, S.diveX * S.diveV * 0.35, S.diveZ * S.diveV * 0.35);
   volley.stats.digs++;

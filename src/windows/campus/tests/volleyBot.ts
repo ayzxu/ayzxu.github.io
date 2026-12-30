@@ -10,11 +10,11 @@ import { mulberry } from './seeded';
 export const TOP = 1.05;
 
 /** You, at the keys: a body that runs and jumps as the scene's would, and a head that reads the ring */
-export type Bot = { facing: number; x: number; z: number; y: number; up: number; vy: number; air: boolean; vx: number; vz: number; tossT: number; rand: () => number; smart: boolean; seen: object | null; react: number; masher: boolean; away: number; cut: boolean; /** it makes its mind up as it goes up for one (as people do), not anew every frame; and what it's settled on */ commits: boolean; aim: [number, number] | null; /** it watches whoever's going up to hit one at it, and goes where their shoulders say */ reads: boolean ; /** goes up to block one of theirs that's hammered: 1 square to it and at the top of the jump, 2 up for it but a step to one side, 3 square to it but late off the ground */ blocks: 0 | 1 | 2 | 3 | 4; /** (4: by eye. In front of whoever's going up to hit it, and off the ground this long after they are, for every spike of theirs) */ sees: number; /** waits for a spike to be one that'll be hammered */ hammers: boolean; /** how often it's late for a block it'd have made (0…1) */ slips: number; held: boolean };
+export type Bot = { facing: number; x: number; z: number; y: number; up: number; vy: number; air: boolean; vx: number; vz: number; tossT: number; rand: () => number; smart: boolean; seen: object | null; react: number; masher: boolean; away: number; cut: boolean; /** it makes its mind up as it goes up for one (as people do), not anew every frame; and what it's settled on */ commits: boolean; aim: [number, number] | null; /** it watches whoever's going up to hit one at it, and goes where their shoulders say */ reads: boolean ; /** goes up to block one of theirs that's hammered: 1 square to it and at the top of the jump, 2 up for it but a step to one side, 3 square to it but late off the ground */ blocks: 0 | 1 | 2 | 3 | 4; /** (4: by eye. In front of whoever's going up to hit it, and off the ground this long after they are, for every spike of theirs) */ sees: number; /** waits for a spike to be one that'll be hammered */ hammers: boolean; /** how often it's late for a block it'd have made (0…1) */ slips: number; /** presses F every few frames of a rally, whatever's going on */ spam: boolean; held: boolean };
 
 /** `smart`: it aims its spikes away from the two across the net (otherwise anywhere); `masher`: it presses anything, anywhere */
 export function makeBot(x: number, z: number, seed: number, smart = false, masher = false): Bot {
-  return { facing: 0, x, z, y: groundAt(x, z), up: 0, vy: 0, air: false, vx: 0, vz: 0, tossT: -1, rand: mulberry(seed * 31 + 7), smart, seen: null, react: 0, masher, away: 0, cut: false, commits: false, aim: null, reads: false, blocks: 0, sees: 0.15, hammers: false, slips: 0, held: false };
+  return { facing: 0, x, z, y: groundAt(x, z), up: 0, vy: 0, air: false, vx: 0, vz: 0, tossT: -1, rand: mulberry(seed * 31 + 7), smart, seen: null, react: 0, masher, away: 0, cut: false, commits: false, aim: null, reads: false, blocks: 0, sees: 0.15, hammers: false, slips: 0, spam: false, held: false };
 }
 
 /** Where the bot aims: anywhere, or (smart) the emptiest of a few spots on their half */
@@ -169,11 +169,13 @@ export function botFrame(bot: Bot, DT = 1 / 60): LawnYou {
         const me = { x: bot.x, y: bot.y, z: bot.z, vx: bot.vx, vz: bot.vz, up: bot.up, airborne: bot.air } as LawnYou;
         if (bot.air && (volleyInside.swing(me) > 0.9 || (bot.vy < -1.5 && dist < 1.5 && rel > 1.4 && rel < 2.7))) hit = true;
       } else if (bot.air && dist < 1.5 && rel > 1.6 && rel < 2.7 && r() < 0.35) hit = true;
-    } else if (dist < 1.5 && rel > 0.3 && rel < 2.3 && b.y < bot.y + 2.3 && r() < 0.3) {
+    } else if (!bot.air && dist < 1.5 && rel > 0.3 && rel < 2.3 && b.y < bot.y + 2.3 && r() < 0.3) {
+      // (on its feet: there's nothing to be done about a pass in the air)
       if (volley.touches === 1 && r() < 0.8) alt = true;
       else hit = true;
     }
   }
+  if (bot.spam && volley.phase === 'rally' && Math.round(f.t * 60) % 4 === 0) hit = true;
   if (jump && !bot.air) {
     bot.vy = arena.jump;
     bot.air = true;
