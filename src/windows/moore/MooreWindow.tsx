@@ -8,7 +8,7 @@
    the one and shows it with the other. */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { playMooreSound, type MooreSound } from '../../lib/sounds';
+import { playMooreSound, setMooreMusic, type MooreSound } from '../../lib/sounds';
 import { useSettings } from '../../lib/settings';
 import { isCompactIcons } from '../../lib/windowBounds';
 import { useViewport } from '../../hooks/useViewport';
@@ -37,6 +37,9 @@ import {
 const DIFF_IDS: Diff[] = ['easy', 'normal', 'hard'];
 const BEST_KEY = 'moore-best';
 const DIFF_KEY = 'moore-diff';
+const MUSIC_KEY = 'moore-music';
+/** how long a machine takes to come apart before the card says so (ms) */
+const FALL_MS = 2600;
 
 type Best = Partial<Record<Diff, number>>;
 
@@ -62,6 +65,14 @@ function readDiff(): Diff {
     return DIFF_IDS.includes(d as Diff) ? (d as Diff) : 'normal';
   } catch {
     return 'normal';
+  }
+}
+
+function readMusic(): boolean {
+  try {
+    return localStorage.getItem(MUSIC_KEY) !== '0';
+  } catch {
+    return true;
   }
 }
 
@@ -157,6 +168,10 @@ export default function MooreWindow() {
   const [speed, setSpeed] = useState(1);
   const [best, setBest] = useState<Best>(readBest);
   const [fresh, setFresh] = useState(false);
+  const [music, setMusic] = useState(readMusic);
+  /** the game's decided, and the loser's still coming apart */
+  const [falling, setFalling] = useState(false);
+  const fallTimer = useRef(0);
 
   const gameRef = useRef<Game>(newGame(diff, 1));
   const fxRef = useRef<Fx>(newFx());
@@ -183,6 +198,8 @@ export default function MooreWindow() {
       camRef.current = 0;
       setDiff(d);
       keep(DIFF_KEY, d);
+      window.clearTimeout(fallTimer.current);
+      setFalling(false);
       setPhase('play');
       setPaused(false);
       setFresh(false);
@@ -197,6 +214,8 @@ export default function MooreWindow() {
     gameRef.current = newGame(diff, 1);
     fxRef.current = newFx();
     camRef.current = 0;
+    window.clearTimeout(fallTimer.current);
+    setFalling(false);
     setPaused(false);
     setPhase('title');
     setHud(hudOf(gameRef.current));
@@ -269,11 +288,19 @@ export default function MooreWindow() {
             else if (h.type === 'die') play('die', 90);
             else if (h.type === 'spawn' && h.side === 0) play('spawn', 60);
             else if (h.type === 'era') play('era');
+            else if (h.type === 'streak' && h.side === 0) play('buy', 100);
             else if (h.type === 'special') play('special');
             else if (h.type === 'boom' && (h.kind === 'bomb' || h.kind === 'block' || h.kind === 'bolt')) play('boom', 140);
             else if (h.type === 'over') {
-              play(h.winner === 0 ? 'win' : 'lose');
-              setPhase('over');
+              play('boom');
+              setFalling(true);
+              const won = h.winner === 0;
+              window.clearTimeout(fallTimer.current);
+              fallTimer.current = window.setTimeout(() => {
+                play(won ? 'win' : 'lose');
+                setFalling(false);
+                setPhase('over');
+              }, FALL_MS);
               if (h.winner === 0) {
                 setBest((b) => {
                   if (b[g.diff] !== undefined && b[g.diff]! <= g.t) return b;
@@ -310,8 +337,19 @@ export default function MooreWindow() {
     return () => {
       cancelAnimationFrame(raf);
       ro.disconnect();
+      window.clearTimeout(fallTimer.current);
     };
   }, [play]);
+
+  /* --- the band: playing while the game is, louder in the arrangement the further on you both are --- */
+  const heat = Math.min(4, Math.max(hud.era, hud.theirEra) + (hud.hot ? 1 : 0));
+  useEffect(() => {
+    const on = () => setMooreMusic(music && phase === 'play' && !paused && !falling && !document.hidden ? heat : null);
+    on();
+    document.addEventListener('visibilitychange', on);
+    return () => document.removeEventListener('visibilitychange', on);
+  }, [music, phase, paused, falling, heat]);
+  useEffect(() => () => setMooreMusic(null), []);
 
   /* --- what you can do ------------------------------------------------------------------------ */
   const playing = phase === 'play' && !paused;
@@ -349,6 +387,11 @@ export default function MooreWindow() {
     else if (k === 'u') doEvolve();
     else if (k === 'p' || k === ' ') setPaused((p) => !p);
     else if (k === 'f') setSpeed((s) => (s === 1 ? 2 : 1));
+    else if (k === 'm')
+      setMusic((m) => {
+        keep(MUSIC_KEY, m ? '0' : '1');
+        return !m;
+      });
     else used = false;
     if (used) e.preventDefault();
   };
@@ -409,6 +452,20 @@ export default function MooreWindow() {
           {hud.hot && phase === 'play' ? <b className="moore-hot">OVERHEATING </b> : null}
           {clock(hud.t)}
         </span>
+        <button
+          type="button"
+          className="mac-button moore-small"
+          aria-pressed={music}
+          onClick={() =>
+            setMusic((m) => {
+              keep(MUSIC_KEY, m ? '0' : '1');
+              return !m;
+            })
+          }
+          title="Music (M)"
+        >
+          {music ? '♪ On' : '♪ Off'}
+        </button>
         <button type="button" className="mac-button moore-small" disabled={phase !== 'play'} onClick={() => setSpeed((s) => (s === 1 ? 2 : 1))} title="Speed (F)">
           {speed}×
         </button>

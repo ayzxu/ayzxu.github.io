@@ -45,6 +45,8 @@ export type Unit = {
   /** when it was last hit (game time) */
   hitAt: number;
   born: number;
+  /** how many of theirs it's broken: a seasoned one hits harder (up to VETERAN of them count) */
+  kills: number;
 };
 
 export type Shot = {
@@ -57,6 +59,8 @@ export type Shot = {
   /** who it's for: a unit's id, or −1 for their machine */
   target: number;
   tx: number;
+  /** the program that threw it (−1: a turret) */
+  from: number;
   t: number;
   dur: number;
   dmg: number;
@@ -97,6 +101,8 @@ export type Happening =
   | { type: 'boom'; side: Side; kind: 'block' | 'bomb' | 'bolt' | 'cog'; x: number; r: number }
   | { type: 'overclock'; side: Side }
   | { type: 'bits'; x: number; n: number }
+  | { type: 'star'; side: Side; x: number; n: number }
+  | { type: 'streak'; side: Side; x: number; n: number; bits: number }
   | { type: 'over'; winner: Side };
 
 type Mind = { next: number; want: number | null; evolveAt: number };
@@ -113,6 +119,8 @@ export type Game = {
   seed: number;
   ids: number;
   minds: [Mind, Mind];
+  /** each side's run of breakages, one soon after another: how many, and when the last was */
+  streak: [{ n: number; at: number }, { n: number; at: number }];
 };
 
 /** One step of the game's clock (s) */
@@ -122,6 +130,12 @@ export const OVERHEAT = 720;
 /** what breaking one of theirs pays, of what it cost them */
 const BOUNTY = 0.35;
 const SHOT_SPEED = 430;
+/** the breakages that season a program, and what each adds to its blows */
+export const VETERAN = 3;
+const SEASONED = 0.06;
+/** breakages this close together (s) are one run; the runs that pay */
+const STREAK_GAP = 1.6;
+const STREAKS = [3, 5, 8, 12];
 /** what a thrown thing does to a heavy, over what it does to anything else */
 export const VS_HEAVY = 1.8;
 const COG_SPEED = 330;
@@ -181,6 +195,10 @@ export function newGame(diff: Diff, seed: number): Game {
     winner: null,
     seed: seed >>> 0,
     ids: 1,
+    streak: [
+      { n: 0, at: -9 },
+      { n: 0, at: -9 },
+    ],
     minds: [
       { next: 0, want: null, evolveAt: 0 },
       { next: 2, want: null, evolveAt: 0 },
@@ -320,7 +338,7 @@ export function overclock(g: Game, side: Side): boolean {
 
 /* --- a step -------------------------------------------------------------------------- */
 
-function hurt(g: Game, u: Unit, dmg: number, by: Side) {
+function hurt(g: Game, u: Unit, dmg: number, by: Side, who: Unit | null = null) {
   if (u.hp <= 0) return;
   u.hp -= dmg;
   u.hitAt = g.t;
@@ -335,6 +353,20 @@ function hurt(g: Game, u: Unit, dmg: number, by: Side) {
   g.teams[u.side].research += cost * 0.3;
   g.happened.push({ type: 'die', side: u.side, era: u.era, slot: u.slot, x: u.x });
   if (by === 0) g.happened.push({ type: 'bits', x: u.x, n: pay });
+  // the one that did it has earned a stripe
+  if (who && who.hp > 0 && who.kills < VETERAN) {
+    who.kills++;
+    g.happened.push({ type: 'star', side: by, x: who.x, n: who.kills });
+  }
+  // and one soon after another is a run of them: worth a little extra at three, five, eight…
+  const run = g.streak[by];
+  run.n = g.t - run.at < STREAK_GAP ? run.n + 1 : 1;
+  run.at = g.t;
+  if (STREAKS.includes(run.n)) {
+    const bits = Math.round(run.n * ERAS[killer.era].units[0].cost * 0.1) * 5;
+    killer.bits += bits;
+    g.happened.push({ type: 'streak', side: by, x: u.x, n: run.n, bits });
+  }
 }
 
 function hurtBase(g: Game, side: Side, dmg: number, x: number) {
@@ -419,7 +451,7 @@ export function step(g: Game, dt = TICK) {
         if (Math.abs(door - frontOf(side)) <= DOORWAY) {
           t.queue.shift();
           const max = spec.hp * (has(t, 'armor') ? 1.2 : 1);
-          g.units.push({ id: g.ids++, side, era: q.era, slot: q.slot, x: door, hp: max, max, swing: 0, struck: false, moving: true, bugs: 0, stun: 0, hitAt: -9, born: g.t });
+          g.units.push({ id: g.ids++, side, era: q.era, slot: q.slot, x: door, hp: max, max, swing: 0, struck: false, moving: true, bugs: 0, stun: 0, hitAt: -9, born: g.t, kills: 0 });
           t.made++;
           g.happened.push({ type: 'spawn', side, era: q.era, slot: q.slot, x: door });
         } else q.left = 0;
@@ -448,7 +480,7 @@ export function step(g: Game, dt = TICK) {
       const x0 = door - dirOf(side) * 46;
       const y0 = 78 + i * 26;
       const dur = Math.max(0.1, Math.hypot(near.x - x0, y0) / (SHOT_SPEED * 1.3));
-      g.shots.push({ side, era: e, turret: true, x0, y0, target: near.id, tx: near.x, t: 0, dur, dmg: spec.dmg });
+      g.shots.push({ side, era: e, turret: true, x0, y0, target: near.id, tx: near.x, from: -1, t: 0, dur, dmg: spec.dmg });
       g.happened.push({ type: 'throw', side, era: e, turret: true });
     }
   }
@@ -479,15 +511,15 @@ export function step(g: Game, dt = TICK) {
       if (!u.struck && u.swing >= land) {
         u.struck = true;
         if (inReach) {
-          const dmg = spec.dmg * (has(team, 'edge') ? 1.15 : 1);
+          const dmg = spec.dmg * (has(team, 'edge') ? 1.15 : 1) * (1 + SEASONED * u.kills);
           if (spec.kind === 'ranged') {
             const tx = foe ? foe.x : frontOf(other(u.side));
             const dur = Math.max(0.12, Math.abs(tx - u.x) / SHOT_SPEED);
-            g.shots.push({ side: u.side, era: u.era, turret: false, x0: u.x + dirOf(u.side) * 8, y0: 20, target: foe ? foe.id : -1, tx, t: 0, dur, dmg });
+            g.shots.push({ side: u.side, era: u.era, turret: false, x0: u.x + dirOf(u.side) * 8, y0: 20, target: foe ? foe.id : -1, tx, from: u.id, t: 0, dur, dmg });
             g.happened.push({ type: 'throw', side: u.side, era: u.era, turret: false });
           } else if (foe) {
             through(g, foe, dmg);
-            hurt(g, foe, dmg, u.side);
+            hurt(g, foe, dmg, u.side, u);
             if (spec.cleave) {
               const dir = dirOf(u.side);
               for (const v of g.units) {
@@ -529,7 +561,7 @@ export function step(g: Game, dt = TICK) {
       // (a big slow thing is easy to hit, and hit hard, from a way off)
       if (u && u.hp > 0) {
         if (!s.turret) through(g, u, s.dmg);
-        hurt(g, u, s.dmg * (!s.turret && specOf(u).kind === 'heavy' ? VS_HEAVY : 1), s.side);
+        hurt(g, u, s.dmg * (!s.turret && specOf(u).kind === 'heavy' ? VS_HEAVY : 1), s.side, s.from < 0 ? null : (g.units.find((v) => v.id === s.from) ?? null));
       }
     }
   }

@@ -241,7 +241,7 @@ function withAudio(
 }
 
 /** A short buffer of white noise to slice clicks and slides out of. */
-function noise(ctx: AudioContext): AudioBuffer {
+function noise(ctx: BaseAudioContext): AudioBuffer {
   if (!noiseBuf || noiseBuf.sampleRate !== ctx.sampleRate) {
     const len = Math.ceil(ctx.sampleRate * 0.2);
     noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
@@ -365,6 +365,169 @@ export function playMooreSound(name: MooreSound): void {
         break;
     }
   });
+}
+
+/* The game's own score, made as it goes: a march in D minor for low strings,
+   drums and a tune over the top, a bar scheduled at a time through the same
+   context as everything else (so the site's volume and mute hold for it).
+   `heat` (0 to 4) is how far on the war's got: more of the band comes in. */
+
+const MOORE_BPM = 132;
+const MOORE_STEP = 60 / MOORE_BPM / 4;
+const MOORE_BAR = MOORE_STEP * 16;
+/* Sixteen bars round: each a bass note and the three notes over it (MIDI) */
+const DM = [38, 62, 65, 69];
+const BB = [34, 58, 62, 65];
+const FM = [41, 60, 65, 69];
+const CM = [36, 60, 64, 67];
+const GM = [43, 58, 62, 67];
+const AM = [33, 61, 64, 69];
+const MOORE_CHORDS = [DM, BB, FM, CM, DM, BB, FM, CM, DM, BB, GM, AM, DM, BB, CM, DM];
+/* The tune, bar by bar: [step it starts on, note, steps it lasts] */
+const TUNE_A = [
+  [[0, 74, 6], [6, 77, 2], [8, 76, 4], [12, 74, 4]],
+  [[0, 70, 6], [6, 74, 2], [8, 77, 8]],
+  [[0, 81, 6], [6, 79, 2], [8, 77, 4], [12, 72, 4]],
+  [[0, 76, 6], [6, 74, 2], [8, 72, 4], [12, 76, 4]],
+];
+const TUNE_B = [
+  [[0, 74, 6], [6, 81, 2], [8, 79, 4], [12, 77, 4]],
+  [[0, 77, 6], [6, 74, 2], [8, 82, 8]],
+  [[0, 81, 4], [4, 79, 4], [8, 82, 4], [12, 79, 4]],
+  [[0, 81, 10], [10, 85, 2], [12, 88, 4]],
+  [[0, 86, 6], [6, 84, 2], [8, 81, 8]],
+  [[0, 82, 6], [6, 81, 2], [8, 77, 8]],
+  [[0, 79, 4], [4, 76, 4], [8, 72, 4], [12, 76, 4]],
+  [[0, 74, 14]],
+];
+const MOORE_TUNE = [...TUNE_A, ...TUNE_A, ...TUNE_B];
+const hz = (midi: number) => 440 * 2 ** ((midi - 69) / 12);
+
+const mooreMusic = { timer: 0, bus: null as GainNode | null, next: 0, bar: 0, heat: 0 };
+
+export function mooreBar(ctx: BaseAudioContext, bus: AudioNode, t0: number, bar: number, heat: number) {
+  const at = (step: number) => t0 + step * MOORE_STEP;
+  const chord = MOORE_CHORDS[bar % 16];
+  /** a note: `type` wave at `f`, through a low-pass at `cut`, `vol` at its loudest */
+  const note = (type: OscillatorType, f: number, t: number, dur: number, vol: number, cut: number, attack = 0.01, detune = 0) => {
+    const osc = ctx.createOscillator();
+    osc.type = type;
+    osc.frequency.value = f;
+    osc.detune.value = detune;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = cut;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + attack);
+    g.gain.setValueAtTime(vol, t + Math.max(attack, dur * 0.6));
+    g.gain.exponentialRampToValueAtTime(0.0004, t + dur);
+    osc.connect(lp).connect(g).connect(bus);
+    osc.start(t);
+    osc.stop(t + dur + 0.03);
+  };
+  const drum = (t: number, from: number, to: number, dur: number, vol: number) => {
+    const osc = ctx.createOscillator();
+    osc.frequency.setValueAtTime(from, t);
+    osc.frequency.exponentialRampToValueAtTime(to, t + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.0004, t + dur);
+    osc.connect(g).connect(bus);
+    osc.start(t);
+    osc.stop(t + dur + 0.02);
+  };
+  const hiss = (t: number, dur: number, vol: number, freq: number, type: BiquadFilterType = 'highpass') => {
+    const src = ctx.createBufferSource();
+    src.buffer = noise(ctx);
+    src.loop = true;
+    const f = ctx.createBiquadFilter();
+    f.type = type;
+    f.frequency.value = freq;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.0004, t + dur);
+    src.connect(f).connect(g).connect(bus);
+    src.start(t);
+    src.stop(t + dur + 0.02);
+  };
+
+  // low strings, sawing away on the root (and up the octave, once it's warmed up)
+  for (let i = 0; i < 8; i++) {
+    const up = heat >= 2 && i % 4 === 3 ? 12 : 0;
+    note('sawtooth', hz(chord[0] + up), at(i * 2), MOORE_STEP * 1.7, 0.2, 420 + heat * 60);
+  }
+  // the chord held under it all
+  for (const [i, m] of chord.slice(1).entries()) {
+    note('sawtooth', hz(m - 12), t0, MOORE_BAR * 0.98, 0.05, 1100, 0.2, i * 7 - 7);
+    note('sawtooth', hz(m), t0, MOORE_BAR * 0.98, 0.035, 1500, 0.25, 6 - i * 5);
+  }
+  // fiddles, short and busy
+  if (heat >= 1) {
+    const run = [1, 2, 3, 2, 1, 2, 3, 2, 1, 3, 2, 3, 1, 2, 3, 2];
+    for (let i = 0; i < 16; i++) note('sawtooth', hz(chord[run[i]] + (heat >= 3 && i % 8 > 5 ? 12 : 0)), at(i), MOORE_STEP * 0.8, i % 4 === 0 ? 0.075 : 0.05, 2600, 0.006);
+  }
+  // the tune (after four bars of getting going), with horns under it later on
+  if (bar >= 4) {
+    for (const [step, m, len] of MOORE_TUNE[bar % 16]) {
+      note('square', hz(m), at(step), len * MOORE_STEP * 0.96, 0.06, 2200, 0.02);
+      note('triangle', hz(m), at(step), len * MOORE_STEP * 0.96, 0.11, 3000, 0.03);
+      if (heat >= 3) note('sawtooth', hz(m - 12), at(step), len * MOORE_STEP * 0.96, 0.06, 1300, 0.04, 5);
+    }
+  }
+  // brass on the downbeat
+  if (heat >= 2) for (const m of chord.slice(1)) note('sawtooth', hz(m - 12), t0, MOORE_STEP * 3.4, 0.07, 900 + heat * 150, 0.02);
+  // drums: the big one on one and three, war drums between, a snare when it's hot
+  const beats = heat >= 1 ? [0, 8] : [0];
+  for (const s of beats) drum(at(s), 130, 42, 0.28, 0.5);
+  const toms = heat >= 2 ? [3, 6, 10, 11, 14, 15] : heat >= 1 ? [6, 14, 15] : [14];
+  for (const s of toms) drum(at(s), s % 2 ? 170 : 120, s % 2 ? 90 : 70, 0.16, 0.26);
+  if (heat >= 1) for (const s of [4, 12]) hiss(at(s), 0.14, 0.16, 1400, 'bandpass');
+  if (heat >= 3) for (let s = 2; s < 16; s += 4) hiss(at(s), 0.05, 0.05, 6000);
+  if (bar % 8 === 0) hiss(t0, 1.4, 0.1, 4000);
+}
+
+/** The game's music: on at `heat` (0 to 4), or off (null). Safe to call as often as it changes. */
+export function setMooreMusic(heat: number | null): void {
+  const m = mooreMusic;
+  if (heat === null) {
+    window.clearInterval(m.timer);
+    m.timer = 0;
+    const bus = m.bus;
+    m.bus = null;
+    if (bus) {
+      try {
+        bus.gain.setTargetAtTime(0.0001, bus.context.currentTime, 0.08);
+        window.setTimeout(() => bus.disconnect(), 700);
+      } catch {
+        /* the context's gone: so has the sound */
+      }
+    }
+    return;
+  }
+  m.heat = heat;
+  if (m.timer) return;
+  m.bar = 0;
+  m.next = 0;
+  const tick = () =>
+    withAudio((ctx, t, level) => {
+      if (!m.bus || m.bus.context !== ctx) {
+        const squash = ctx.createDynamicsCompressor();
+        squash.connect(ctx.destination);
+        m.bus = ctx.createGain();
+        m.bus.gain.value = 0.0001;
+        m.bus.connect(squash);
+        m.next = 0;
+      }
+      m.bus.gain.setTargetAtTime(level * 0.55, t, 0.2);
+      if (m.next < t + 0.03) m.next = t + 0.08;
+      while (m.next < t + 0.6) {
+        mooreBar(ctx, m.bus, m.next, m.bar++, m.heat);
+        m.next += MOORE_BAR;
+      }
+    });
+  tick();
+  m.timer = window.setInterval(tick, 250);
 }
 
 /* --- Chess (Andy Chess Bot) ---------------------------------------------- */
