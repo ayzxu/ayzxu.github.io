@@ -9,6 +9,7 @@
 
 import { BufferAttribute, type BufferGeometry } from 'three';
 import { bodiesIn, ROW, type HumanModel, type Look } from './humans';
+import { HOUSE } from './octagonHouse';
 import { fetchFighters } from './peopleFiles';
 
 /** The hips: a joint of their own, after the campus's fourteen and the colours (the baker's HIPS) */
@@ -142,6 +143,7 @@ if (part == 0) {
 
 const FRAGMENT = /* glsl */ `
 ${NOISE}
+uniform float uHouse;
 flat varying vec4 vW0;
 flat varying vec4 vW1;
 flat varying vec4 vW2;
@@ -287,9 +289,20 @@ if (fightCloth > 0.5 && vPart > 2.5) {
   normal = normalize(abs(det) * normal - sign(det) * (dFdx(rise) * r1 + dFdy(rise) * r2));
 }`;
 
+/** Under the house lights (octagonHouse.ts): a red lamp behind them on the one side and a blue one on the other, so there's an edge of
+    light all the way round each of them, and they stand out of the dark */
+const RIM = /* glsl */ `
+if (uHouse > 0.0) {
+  vec3 toEye = normalize(vViewPosition);
+  float edge = pow(1.0 - clamp(dot(normal, toEye), 0.0, 1.0), 3.0);
+  float red = clamp(dot(normal, vec3(-0.862, 0.254, -0.438)) * 1.5 + 0.35, 0.0, 1.0);
+  float blue = clamp(dot(normal, vec3(0.862, 0.254, -0.438)) * 1.5 + 0.35, 0.0, 1.0);
+  totalEmissiveRadiance += uHouse * edge * (red * vec3(1.0, 0.13, 0.08) + blue * vec3(0.1, 0.36, 1.0)) * 1.05;
+}`;
+
 const ROUGH = `float roughnessFactor = fightCloth > 0.5 ? 0.62 : vPart < 0.5 ? mix(mix(0.56, 0.3, ${W('sweat')}), 0.2, fightWet) : vPart < 1.5 ? 0.62 : 0.4;`;
 
-export const FIGHT_LOOK: Look = { name: '-fight', wide: ROW + FROM + WOUNDS / 4, vertex: VERTEX, shape: SHAPE, fragment: FRAGMENT, tint: TINT, normal: NORMAL, rough: ROUGH };
+export const FIGHT_LOOK: Look = { name: '-fight', wide: ROW + FROM + WOUNDS / 4, vertex: VERTEX, shape: SHAPE, fragment: FRAGMENT, tint: TINT, normal: NORMAL + RIM, rough: ROUGH, uniforms: HOUSE };
 
 /** …and if those bodies can't be had, whoever's there in their stead is drawn as anybody is (with room for all that's kept of a fighter) */
 export const PLAIN_LOOK: Look = { name: '', wide: FIGHT_LOOK.wide };

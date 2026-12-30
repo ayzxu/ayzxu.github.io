@@ -15,6 +15,7 @@ import { claw, clawMaterial, clawUniforms, RIG, screenFaces } from './octagonCla
 import { drawScreen, saying, SCREEN } from './octagonScreens';
 import { bodyMaterial, canvasFloor, canvasPaint, fenceWire, floorMaterial, skirtPrints, stageBody, stageUniforms, wireMaterial } from './octagonStage';
 import { BACK, beamMaterial, beams, boardOf, camerasIn, crowdIn, deskPeople, floorAndDesk, FRONT, seats, SIDES, standOn, tape, tiers } from './octagonStands';
+import { house } from './octagonHouse';
 import { fight, subscribeFight } from './octagonState';
 import { GATE } from './octagonVenue';
 import { stands } from './stands';
@@ -102,6 +103,15 @@ function Always({ light, modern, still }: Props) {
     over.uUp.value = 0.3 * night;
     over.uRun.value += ((fight.on && !still ? 1 : 0) - over.uRun.value) * Math.min(1, dt * 2);
     for (let k = 0; k < 8; k++) own.uUnseen.value[k + 1] = unseen[k];
+    // (the lamp's on the two of them, and goes with them)
+    const [p, q] = fight.fighters;
+    const spot = own.uSpot.value;
+    if (fight.on && p && q) {
+      const k = Math.min(1, dt * 3);
+      spot.x += ((p.x + q.x) / 2 - spot.x) * k;
+      spot.y += ((p.z + q.z) / 2 - spot.y) * k;
+    }
+    spot.z = house.dark;
     // the gates: yours stands open for anybody who likes to go in, till there's a fight; and both of them for the walk in, and at the end
     const wide = fight.on && (fight.phase === 'walkout' || fight.phase === 'result');
     const to = (now: number, open: boolean) => now + ((open ? GATE.open : 0) - now) * Math.min(1, dt * 3.5);
@@ -225,13 +235,16 @@ function Night({ light, modern, full, still }: Props) {
     own.uHigh.value = size.height * viewport.dpr * drawnAt.scale;
     bits.visible = stands.tape >= 0;
     const night = modern ? (light.current?.night ?? 0) : 0;
-    own.uLit.value = 0.02 + 0.06 * night;
-    own.uDay.value = 1 - 0.35 * night;
+    // (the house lights are down: octagonHouse.ts. Everybody watching's only just to be made out)
+    const dark = house.dark;
+    own.uLit.value = (0.02 + 0.06 * night) * (1 - 0.7 * dark);
+    own.uDim.value = 1 - 0.86 * dark;
+    own.uDay.value = (1 - 0.35 * night) * (1 - 0.5 * dark);
     says.offset.x = still ? 0 : clock.current * 0.012;
     // (at night they're about the brightest thing there is: any more, and they're a glare behind whoever's fighting)
-    lit.color.setScalar(0.85 - 0.5 * night);
-    uBeam.value = night * 0.3;
-    beam.visible = night > 0.05;
+    lit.color.setScalar((0.85 - 0.5 * night) * (1 - 0.45 * dark));
+    uBeam.value = Math.max(night * 0.3, dark * 0.55);
+    beam.visible = uBeam.value > 0.02;
   });
 
   return <primitive object={kit.root} />;

@@ -1,4 +1,4 @@
-/* What's on the screen at a fight (OctagonHud.tsx): the campus's red, navy and white, over dark plates, along the foot of the view. It
+/* What's on the screen at a fight (OctagonHud.tsx): a bar each along the top, red for you and blue for them, over the dark of the house. It
    goes by the size of the view (the campus-hud container), not of the screen: the campus is as often a small window. */
 
 .cage-hud {
@@ -19,132 +19,220 @@
   pointer-events: auto;
 }
 
-/* --- the plates, and the clock between them */
-.cage-foot {
+/* --- along the top: a bar each, and the clock between them */
+.cage-top {
   position: absolute;
-  left: 10px;
-  right: 10px;
-  bottom: 34px;
+  top: 50px;
+  left: 14px;
+  right: 14px;
   display: grid;
-  gap: 8px;
-  justify-items: center;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: start;
+  gap: 14px;
   transition: opacity 0.3s;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.7);
 }
 
 /* (somebody's down: there's nothing to see but them) */
-.cage-hud:not([data-phase="fight"]) .cage-foot {
+.cage-hud:not([data-phase="fight"]) :is(.cage-top, .cage-foot, .cage-shout) {
   opacity: 0;
 }
 
-.cage-bar {
-  width: 100%;
+.cage-side {
+  --mine: #ff2d46;
+  --mine-2: #ff8a4c;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  align-items: end;
-  gap: 12px;
-}
-
-.cage-plate {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  width: min(100%, 270px);
-  box-sizing: border-box;
-  padding: 5px 12px 5px 8px;
-  background: linear-gradient(90deg, var(--us) 0 4px, transparent 4px), var(--ink);
-}
-
-.cage-plate[data-side="them"] {
-  flex-direction: row-reverse;
-  justify-self: end;
-  padding: 5px 8px 5px 12px;
-  text-align: right;
-  background: linear-gradient(270deg, #4a78d8 0 4px, transparent 4px), var(--ink);
-}
-
-.cage-figure {
-  flex: none;
-  width: 30px;
-  height: 54px;
-  overflow: visible;
-}
-
-.cage-figure > * {
-  fill: #e2e8f0;
-  stroke: #e2e8f0;
-  stroke-width: 1.4;
-  transform-box: fill-box;
-  transform-origin: center;
-}
-
-.cage-figure > .cage-figure-arms {
-  fill: #6d7788;
-  stroke: none;
-}
-
-.cage-plate-lines {
-  flex: 1;
+  gap: 4px;
   min-width: 0;
-  display: grid;
-  gap: 5px;
+  max-width: 440px;
 }
 
-.cage-plate-lines > b {
+.cage-side[data-side="them"] {
+  --mine: #2f7dff;
+  --mine-2: #5fd4ff;
+  justify-self: end;
+  width: 100%;
+  text-align: right;
+}
+
+.cage-side[data-side="you"] {
+  width: 100%;
+}
+
+.cage-who {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.cage-side[data-side="them"] .cage-who {
+  flex-direction: row-reverse;
+}
+
+.cage-who > b {
   overflow: hidden;
-  font-size: calc(15px * var(--big));
-  font-weight: 800;
-  letter-spacing: 0.02em;
-  line-height: 1.15;
+  font-size: clamp(14px, 2.5cqw, 23px);
+  font-style: italic;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  line-height: 1.05;
   text-overflow: ellipsis;
   text-transform: uppercase;
   white-space: nowrap;
 }
 
-.cage-plate-lines > b > small {
+.cage-who > b > small {
   margin: 0 6px;
 }
 
-.cage-wind,
-.cage-guard {
-  position: relative;
-  display: block;
-  height: 8px;
-  overflow: hidden;
-  background: rgba(255, 255, 255, 0.13);
+/* (each time they've been put down) */
+.cage-downs {
+  display: flex;
+  gap: 3px;
 }
 
-.cage-wind > i,
+.cage-downs i {
+  width: 7px;
+  height: 7px;
+  background: var(--gold);
+  transform: rotate(45deg);
+}
+
+/* what their head's got left: emptying toward the edge of the picture, from the middle */
+.cage-life {
+  position: relative;
+  display: block;
+  height: clamp(11px, 2cqw, 18px);
+  overflow: hidden;
+  background: rgba(8, 10, 16, 0.72);
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.55), 0 3px 12px rgba(0, 0, 0, 0.5);
+  transform: skewX(-18deg);
+}
+
+.cage-side[data-side="them"] .cage-life {
+  transform: skewX(18deg);
+}
+
+.cage-life > i,
+.cage-part > span > i,
 .cage-guard > i {
   position: absolute;
   inset: 0;
-  transform-origin: 0 50%;
-}
-
-.cage-plate[data-side="them"] :is(.cage-wind, .cage-guard) > i {
   transform-origin: 100% 50%;
 }
 
-/* (what they've got left for the night, and what they've got just now) */
-.cage-wind > i[data-part="gas"] {
-  background: rgba(255, 255, 255, 0.26);
+.cage-side[data-side="them"] :is(.cage-life > i, .cage-part > span > i, .cage-guard > i) {
+  transform-origin: 0 50%;
 }
 
-.cage-wind > i[data-part="wind"] {
+/* (the most it'll come back to; what's only just gone; what there is; and along the foot of it, how near they are to going) */
+.cage-life > i[data-part="most"] {
+  background: repeating-linear-gradient(115deg, rgba(255, 255, 255, 0.2) 0 3px, rgba(255, 255, 255, 0.08) 3px 6px);
+}
+
+.cage-life > i[data-part="lag"] {
+  background: #ffffff;
+}
+
+.cage-life > i[data-part="head"] {
+  background: linear-gradient(180deg, var(--mine-2), var(--mine) 55%, color-mix(in srgb, var(--mine) 70%, #000));
+}
+
+.cage-life > i[data-part="daze"] {
+  top: auto;
+  height: 3px;
+  background: linear-gradient(90deg, #ffe45c, #ffffff);
+  transform: scaleX(0);
+}
+
+.cage-side[data-state="low"] .cage-life > i[data-part="head"] {
+  animation: cage-throb 0.5s ease-in-out infinite alternate;
+}
+
+.cage-side[data-state="rocked"] .cage-life {
+  box-shadow: 0 0 0 1.5px #ffe45c, 0 0 18px 2px rgba(255, 228, 92, 0.75);
+  animation: cage-throb 0.18s linear infinite alternate;
+}
+
+@keyframes cage-throb {
+  to {
+    filter: brightness(1.7);
+  }
+}
+
+/* their body, their legs and their wind: three small ones under it */
+.cage-rest {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.5fr;
+  gap: 8px;
+  padding: 0 6px;
+}
+
+.cage-side[data-side="them"] .cage-rest {
+  direction: rtl;
+}
+
+.cage-part {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.cage-part > small {
+  font-size: calc(9px * var(--big));
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  line-height: 1.2;
+  opacity: 0.8;
+  text-transform: uppercase;
+}
+
+.cage-part > span,
+.cage-guard {
+  position: relative;
+  display: block;
+  height: 5px;
+  overflow: hidden;
+  background: rgba(8, 10, 16, 0.7);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.22);
+}
+
+.cage-part > span > i {
+  background: #e6ebf5;
+}
+
+.cage-side:is([data-body="yes"]) .cage-part:nth-child(1) > span > i,
+.cage-side:is([data-legs="yes"]) .cage-part:nth-child(2) > span > i {
+  background: #ff7a2e;
+}
+
+.cage-side:is([data-body="yes"]) .cage-part:nth-child(1) > small,
+.cage-side:is([data-legs="yes"]) .cage-part:nth-child(2) > small {
+  color: #ff9a5c;
+  opacity: 1;
+}
+
+/* (what they've got left for the night, and what they've got just now) */
+.cage-part > span > i[data-part="gas"] {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+.cage-part > span > i[data-part="wind"] {
   background: linear-gradient(180deg, #ffe08a, var(--gold));
 }
 
-.cage-plate[data-low="yes"] .cage-wind > i[data-part="wind"] {
+.cage-side[data-puffed="yes"] .cage-part > span > i[data-part="wind"] {
   background: #e8472f;
 }
 
 .cage-guard {
   height: 3px;
+  margin: 0 6px;
   opacity: 0;
   transition: opacity 0.25s;
 }
 
-.cage-plate[data-guard="yes"] .cage-guard {
+.cage-side[data-guard="yes"] .cage-guard {
   opacity: 1;
 }
 
@@ -152,68 +240,152 @@
   background: #9fc3ff;
 }
 
-.cage-call {
-  position: absolute;
-  left: 0;
-  bottom: calc(100% + 5px);
-  margin: 0;
-  padding: 2px 9px;
-  background: var(--ink);
-  font-size: calc(13px * var(--big));
-  font-weight: 700;
+/* what they've just landed, and how many of them without one back */
+.cage-said {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-height: 1.6em;
+  padding: 0 6px;
+}
+
+.cage-side[data-side="them"] .cage-said {
+  flex-direction: row-reverse;
+}
+
+.cage-run {
+  color: var(--gold);
+  font-size: clamp(17px, 3.4cqw, 34px);
+  font-style: italic;
+  font-weight: 900;
+  line-height: 1;
+  text-transform: uppercase;
   white-space: nowrap;
 }
 
-.cage-plate[data-side="them"] .cage-call {
-  right: 0;
-  left: auto;
+.cage-call {
+  margin: 0;
+  font-size: clamp(12px, 1.7cqw, 16px);
+  font-style: italic;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  white-space: nowrap;
 }
 
-/* (over what the keys are, while that's there) */
-.cage-foot:has(.cage-hands) .cage-plate[data-side="you"] .cage-call {
-  bottom: calc(100% + 66px);
-}
-
-.cage-foot:has(.cage-hands) .cage-plate[data-side="them"] .cage-call {
-  bottom: calc(100% + 92px);
-}
-
-.cage-call:empty {
+.cage-call:empty,
+.cage-run:empty {
   display: none;
 }
 
 .cage-call[data-big="yes"] {
-  background: var(--gold);
-  color: #10141c;
+  color: var(--gold);
 }
 
 .cage-clock {
   display: grid;
   justify-items: center;
-  min-width: 92px;
-  padding: 4px 12px 5px;
+  min-width: 84px;
+  padding: 3px 12px 6px;
   box-sizing: border-box;
-  background: #ffffff;
-  color: #10141c;
+  background: rgba(8, 10, 16, 0.78);
+  box-shadow: inset 0 -3px 0 var(--gold);
 }
 
 .cage-clock small {
-  font-size: calc(10px * var(--big));
-  font-weight: 700;
-  letter-spacing: 0.06em;
+  font-size: calc(9.5px * var(--big));
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  opacity: 0.8;
   text-transform: uppercase;
   white-space: nowrap;
 }
 
 .cage-clock span {
-  font-size: calc(23px * var(--big));
-  font-weight: 800;
+  font-size: clamp(22px, 3.6cqw, 36px);
+  font-style: italic;
+  font-weight: 900;
   font-variant-numeric: tabular-nums;
-  line-height: 1.05;
+  line-height: 1;
 }
 
 .cage-clock span[data-low="yes"] {
-  color: var(--us);
+  color: #ff5a4f;
+}
+
+/* (a pip a round: the ones gone, and the one it is) */
+.cage-clock em {
+  display: flex;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.cage-clock em i {
+  width: 12px;
+  height: 3px;
+  background: rgba(255, 255, 255, 0.25);
+}
+
+.cage-clock em i[data-at="done"] {
+  background: rgba(255, 255, 255, 0.75);
+}
+
+.cage-clock em i[data-at="now"] {
+  background: var(--gold);
+}
+
+/* --- the big things, across the middle */
+.cage-shout {
+  position: absolute;
+  top: 24%;
+  left: 50%;
+  margin: 0;
+  font-size: clamp(20px, 4.2cqw, 48px);
+  font-style: italic;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  text-shadow: 0 0 22px rgba(0, 0, 0, 0.85), 0 3px 0 rgba(0, 0, 0, 0.6);
+  text-transform: uppercase;
+  white-space: nowrap;
+  transform: translateX(-50%) skewX(-10deg);
+}
+
+.cage-shout:empty {
+  display: none;
+}
+
+.cage-shout[data-tone="good"] {
+  color: var(--gold);
+}
+
+.cage-shout[data-tone="bad"] {
+  color: #ff5a4f;
+}
+
+/* --- something big's landed: on them, the whole picture for an instant; on you, in from the edges */
+.cage-flash {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background: radial-gradient(70% 70% at 50% 45%, rgba(255, 246, 225, 0.95), rgba(255, 246, 225, 0) 75%);
+  mix-blend-mode: screen;
+}
+
+.cage-flash[data-on="you"] {
+  background: radial-gradient(110% 100% at 50% 48%, rgba(255, 40, 50, 0) 45%, rgba(255, 40, 50, 0.95) 100%);
+  mix-blend-mode: normal;
+}
+
+/* --- what the keys do: along the foot of it */
+.cage-foot {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 34px;
+  display: grid;
+  justify-items: center;
+  transition: opacity 0.3s;
 }
 
 /* --- your bell's been rung: it closes in from the edges */
@@ -337,47 +509,6 @@
 .cage-warm-keys i[data-done="yes"] {
   background: var(--gold);
   border-color: var(--gold);
-}
-
-/* --- how hard their last one was: a touch, a good one, hard, huge */
-.cage-force {
-  position: absolute;
-  top: 5px;
-  right: 9px;
-  display: flex;
-  gap: 2px;
-  opacity: 0;
-  transition: opacity 0.35s;
-}
-
-.cage-plate[data-side="them"] .cage-force {
-  right: auto;
-  left: 9px;
-}
-
-.cage-force i {
-  width: 5px;
-  height: 11px;
-  background: rgba(255, 255, 255, 0.22);
-  transform: skewX(-14deg);
-}
-
-.cage-force:is([data-hard="1"], [data-hard="2"], [data-hard="3"], [data-hard="4"]) {
-  opacity: 1;
-  transition: none;
-}
-
-.cage-force[data-hard="1"] i:nth-child(-n + 1),
-.cage-force[data-hard="2"] i:nth-child(-n + 2) {
-  background: #ffffff;
-}
-
-.cage-force[data-hard="3"] i:nth-child(-n + 3) {
-  background: var(--gold);
-}
-
-.cage-force[data-hard="4"] i {
-  background: #ff4a2e;
 }
 
 .cage-hud kbd {
@@ -780,20 +911,16 @@
   font-family: var(--m-font);
 }
 
-:root[data-theme="modern"] .cage-hud :is(.cage-plate, .cage-clock, .cage-title, .cage-name, .cage-tape, .cage-warm, .cage-rise, .cage-between, .cage-wait) {
+:root[data-theme="modern"] .cage-hud :is(.cage-clock, .cage-title, .cage-name, .cage-tape, .cage-warm, .cage-rise, .cage-between, .cage-wait) {
   border-radius: 9px;
   overflow: hidden;
 }
 
-:root[data-theme="modern"] .cage-hud .cage-plate {
-  overflow: visible;
-}
-
-:root[data-theme="modern"] .cage-hud :is(.cage-call, .cage-cards li, .cage-belt, .cage-hold li, .cage-hits > *) {
+:root[data-theme="modern"] .cage-hud :is(.cage-cards li, .cage-belt, .cage-hold li, .cage-hits > *) {
   border-radius: 6px;
 }
 
-:root[data-theme="modern"] .cage-hud :is(.cage-wind, .cage-guard, .cage-rise > span) {
+:root[data-theme="modern"] .cage-hud .cage-rise > span {
   border-radius: 5px;
 }
 
@@ -819,50 +946,23 @@
 
 /* --- a small window: all of it smaller, and what's only nice to have goes */
 @container campus-hud (max-width: 820px) {
-  .cage-plate {
-    width: min(100%, 205px);
-  }
-
-  .cage-plate-lines > b {
-    font-size: calc(13px * var(--big));
-  }
-
   .cage-hands {
     font-size: calc(10.5px * var(--big));
+  }
+
+  .cage-top {
+    gap: 8px;
   }
 }
 
 @container campus-hud (max-height: 480px) {
   .cage-foot {
-    gap: 5px;
     bottom: 30px;
   }
 
-  .cage-figure {
-    width: 23px;
-    height: 41px;
-  }
-
-  .cage-plate {
-    padding-top: 3px;
-    padding-bottom: 3px;
-  }
-
-  .cage-plate-lines {
-    gap: 3px;
-  }
-
-  .cage-wind {
-    height: 6px;
-  }
-
   .cage-clock {
-    min-width: 76px;
-    padding: 2px 9px 3px;
-  }
-
-  .cage-clock span {
-    font-size: calc(18px * var(--big));
+    min-width: 70px;
+    padding: 2px 9px 4px;
   }
 
   .cage-tape {
@@ -896,6 +996,11 @@
   .cage-final[data-judged="yes"] .cage-numbers {
     display: none;
   }
+}
+
+/* (the place's name goes: it's a fight) */
+.campus-place:has(~ .cage-hud:is([data-phase="fight"], [data-phase="count"], [data-phase="stopped"])) {
+  display: none;
 }
 
 /* (narrower still: the place's name goes, so that all the buttons are on the one line, over their heads and not across them) */

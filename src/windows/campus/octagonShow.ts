@@ -45,7 +45,7 @@ export const show = { view: 'sweep' as View, /** seconds it's been up */ t: 0, /
 /** The fight's own camera: its angle of view (°), and half of what it shows from top to bottom at the nearest it comes (m) */
 export const FOV = 36;
 const TAN = Math.tan((FOV * Math.PI) / 360);
-export const TIGHT = 1.2;
+export const TIGHT = 1.1;
 /** Head to foot, with a bit over (m) */
 const TALL = 1.86;
 /** …or as near as leaves the whole of them clear of what's written along the top and the foot of it */
@@ -175,7 +175,7 @@ export function fightShot(): Shot {
   const sway = still ? 0 : 0.012;
   const [n1, n2] = [Math.sin(eye.t * 0.83) + 0.5 * Math.sin(eye.t * 1.9 + 1), Math.sin(eye.t * 0.61 + 2) + 0.5 * Math.sin(eye.t * 1.43)];
   // (their feet just clear of the names and the bars, however far off it is: the nearer of the two's are the lowest)
-  const high = 1.32 + 0.16 * (half - TIGHT) + n2 * sway * 0.6;
+  const high = 1.08 + 0.16 * (half - TIGHT) + n2 * sway * 0.6;
   const foot = 1 - 2 * underfoot() - 0.03;
   const [you, them] = fight.fighters;
   const [p, q] = [spot(you), spot(them)];
@@ -400,7 +400,7 @@ function stepSlow(dt: number) {
 
 /** What's made of one by how hard it was, 0 … 3 (octagonRules.ts's `hardness`): how far the lens goes in at it, how much the picture jumps, and how long
     it's all but stopped for as it lands, at what rate, and getting going again (s) */
-const FELT = { lens: [0, 0.03, 0.1, 0.21], jump: [0, 0.07, 0.26, 0.58], stop: [0, 0, 0.032, 0.06], rate: [1, 1, 0.22, 0.1], back: [0, 0, 0.09, 0.2] } as const;
+const FELT = { lens: [0, 0.05, 0.13, 0.24], jump: [0.03, 0.1, 0.3, 0.62], stop: [0, 0.02, 0.045, 0.08], rate: [1, 0.3, 0.18, 0.08], back: [0, 0.05, 0.1, 0.22] } as const;
 
 const on = { going: false, fell: null as { at: number; who: Who } | null, phase: null as typeof fight.phase | null, t: 0, said: 0, from: null as Shot | null, over: 0, last: null as Shot | null, punch: 0, begun: -1 };
 

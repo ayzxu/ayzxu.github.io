@@ -137,6 +137,7 @@ import { Octagon } from './OctagonScene';
 import { OctagonCast } from './OctagonCast';
 import { OctagonStep } from './OctagonStep';
 import { fight as cageFight } from './octagonState';
+import { houseLights, stepHouse } from './octagonHouse';
 import { CAGE, nearCage } from './octagon';
 import { contest, subscribeContest } from './contest';
 import { stands } from './stands';
@@ -641,6 +642,8 @@ export function Atmosphere({ modern, still, graphics, season, climate, quality, 
     const l = lightingFor(modern ? graphics.time : 'afternoon', season);
     return climate === 'bay' && modern ? bayLight(l, graphics.time) : l;
   }, [modern, graphics.time, season, climate]);
+  /** (a fight's at night, whatever the time is: octagonHouse.ts) */
+  const show = useMemo(() => lightingFor('night', season), [season]);
   const sky = useMemo(() => softSky(20000), []);
   // the night's moonlight comes from wherever the Moon really is, when it's up
   const presetLight = useMemo(() => target.light.clone(), [target]);
@@ -721,7 +724,7 @@ export function Atmosphere({ modern, still, graphics, season, climate, quality, 
     const l = light.current;
     if (!l) return;
     target.light.copy(modern && graphics.time === 'night' && SKY_NOW.moonUp ? SKY_NOW.moonlight : presetLight);
-    easeLighting(l, target, 1 - Math.exp(-Math.min(delta, 0.1) * 2.4));
+    easeLighting(l, modern && cageFight.on ? show : target, 1 - Math.exp(-Math.min(delta, 0.1) * 2.4));
     SNOW.amount.value = l.snow;
     SNOW.colour.value.set(modern ? '#f2f5f9' : '#f4f4f4');
 
@@ -805,6 +808,7 @@ export function Atmosphere({ modern, still, graphics, season, climate, quality, 
       scene.environmentIntensity = 0.75;
       if (fog) [fog.near, fog.far] = [400, 900];
     }
+    if (stepHouse(Math.min(delta, 0.1), modern) > 0) houseLights({ sun: d, hemi: h, fog, gl, scene, camera, focus, bright: brightnessScale(graphics.brightness) });
 
   }, -1);
 
