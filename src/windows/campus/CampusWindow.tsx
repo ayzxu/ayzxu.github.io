@@ -58,6 +58,7 @@ import { sim } from './sim';
 import { HardToggle } from './HardToggle';
 import { snowOut } from './snowy';
 import { askDodge } from './brawl';
+import { askLock } from './lockOn';
 import { squared, subscribeSquared } from './scrapList';
 import { hardVersion, isHard, levelOf, nextLevel, setHard, setLevel, subscribeHard } from './hardMode';
 import { courtNear, endMatch, match, matchInput, rematch, startMatch, subscribeMatch } from './hoopsGame';
@@ -2243,7 +2244,8 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: Win
         }
       } else if (e.button === 2 && tennis.on) tennisInput.q = true;
       else if (e.button === 2 && (volley.on || spike.on)) lawnInput.alt = true;
-      else if (e.button === 2 && s.mode === 'walk' && !inGame) askDodge();
+      // (on foot: the view locked on to somebody, or let go of them, lockOn.ts)
+      else if (e.button === 2 && s.mode === 'walk' && !inGame) askLock();
       return;
     }
     if ((e.target as HTMLElement).tagName !== 'CANVAS') return;
@@ -2411,7 +2413,7 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: Win
             nearCar && race === 'off' && !inGame ? 'E take the car' : nearWheel && race === 'off' && !inGame && !toppling ? 'E ride the Ferris wheel' : '',
             nearPark && !nearCar && race === 'off' && !inGame ? 'E get on a skateboard' : '',
             jetOn && !inGame ? 'Shift in the air to glide' : '',
-            facedOff && !inGame ? 'Q dodge' : '',
+            facedOff && !inGame ? 'Q dodge · Right click lock on' : '',
             inGame ? 'B leave the game' : nearCourt === 'hoops' && race === 'off' && !nearChess ? 'C dunk contest' : '',
             !inGame && nearCourt && race === 'off' ? `B play ${COURT_NAME[nearCourt]}${onHard} · ${xDoes}${hasLine(nearCourt) ? ` · N got next` : ''}` : '',
             nearRing && !nearCourt && !inGame && race === 'off' ? `B fight in the octagon${isHard('fight') ? ' on hard' : ''} · X hard mode ${isHard('fight') ? 'off' : 'on'}` : '',

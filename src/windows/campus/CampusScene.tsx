@@ -165,6 +165,8 @@ import { armsLength, brawl, brawlPush, dazed, pull, squaredUp, stepBrawl, upNext
 import { BrawlFx } from './BrawlFx';
 import { HadoFx } from './HadoFx';
 import { KameFx } from './KameFx';
+import { LockDot } from './LockDot';
+import { dropLock, lock, stepLock, wayTo } from './lockOn';
 import { kameKick, showKame } from './kame';
 import { DustFx } from './DustFx';
 import { CraterFx } from './CraterFx';
@@ -431,6 +433,7 @@ export default function CampusScene({
         <LadderFx />
         <HadoFx />
         <KameFx player={player} />
+        <LockDot modern={modern} />
         <DustFx light={light} />
         <CraterFx light={light} still={reducedMotion} />
         <Trial />
@@ -2022,7 +2025,8 @@ function Runner({
     // (in your own eyes you're facing the way you're looking, whichever way you're going: your legs see to that)
     const fighting = brawl.on || brawl.hurt.t < 0.6 || fight.showing;
     // (on the volleyball court, they've feet of their own: lawnBody.ts)
-    if (ownEyes.current && !(arena.on && arena.steps)) stepStance(stance, s.facing, s.vx, s.vz, s.airborne || (fighting && !running(s)), dt);
+    // (and locked on to somebody, seen from behind: sideways and backwards, facing them, the same)
+    if ((ownEyes.current || (lock.on && s.mode === 'walk' && !arena.on && !s.thrown && !s.swim)) && !(arena.on && arena.steps)) stepStance(stance, s.facing, s.vx, s.vz, s.airborne || (fighting && !running(s)), dt);
     else Object.assign(stance, { turn: 0, rate: 0, step: -1, back: false, fresh: true });
     anim.current.back = stance.back;
     rig.root.rotation.set(0, s.facing + Math.PI + stance.turn * WITH, 0);
@@ -2988,6 +2992,8 @@ function Walker({ player, graphics, spec: garageSpec, reducedMotion, onPlace, on
       }
     }
     if (photo.on) {
+      // (and nobody's picked out in a photograph)
+      dropLock();
       flyPhoto(s, cam, Math.min(delta, 0.1), graphics.distance);
       flowCamera(over.current, cam, 'photo', 0, { cut: true, fits: () => true });
       return;
@@ -3001,7 +3007,11 @@ function Walker({ player, graphics, spec: garageSpec, reducedMotion, onPlace, on
     s.lookIdle = s.lookDX || s.lookDY ? 0 : s.lookIdle + dt;
     s.throwT += dt;
     brawl.real = eyes;
-    stepBrawl(s, dt, s.mode === 'walk' && !arena.on && !s.seat && !s.swim && !s.thrown && !s.glide.on && !topple.on && !aboard() && !photo.on && fieldGoal.phase === 'off');
+    // (on foot, and free to fight: and to keep the view on somebody, lockOn.ts)
+    const canFight = s.mode === 'walk' && !arena.on && !s.seat && !s.swim && !s.thrown && !s.glide.on && !topple.on && !aboard() && !photo.on && fieldGoal.phase === 'off';
+    stepBrawl(s, dt, canFight);
+    // (nor with the garage or the closet open, which have the view to themselves)
+    if (!canFight || s.showroom || dressingNow(s)) dropLock();
     /** degrees to widen the view by, for speed */
     let kick = 0;
     // the wings fold away off your feet, or with the jetpack off
@@ -3169,7 +3179,8 @@ function Walker({ player, graphics, spec: garageSpec, reducedMotion, onPlace, on
           s.pitch = -0.3;
         }
         arena.poseT += dt;
-      } else {
+      } else if (!stepLock(s, -s.lookDX * LOOK, real, eyes, canFight)) {
+        // (locked on to somebody, the view's kept on them; a flick of the mouse is the next one over: lockOn.ts)
         s.yaw -= s.lookDX * LOOK;
         s.pitch = THREE.MathUtils.clamp(s.pitch - s.lookDY * LOOK, eyes ? DOWN : -1.1, eyes ? 1.25 : 0.5);
       }
@@ -3370,6 +3381,8 @@ function Walker({ player, graphics, spec: garageSpec, reducedMotion, onPlace, on
       } else if (eyes && over.current.key === 'walk eyes' && !over.current.on) s.facing = s.yaw;
       // (round to them as smoothly as anything else)
       else if ((brawl.on || dazed() || dodging()) && !thrown) turnTo(brawl.face, 17, 260);
+      // (locked on to them, you're square to them whichever way you go: round them, or back from them)
+      else if (lock.on && !thrown && !s.airborne) turnTo(wayTo(s, lock.on), 16);
       else if (eyes || s.throwT < 0.3) turnTo(s.yaw, 18);
       else if (s.airborne) {
         if (s.speed > 0.35) turnTo(Math.atan2(-s.vx, -s.vz), 11);

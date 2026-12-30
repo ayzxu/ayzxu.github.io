@@ -21,6 +21,7 @@ import { inPalm, othersThrows, yourHand } from './contact';
 import { yourself } from './yourself';
 import { snowOut } from './snowy';
 import { askBlow } from './brawl';
+import { aimAt, lock } from './lockOn';
 
 const BALLS = 24;
 /** A snowball still in your hand (its age till it's let go of) */
@@ -30,6 +31,15 @@ const RELEASE = THROW_RELEASE;
 const SPLATS = 48;
 const SPEED = 23;
 const GRAVITY = 13;
+
+/** A throw from `p` that comes down on somebody's chest: straight at them, and up by as much as it'll drop on the way */
+function atThem(p: THREE.Vector3, v: THREE.Vector3, w: Person) {
+  const dx = w.x - p.x;
+  const dz = w.z - p.z;
+  const d = Math.max(0.5, Math.hypot(dx, dz));
+  const t = d / SPEED;
+  v.set((dx / d) * SPEED, (aimAt(w) - p.y) / t + 0.5 * GRAVITY * t, (dz / d) * SPEED);
+}
 const COOLDOWN = 0.26;
 /** seconds a splat lasts, and how long it takes to melt at the end */
 const MELT_AT = 9;
@@ -172,6 +182,8 @@ export function Snowballs({ player }: { player: React.RefObject<PlayerState> }) 
       if (b.age === HELD) {
         if (handNow) b.p.set(yourHand.x, yourHand.y, yourHand.z);
         if (s.throwT >= RELEASE || !handNow) {
+          // (locked on to somebody: at them, from where the hand's got to, and not at the middle of a view that's looking down past you)
+          if (lock.on) atThem(b.p, b.v, lock.on);
           // (thrown from where the hand is, the same speed and aim; and on everyone else's page: yourself.ts)
           b.age = 0;
           const t = yourself.threw;
