@@ -533,6 +533,8 @@ export function bob(f: Feet, size: number): number {
 
 /* --- One way of moving into the next ------------------------------------------------------------ */
 
+/** As far as a joint's ever really told to go at once (rad): further than that, it's the same place, said a turn off */
+const WHOLE_TURN = Math.PI * 1.5;
 /** The most of its speed an angle keeps when it's told to be somewhere else (rad/s) */
 const FLING = 7;
 
@@ -607,8 +609,10 @@ export class Carry {
         // (a limb's still going, not flung)
         offV[i] += clamp(r, -FLING, FLING);
         rate[i] = prev[i] = 0;
-        // (an offset that's grown a whole turn is no offset)
-        if (Math.abs(off[i]) > Math.PI) off[i] = wrap(off[i]);
+        // (an offset that's grown a whole turn is no offset. But only a whole one, near enough: an arm that's
+        // straight up and told to be back behind you has more than half a turn to go, and it's down past your
+        // side it goes, not on over the back of your head)
+        if (Math.abs(off[i]) > WHOLE_TURN) off[i] = wrap(off[i]);
       } else {
         prev[i] = rate[i];
         rate[i] = (to[i] - told[i]) / dt;

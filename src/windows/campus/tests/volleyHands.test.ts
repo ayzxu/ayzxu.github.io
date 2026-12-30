@@ -9,12 +9,12 @@ import '../venues';
 import { arena } from '../arena';
 import { balls } from '../ballPhysics';
 import { clearTouches, platform, strikeOf } from '../contact';
-import { people, stepCrowd } from '../crowdSim';
+import { Act, people, stepCrowd } from '../crowdSim';
 import { stepHoopers } from '../hoopers';
 import { lawnCourts } from '../lawn';
 import { initialPlayer } from '../runner';
 import { sim } from '../sim';
-import { endVolley, joinVolley, rematchVolley, startVolley, stepVolley, volley, volleyInside, volleyKeep, volleyStats } from '../volleyGame';
+import { endVolley, joinVolley, rematchVolley, startVolley, stepVolley, volley, volleyInside, volleyKeep, volleyStats, type LawnYou } from '../volleyGame';
 import { SoftBall } from '../softBall';
 import { GIVE, SOONEST, arrive, goWith, legsOnly, onBall, whenToMeet, type Off } from '../volleyTouch';
 import { groundAt } from '../world';
@@ -344,5 +344,79 @@ describe('the instant it is in them', () => {
       const off = (y - 1.2) * uz - z * uy;
       expect(off).toBeCloseTo(0.14, 6);
     }
+  });
+});
+
+describe('up at the net to block', () => {
+  const DT = 1 / 60;
+  const NOBODY: LawnYou = { x: 0, y: 0, z: 0, vx: 0, vz: 0, up: 0, airborne: false, facing: 0, hit: false, alt: false, hitHeld: false, aimX: 0, aimY: 0 };
+
+  it('your arms go up and come down: never round, whatever becomes of the ball and whenever you press', () => {
+    // It once came up off your hands onto your own side, and on the way down you wound up to hit it: from straight
+    // up, the arms went on over the back of your head and all the way round. And one that went by you was passed, or
+    // set, from behind your back.
+    let touched = 0;
+    for (const q of [null, 16, 26, 42]) {
+      for (const off of [0, 0.7]) {
+        for (const speed of [-9, -14, -20]) {
+          for (const rel of [8, 14, 20]) {
+            const what = `Q at ${q}, ${off} m off you, at ${speed} m/s, ${rel} frames after you're up`;
+            seedRandom(7);
+            people.length = 0;
+            balls.length = 0;
+            clearTouches();
+            joinVolley();
+            const c = lawnCourts().volley!;
+            startVolley(c.x - c.ux * 6, c.z - c.uz * 6);
+            arena.cut = false;
+            const fig = yourFigure();
+            const [x, z] = volleyInside.world(-0.5, 0);
+            const y0 = groundAt(x, z);
+            let [up, vy, air, facing] = [0, 0, false, arena.yaw];
+            // (theirs, up on their side for their third; then hit at you, or by you)
+            volleyInside.place(2.5, 0, 3.4, 0, 0, 5, 2, 2);
+            let last: number[] | null = null;
+            const t0 = volleyStats.yourTouches;
+            for (let f = 0; f < 100 && volley.phase === 'rally'; f++) {
+              for (const w of volleyInside.players()) if (w) w.react = Act.Stagger;
+              if (f === 20) [vy, air] = [arena.jump, true];
+              if (air) {
+                up += vy * DT;
+                vy -= 20 * DT;
+                if (up <= 0) [up, vy, air] = [0, 0, false];
+              }
+              if (f === 20 + rel) volleyInside.place(1.2, off, 3.0, speed, 0, -2, 2, 3);
+              const me: LawnYou = { ...NOBODY, x, z, y: y0 + up, up, airborne: air, facing, alt: f === q };
+              arena.poseT += DT;
+              // (a sixtieth gone by, for hands that let go of where they were on the scene's own clock)
+              arena.touch.at -= 1000 * DT;
+              stepVolley(DT, me);
+              // (turned as the scene turns you)
+              if (arena.face !== null) facing += Math.atan2(Math.sin(arena.face - facing), Math.cos(arena.face - facing)) * Math.min(1, DT * 13);
+              fig.draw(me, DT);
+              const now = [fig.rig.shoulder[0].rotation.x, fig.rig.shoulder[1].rotation.x];
+              if (air && f > 20) {
+                // (no winding up to hit it, nor arms put out under it, up there)
+                expect(arena.pose, `${what}, frame ${f}`).not.toBe('spike');
+                expect(arena.pose, `${what}, frame ${f}`).not.toBe('bump');
+              }
+              for (const [i, a] of now.entries()) {
+                // (between straight up and a little way back: not on over, and not said a turn off)
+                expect(a, `${what}, frame ${f}`).toBeGreaterThan(-3.4);
+                expect(a, `${what}, frame ${f}`).toBeLessThan(1.5);
+                if (last) expect(Math.abs(a - last[i]), `${what}, frame ${f}`).toBeLessThan(1.5);
+              }
+              last = now;
+            }
+            touched += volleyStats.yourTouches - t0;
+            fig.dispose();
+            endVolley();
+            restoreRandom();
+          }
+        }
+      }
+    }
+    // (and some of those you got your hands to)
+    expect(touched).toBeGreaterThan(4);
   });
 });

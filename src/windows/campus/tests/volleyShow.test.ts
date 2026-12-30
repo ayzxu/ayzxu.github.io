@@ -133,6 +133,27 @@ describe('feet', () => {
     }
     expect(c.shown[0]).toBeCloseTo(to[0], 1);
   });
+
+  it('an arm that’s straight up, told to be back behind you, comes down past your side: not on over the back of your head', () => {
+    const c = new Carry(1);
+    const to = new Float64Array(1);
+    to[0] = -2.6;
+    for (let k = 0; k < 10; k++) c.step(to, DT, k === 0);
+    to[0] = 1.25;
+    let [least, most] = [0, 0];
+    for (let k = 0; k < 90; k++) {
+      c.step(to, DT, k === 0);
+      least = Math.min(least, c.shown[0]);
+      most = Math.max(most, c.shown[0]);
+    }
+    expect(least).toBeGreaterThan(-2.75);
+    expect(most).toBeLessThan(1.6);
+    expect(c.shown[0]).toBeCloseTo(1.25, 1);
+    // (but the same place, said a whole turn off, is the same place: nothing moves)
+    to[0] = 1.25 - Math.PI * 2;
+    c.step(to, DT, true);
+    expect(Math.abs(c.shown[0] - to[0])).toBeLessThan(0.05);
+  });
 });
 
 /** You, as the scene moves you: at the keys (`go`, m/s in the frame), jumping, kept in, pulled to the ring */
