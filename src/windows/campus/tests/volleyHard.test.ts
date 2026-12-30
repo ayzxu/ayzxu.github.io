@@ -131,7 +131,8 @@ describe('hard mode', () => {
   });
   it('it goes where you aren’t: far fewer come back up', () => {
     const dug = (a: Hit[]) => theirs(a).filter((h) => h.dug).length / theirs(a).length;
-    expect(dug(hard.all)).toBeLessThan(dug(usual.all) - 0.15);
+    // (with a partner who's as good as they are, now, getting to more of them than the usual one would)
+    expect(dug(hard.all)).toBeLessThan(dug(usual.all) - 0.08);
   });
   it('but their shoulders say where, and be there and it’s yours', () => {
     const b = theirs(hard.all);

@@ -14,7 +14,7 @@ import { restoreRandom, seedRandom } from './seeded';
 import { afterFrame, botFrame, makeBot } from './volleyBot';
 
 /** (`each`: every frame of it, you as you're stood; `reads`: it goes by whoever's about to hit it) */
-export function playVolley(seed: number, smart: boolean, each?: (you: LawnYou, dt: number) => void, reads = false, how: { blocks?: 0 | 1 | 2 | 3 | 4; hammers?: boolean; slips?: number; sees?: number } = {}): { us: number; them: number; beat: typeof volley.beat } {
+export function playVolley(seed: number, smart: boolean, each?: (you: LawnYou, dt: number) => void, reads = false, how: { blocks?: 0 | 1 | 2 | 3 | 4; hammers?: boolean; slips?: number; sees?: number; masher?: boolean } = {}): { us: number; them: number; beat: typeof volley.beat } {
   seedRandom(seed);
   people.length = balls.length = 0;
   clearTouches();
@@ -24,7 +24,7 @@ export function playVolley(seed: number, smart: boolean, each?: (you: LawnYou, d
   const s = initialPlayer();
   Object.assign(s, { x: x0, z: z0, y: groundAt(x0, z0) });
   startVolley(x0, z0);
-  const bot = makeBot(x0, z0, seed, smart);
+  const bot = makeBot(x0, z0, seed, smart, how.masher ?? false);
   bot.commits = true;
   bot.reads = reads;
   bot.blocks = how.blocks ?? 0;

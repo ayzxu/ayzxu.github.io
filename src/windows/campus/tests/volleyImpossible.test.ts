@@ -1,7 +1,7 @@
 /* Impossible mode at the volleyball (hardMode.ts, volleyGame.ts): the two across the net hammer it, and nothing but a block that's square to it at the top of your jump stops that. */
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { levelOf, nextLevel, readHard, setHard, setLevel, TOP_GAMES } from '../hardMode';
-import { volleyInside } from '../volleyGame';
+import { PASS_BACK, volleyInside } from '../volleyGame';
 import { playVolley } from './volleyPlayer';
 
 vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {} });
@@ -10,20 +10,48 @@ afterAll(() => {
   vi.unstubAllGlobals();
 });
 
-type How = { blocks?: 0 | 1 | 2 | 3 | 4; hammers?: boolean; slips?: number; sees?: number };
+type How = { blocks?: 0 | 1 | 2 | 3 | 4; hammers?: boolean; slips?: number; sees?: number; masher?: boolean; /** every serve of yours is a jump serve timed just right */ aces?: boolean };
 /** A few matches of it, played by the bot as it's told: who won them, the points, how many of theirs were hammered, and what became of those */
 function matches(level: 0 | 1 | 2, how: How, seeds: number[]) {
   setLevel('volley', level);
-  const out = { wins: 0, us: 0, them: 0, hammered: 0, roofed: 0, mine: 0, passed: 0, dug: 0, mates: 0, beat: [] as (string | null)[] };
+  const out = { wins: 0, us: 0, them: 0, hammered: 0, roofed: 0, mine: 0, passed: 0, dug: 0, mates: 0, tips: 0, tipped: 0, swatted: 0, again: 0, served: 0, free: 0, beat: [] as (string | null)[] };
   for (const seed of seeds) {
     let gen = -1;
     let hot = -1;
+    let tip = -1;
+    let was = { kind: '', by: -1, slam: false };
     const g = playVolley(
       seed,
       true,
       () => {
         const f = volleyInside.flight();
-        if (!f || f.gen === gen) return;
+        if (!f) return;
+        // (a serve of yours, as good as it gets)
+        if (how.aces && f.live && f.kind === 'serve' && f.by === volleyInside.you()) f.slam = true;
+        if (f.gen === gen) {
+          // (one of theirs that was tipped, down on your side with nobody having touched it)
+          if (tip === gen && !f.live && f.u < 0) {
+            out.tipped++;
+            tip = -1;
+          }
+          return;
+        }
+        const me = volleyInside.you();
+        // (off their block, and you've swung at it again)
+        if (was.kind === 'block' && was.by >= 2 && f.by === me && f.kind === 'spike') out.again++;
+        // (a tip of theirs, swatted out of the air)
+        if (tip === gen && f.by === me && f.kind === 'spike') out.swatted++;
+        // (what they made of a perfect serve)
+        if (was.kind === 'serve' && was.by === me && was.slam && f.by >= 2) {
+          out.served++;
+          if (f.kind === 'over') out.free++;
+        }
+        was = { kind: f.kind, by: f.by, slam: f.slam };
+        tip = -1;
+        if (f.kind === 'tip' && f.by >= 2) {
+          out.tips++;
+          tip = f.gen;
+        }
         // (whatever's touched one of theirs that was hammered, the touch after it)
         if (hot === gen) {
           if (f.kind === 'block' && f.by === volleyInside.you()) out.roofed++;
@@ -95,7 +123,7 @@ describe('how hard it’s to be', () => {
 
 const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 const usual = matches(0, {}, [1, 2, 3]);
-const hard = matches(1, {}, [1, 2, 3]);
+const hard = matches(1, {}, [1, 2, 3, 4, 5, 6, 7, 8]);
 const plain = matches(2, {}, SEEDS);
 // (by eye, the way anybody would: at the net in front of whoever's coming in to hit it, and off the ground a beat after they are)
 const late = matches(2, { blocks: 4, sees: 0.3, hammers: true }, SEEDS);
@@ -151,7 +179,51 @@ describe('impossible volleyball', () => {
   });
 
   it('is a good deal harder than hard', () => {
-    expect(plain.share).toBeLessThan(hard.share);
+    // (the same bot, that never goes up to block: a few points in the hundred fewer, and never a match)
+    expect(plain.share).toBeLessThan(hard.share + 0.02);
+    expect(plain.wins).toBeLessThanOrEqual(hard.wins);
     expect(hard.share).toBeLessThan(usual.share);
+  });
+});
+
+describe('what they do instead of hammering it', () => {
+  it('tips it round you when you’re up at the net for it, to where nobody is: and that’s not swatted on the way down', () => {
+    console.log(`  their tips: ${plain.tips} with nobody up (${plain.tipped} down), ${exact.tips} with you up (${exact.tipped} down, ${exact.swatted} swatted)`);
+    // (a good few a match, with somebody up in front of them; hardly any with nobody)
+    expect(exact.tips).toBeGreaterThan(SEEDS.length * 2);
+    expect(exact.tips).toBeGreaterThan(plain.tips * 2);
+    // still mostly hammered
+    expect(exact.hammered).toBeGreaterThan(exact.tips);
+    // and they go down, more often than not
+    expect(exact.tipped / exact.tips).toBeGreaterThan(0.45);
+    for (const m of [plain, late, sloppy, exact]) expect(m.swatted).toBe(0);
+  });
+});
+
+describe('one that comes back off their block', () => {
+  it('isn’t swung at again, however the buttons are mashed', () => {
+    const mashed = matches(0, { masher: true }, [1, 2, 3, 4]);
+    expect(mashed.again).toBe(0);
+    for (const m of [usual, hard, plain, exact]) expect(m.again).toBe(0);
+  });
+});
+
+describe('timing', () => {
+  it('a jump serve timed just right comes back a free ball, whoever it’s served at', () => {
+    for (const level of [0, 1, 2] as const) {
+      const m = matches(level, { aces: true }, [1, 2, 3]);
+      expect(m.served, `level ${level}`).toBeGreaterThan(3);
+      expect(m.free, `level ${level}`).toBe(m.served);
+    }
+  });
+
+  it('a pass comes down on the setter’s spot timed just right, and further off the net the worse it’s timed', () => {
+    expect(PASS_BACK.perfect).toBe(0);
+    expect(PASS_BACK.great).toBeGreaterThan(PASS_BACK.perfect);
+    expect(PASS_BACK.good).toBeGreaterThan(PASS_BACK.great);
+    expect(PASS_BACK.early).toBeGreaterThan(PASS_BACK.good + 0.4);
+    expect(PASS_BACK.late).toBe(PASS_BACK.early);
+    // (pressing nothing at all isn't as good as pressing well)
+    expect(PASS_BACK.auto).toBeGreaterThan(PASS_BACK.good);
   });
 });

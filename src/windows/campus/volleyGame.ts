@@ -478,6 +478,15 @@ const FLINGS = 0.08;
     fall it keeps off the grass (and the most it goes up at, m/s), how slow the world goes as it's struck, for
     how long (real seconds), and how much less often it's dug or stuffed */
 const PERFECT = 0.9;
+/** Presses nearer together than this (s) are mashing, three of them and more: the touch that comes of it is as poor as a mistimed one, and a bit */
+const MASH = 0.4;
+const MASHED = 1.3;
+/** How far off the net your pass comes down for how well it was timed (m further back than where the setter wants it):
+    on the spot, timed just right; a step off, near enough; and well off the net, early or late or not pressed for at all,
+    where the set to you is from further away and not what it'd have been */
+export const PASS_BACK = { perfect: 0, great: 0.1, good: 0.3, early: 0.9, late: 0.9, auto: 0.7 } as const;
+/** …and how much wider a set goes for every metre further off the net than that it's made from (m) */
+const OFF_NET = 0.3;
 const SLAM_SPEED = 30;
 const SLAM_BOUNCE = 0.64;
 const SLAM_UP = 9;
@@ -501,6 +510,8 @@ const ACE_SLAM = 0.8;
 const MATE_SLAM = 0;
 /** and how often they dig one you've roofed */
 const ACE_ROOF = 0.6;
+/** How often one that's stuffed straight back down at them is got up, by the usual four and by the good ones: seldom. It's on them before they've seen it */
+const STUFF_DIG = [0.16, 0.24] as const;
 /** To block one of theirs that's hammered (impossible mode): how square to it your hands have to be (1 dead in
     front of it, 0 off their edge: this is a hand's breadth either way), and how far off the grass you have to be (m: all but the top of your jump) */
 const BLOCK_SQUARE = 0.6;
@@ -509,6 +520,10 @@ const BLOCK_HIGH = 0.8;
 const HAMMER_H = 2.6;
 const HAMMER_U = 2.4;
 const HAMMER_WIDE = 0.12;
+/** and how often they tip it instead, in impossible mode: with somebody up at the net in front of them, and with nobody */
+const TIPS = [0.3, 0.04] as const;
+/** …where there's a place for it nobody will be within this far of (m) */
+const TIP_OPEN = 0.35;
 const SLAM_STUFF = 0.4;
 /** the setter's spot off the net, and the hitter's */
 const SET_SPOT = 1.6;
@@ -694,6 +709,11 @@ const S = {
   slamT: -1,
   /** the ball (its `gen`) that's gone through your hands at the net, so it's only said once */
   through: -1,
+  /** when you last pressed for a touch, and how many presses on end that makes, each hard on the last */
+  tapAt: -9,
+  mash: 0,
+  /** you've gone up to block one of theirs, and aren't down yet */
+  wentUp: false,
   slowed: -1,
   /** how long you've been running flat out for (s) */
   ran: 0,
@@ -1638,6 +1658,11 @@ export function stepVolley(dt: number, you: LawnYou) {
     S.youY = you.y;
     if (you.hit) S.press = { alt: false, t: 0 };
     if (you.alt) S.press = { alt: true, t: 0 };
+    // (mashing it: one press after another with nothing under way. A touch made like that isn't timed, it's hoped for)
+    if ((you.hit || you.alt) && !S.meet && S.swingAt < 0) {
+      S.mash = S.clock - S.tapAt < MASH ? S.mash + 1 : 0;
+      S.tapAt = S.clock;
+    }
     if (down || (S.press && (S.press.t += dt) > BUFFER)) S.press = null;
     // (the ball's dead before your arm got to it)
     if (S.swingAt >= 0 && !f.live && !S.toss) {
@@ -1677,6 +1702,9 @@ export function stepVolley(dt: number, you: LawnYou) {
       S.atNet = volley.on && me.airborne && S.dive <= 0 && S.yu > -1.4;
       // (not the end of a swing: that's through first)
       S.youBlock = S.atNet && !!S.press && !(arena.pose === 'spike' && S.myT < SWUNG);
+      // (up to block one of theirs, this jump: see stepYou)
+      if (!me.airborne) S.wentUp = false;
+      else if (S.youBlock && S.lastTeam === 1) S.wentUp = true;
       stepFlight(dt);
       if (volley.phase !== 'rally') {
         // (down: nobody stops dead for it. The ball's been moved on already this frame)
@@ -3692,7 +3720,7 @@ function replan() {
     if (dive) miss = false;
     if (kind === 'pass' && hard) {
       // (one that's been roofed is on them before they've seen it, as a rule. In impossible mode they've half seen it coming)
-      const p = f.kind === 'block' ? (volley.impossible && S.slots[who].team === 1 ? ACE_ROOF : 0.3) : clamp(K.dig[0] - (f.speed - 10) * K.dig[1], K.dig[2], 0.95) * (f.slam ? slamDig(who) : 1);
+      const p = f.kind === 'block' ? (volley.impossible && S.slots[who].team === 1 ? ACE_ROOF : pro(who) ? STUFF_DIG[1] : STUFF_DIG[0]) : clamp(K.dig[0] - (f.speed - 10) * K.dig[1], K.dig[2], 0.95) * (f.slam ? slamDig(who) : 1);
       if (Math.random() > p) miss = true;
       // (hammered, and too quick for them: caught standing there, and about to be put on their back)
       if (miss && f.slam) dive = false;
@@ -4046,11 +4074,22 @@ function stepNpcs(dt: number) {
       p.jumped = true;
       // (and your partner's as good at picking one, against them: they'd be hitting it into that block all day)
       if (volley.on && volley.hard) p.shot = pickShot(sl.team, rand(...skillOf(i).spike), p);
-      // (impossible mode: a set they can get on top of is hammered, as yours is, timed just right. It's settled
-      // here, as they leave the ground, and they turn to it: straight down, a little to one side of them or the other)
-      if (volley.impossible && p.shot && p.h >= HAMMER_H && Math.abs(p.u) < HAMMER_U && Math.random() < (skillOf(i).hammer ?? 0)) {
-        const v = clamp(p.v + rand(-HAMMER_WIDE, HAMMER_WIDE), -3.3, 3.3);
-        p.shot = { u: steepestFrom(p, -s, v).u, v, tip: false, spd: SLAM_SPEED, slam: true };
+      // Impossible mode: it's not always hit where you aren't. With a set they can get on top of it's hammered, as
+      // yours is, timed just right (straight down, a little to one side of them or the other); and now and then,
+      // and more often with somebody up at the net in front of them, it's tipped: round the block and short of
+      // whoever's back, to the one place neither of you is getting to. All settled here, as they leave the ground.
+      if (volley.impossible && p.shot) {
+        const roll = Math.random();
+        const wall = defenders(sl.team).some(([du, dv]) => Math.abs(du) < BLOCK_ZONE && Math.abs(dv - p.v) < 1.6);
+        const tips = wall ? TIPS[0] : TIPS[1];
+        const hammers = p.h >= HAMMER_H && Math.abs(p.u) < HAMMER_U ? (skillOf(i).hammer ?? 0) * (1 - tips) : 0;
+        // (only where there's somewhere to put it: a tip they'll get to is a ball given away)
+        const tip = roll < tips ? pickShot(sl.team, p.shot.spd, p, true) : null;
+        if (tip && (tip.open ?? 0) > TIP_OPEN) p.shot = tip;
+        else if (roll < tips + hammers) {
+          const v = clamp(p.v + rand(-HAMMER_WIDE, HAMMER_WIDE), -3.3, 3.3);
+          p.shot = { u: steepestFrom(p, -s, v).u, v, tip: false, spd: SLAM_SPEED, slam: true };
+        }
       }
       if (w.play!.move !== 'spike') setMove(w, 'spike');
       sfx('jump', w.x, w.y, w.z, 0.6);
@@ -4154,7 +4193,7 @@ const SEES = 0.24;
  * short (`tip`) if they're both sat deep for it. But that's it settled, a third of a second and more before it's hit: be
  * where it's going by then and it's yours
  */
-function pickShot(team: Team, spd: number, f: Spot): { u: number; v: number; tip: boolean; spd: number } {
+function pickShot(team: Team, spd: number, f: Spot, tipped = false): { u: number; v: number; tip: boolean; spd: number; /** how far short of it they'll be (m), at the best */ open?: number } {
   const a = -side(team);
   const dip = topspin(team);
   const them = (team === 0 ? [2, 3] : [0, 1]).map((i) => {
@@ -4165,10 +4204,11 @@ function pickShot(team: Team, spd: number, f: Spot): { u: number; v: number; tip
     const up = Math.abs(u) < 1.3;
     return { u: u + mu * SEES, v: v + mv * SEES, runs: i === S.you ? RUN : NPC_RUN, arms: i === S.you ? REACH * 0.85 : NPC_REACH, up, at: v };
   });
-  let best = { u: a * 6, v: 0, tip: false, spd };
+  let best: ReturnType<typeof pickShot> = { u: a * 6, v: 0, tip: false, spd };
   let bs = -Infinity;
-  for (const tip of [false, true])
-    for (const u of tip ? [1.5, 2.3, 3] : [4, 5, 5.8, 6.6, 7.4])
+  // (`tipped`: it's to be a tip, the best there is of them, and no chance in it to speak of)
+  for (const tip of tipped ? [true] : [false, true])
+    for (const u of tip ? (tipped ? [1.4, 2, 2.6, 3.2, 3.9] : [1.5, 2.3, 3]) : [4, 5, 5.8, 6.6, 7.4])
       for (const v of [-3.5, -2.4, -1.2, 0, 1.2, 2.4, 3.5]) {
         // (a sharp one's across the court and out wide: hit straight down in front of them it'd be a hammered one)
         if (!tip && u < 5 && (Math.abs(v) < 2 || v * f.v > 0)) continue;
@@ -4179,8 +4219,8 @@ function pickShot(team: Team, spd: number, f: Spot): { u: number; v: number; tip
         let short = Infinity;
         for (const d of them) {
           if (d.up) {
-            // (into their hands, or as near as makes no difference)
-            if (Math.abs(line - d.at) < 0.85) short = Math.min(short, -1.5);
+            // (into their hands, or as near as makes no difference; and a tip that's meant isn't put where they can swing at it up there, either)
+            if (Math.abs(line - d.at) < 0.85 || (tipped && Math.hypot(a * u - d.u, v - d.v) < REACH + 0.5)) short = Math.min(short, -1.5);
             // (and up there they're not getting down to anything)
             continue;
           }
@@ -4192,14 +4232,15 @@ function pickShot(team: Team, spd: number, f: Spot): { u: number; v: number; tip
         }
         if (short === Infinity) short = 3;
         // (all but sure of it is sure enough: and then it's any of those, and not always the same one)
-        const score = Math.min(short, 0.9) + Math.random() * 0.6 - (tip ? (team === 1 ? 0.25 : 0.7) : 0);
+        const score = tipped ? Math.min(short, 2.5) + Math.random() * 0.15 : Math.min(short, 0.9) + Math.random() * 0.6 - (tip ? (team === 1 ? 0.25 : 0.7) : 0);
         if (score > bs) {
           bs = score;
-          best = { u: a * u, v, tip, spd };
+          best = { u: a * u, v, tip, spd, open: short };
         }
       }
-  best.u += rand(-0.3, 0.3);
-  best.v += rand(-0.3, 0.3);
+  // (a tip that's meant goes where it's meant)
+  best.u += rand(-0.3, 0.3) * (tipped ? 0.3 : 1);
+  best.v += rand(-0.3, 0.3) * (tipped ? 0.3 : 1);
   return best;
 }
 /** How long a ball hit from `f` to the grass at (u, v) takes: `T`, or as much longer as it needs to be `clear` of the tape */
@@ -4256,11 +4297,19 @@ function npcTouch(i: number, kind: Touch) {
   const a = -s;
   const incoming = f.speed;
   const incomingKind = f.kind;
+  const hammered = f.slam;
   if (!touchBy(i, kind)) return;
   const b = volley.ball!;
 
   const mate = partner(i);
-  if (kind === 'pass') {
+  if (kind === 'pass' && hammered && incomingKind === 'serve') {
+    // A jump serve timed just right: all they can do with it is get it back over, high and easy. A free ball
+    send(a * rand(3.6, 5.6), clamp(rand(-1.6, 1.6), -HV + 0.5, HV - 0.5), R, { top: rand(5.6, 6.4), clear: 0.6 });
+    f.kind = 'over';
+    touchMove(w, 'bump');
+    sfx('volley', b.x, b.y, b.z, 0.7);
+    if (sl.team === 1) say('Free ball!', 'good');
+  } else if (kind === 'pass') {
     // (dug off the grass at full stretch: it goes up, but not well)
     const hard = clamp((incoming - 9) / 10, 0, 1.2) + (incomingKind === 'block' ? 0.4 : 0) + (scrambled ? 0.9 : 0);
     if (Math.random() < K.shank + hard * 0.1 + tired()) {
@@ -4278,7 +4327,8 @@ function npcTouch(i: number, kind: Touch) {
     const tv = hitLane(mate, posOf(i)[1], youHit ? YOUR_LANE : LANE);
     if (Math.random() < K.badSet) send(s * pick([rand(0.15, 0.4), rand(2.5, 3.6)]), tv + rand(-1, 1), 2.6, { top: rand(3.4, 4.2) });
     else {
-      const err = K.set;
+      // (from off the net it's a longer way to put it, and it isn't put as well)
+      const err = K.set + (youHit ? Math.max(0, Math.abs(f.u) - (SET_SPOT + 0.4)) * OFF_NET : 0);
       // (as long coming down to you as to them, from higher)
       send(s * clamp((youHit ? YOUR_SPOT : HIT_SPOT) + rand(-err, err), 0.45, 2.5), clamp(tv + rand(-err, err), -HV + 0.4, HV - 0.4), youHit ? YOU_SPIKE : hitsAt(partner(i)), { top: rand(4.3, 4.6) + (youHit ? YOU_SPIKE - NPC_SPIKE - 0.15 : 0) });
     }
@@ -4371,6 +4421,19 @@ function stepYou(you: LawnYou) {
     return;
   }
   const p = S.press;
+  // One that's come back off their block isn't swung at again, up there or coming down: it's got under, on your feet,
+  // and passed (and pressed for then: what was pressed in the air was for the ball you hit)
+  const offBlock = f.kind === 'block' && S.lastTeam === 1;
+  if (offBlock && air) {
+    S.press = null;
+    return;
+  }
+  // (nor is one they've tipped round you, having gone up to block it: you're on your way down with your hands
+  // where the ball isn't. It's yours once you're on your feet, if you can get to it; or your partner's)
+  if (air && S.wentUp && f.kind === 'tip' && S.lastTeam === 1) {
+    S.press = null;
+    return;
+  }
   if (p && air && !p.alt) {
     // up, and swinging at it: to where the ball and you will be when your arm gets there
     const [nu, nv] = toLocal(you.x + you.vx * SWING, you.z + you.vz * SWING);
@@ -4413,7 +4476,7 @@ function stepYou(you: LawnYou) {
   }
   // pressing nothing: a ball that comes right to you on the first touch goes up anyway, softly
   // (seen a little before it's there, so your arms are)
-  if (n === 1 && S.next.who === S.you && f.vh < 0) {
+  if (n === 1 && S.next.who === S.you && f.vh < 0 && !offBlock) {
     const look = onItsWay(you, true);
     const t = whenToMeet(look, MEET.bump, ARM_ROOM.bump, 0, 0.25, 0, f.t);
     look(t, there);
@@ -4553,6 +4616,8 @@ function stepMeet(you: LawnYou): boolean {
   const rel = court.y + f.h - you.y;
   const stretch = clamp((Math.hypot(f.u - S.yu, f.v - S.yv) - 0.6) / (REACH - 0.6), 0, 1);
   S.met = m.auto ? null : timed(m.wait, m.off, stretch);
+  // (mashed: whatever it'd have been, it's a poor one)
+  if (S.met && S.mash >= 2 && S.clock - S.tapAt < MASH * 2) S.met = { how: S.met.how === 'late' ? 'late' : 'early', err: MASHED };
   const pose = m.how === 'set' ? 'set' : 'bump';
   if (m.auto) {
     volleyStats.autos++;
@@ -5131,7 +5196,10 @@ function yourPass(stretch: number, rel: number, auto: boolean, pose: 'bump' | 's
   const [, mv] = posOf(partner(S.you));
   const err = (0.25 + stretch * 0.45 + hard * 0.6 + (auto ? 0.6 : 0) + (rel > 1.9 ? 0.35 : 0)) * trueness();
   const tv = clamp((S.yv + mv) / 2, -2.2, 2.2);
-  send(-clamp(SET_SPOT + rand(-err, err), 0.7, 4), clamp(tv + rand(-err, err), -HV + 0.3, HV - 0.3), 2.2, { top: auto ? rand(3.6, 4.2) : rand(4.6, 5.1) });
+  // (and no nearer the net than it was timed for)
+  const back = PASS_BACK[auto ? 'auto' : (S.met?.how ?? 'good')];
+  // (but still on its way to the net from where you are: not straight up over your own head)
+  send(-clamp(Math.min(SET_SPOT + back + rand(-err, err), -S.yu - 1.5), 0.7, 5.4), clamp(tv + rand(-err, err), -HV + 0.3, HV - 0.3), 2.2, { top: auto ? rand(3.6, 4.2) : rand(4.6, 5.1) });
 }
 
 /**
