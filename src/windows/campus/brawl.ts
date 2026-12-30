@@ -29,6 +29,7 @@ import type { PlayerState } from './runner';
 import { healthOf, hurt } from './health';
 import { forgetWave, hado, letGo, stepHado, watchWave, waved, waving } from './hado';
 import { KAME_BUTTON, KAME_KEY } from './controls';
+import { lock } from './lockOn';
 import { HOLDS, FILLS, endKame, fadeKame, firing, gather, gathering, kame, release, standing } from './kame';
 import { SKY, climb, endLadder, height, isRung, kickOff, ladder, overhead, sendOn, stepLadder, type Rung } from './ladder';
 import { covers, hangBack, hitScrap, isOpen, reads, setOnIt, slipped, stepScraps } from './scrap';
@@ -415,7 +416,8 @@ function pickOut(s: PlayerState, m: Moves, way: number | null): Person | null {
     const aside = d < 0.4 || m.wide < 0 ? 0 : way !== null ? Math.abs(wrap(to - way)) : Math.min(Math.abs(wrap(to - s.yaw)), Math.abs(wrap(to - s.facing)) + 0.25);
     if (aside > OFF_LINE) continue;
     // (one that's come at you before one who's only stood there; the one you're in the middle of hitting before them; one you've got in the air before any)
-    const k = d + aside * 1.2 + (m.air ? Math.abs(up) * 0.5 : 0) - (w.react === Act.Fight ? 0.7 : w === brawl.at && w.react === Act.Stagger ? 1.4 : 0) - (m.air && w.hop > 0.4 ? 1.5 : 0);
+    // (and whoever the view's locked on to, before anybody: lockOn.ts)
+    const k = d + aside * 1.2 + (m.air ? Math.abs(up) * 0.5 : 0) - (w.react === Act.Fight ? 0.7 : w === brawl.at && w.react === Act.Stagger ? 1.4 : 0) - (m.air && w.hop > 0.4 ? 1.5 : 0) - (w === lock.on ? 3 : 0);
     if (k < score) {
       score = k;
       best = w;
@@ -994,7 +996,7 @@ export function stepBrawl(s: PlayerState, dt: number, able: boolean) {
   if (dodge.asked && !dazed()) {
     const q = b.on ? BLOWS[b.blow] : null;
     if (!q || b.t < q.hit[0] - 0.02 || b.t > lastOf(b.blow) || b.rush) {
-      const foe = scraps.reduce<Person | null>((a, w) => (w.scrap?.angry && w.far < 5 && (!a || w.far < a.far) ? w : a), null);
+      const foe = lock.on && lock.on.far < 5 ? lock.on : scraps.reduce<Person | null>((a, w) => (w.scrap?.angry && w.far < 5 && (!a || w.far < a.far) ? w : a), null);
       const face = foe ? Math.atan2(-(foe.x - s.x), -(foe.z - s.z)) : b.on || b.since < LINK ? b.face : s.facing;
       if (startDodge(s, holding(s), face)) {
         dodge.asked = false;
