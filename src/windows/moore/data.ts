@@ -136,7 +136,7 @@ export const ERAS: EraSpec[] = [
     turret: turret(3, 'Disk Drive'),
     special: { name: 'System Error', kind: 'bomb', blurb: 'A bomb, where they are thickest. Sorry.' },
     need: 7400,
-    baseHp: 6500,
+    baseHp: 5600,
     income: 24.5,
   },
   {
@@ -150,7 +150,7 @@ export const ERAS: EraSpec[] = [
     turret: turret(4, 'Dish', { rate: 0.6 }),
     special: { name: 'Outage', kind: 'storm', blurb: 'The cloud comes down on them, bolt by bolt.' },
     need: 0,
-    baseHp: 10000,
+    baseHp: 8000,
     income: 41,
   },
 ];

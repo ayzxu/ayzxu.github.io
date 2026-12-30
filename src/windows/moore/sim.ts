@@ -129,7 +129,7 @@ const COG_SPEED = 330;
 const DOORWAY = 64;
 /** how near its door one has to be for a blow at it to tell on the machine too (px), and how much of it does */
 const AT_DOOR = 70;
-const THROUGH = 0.6;
+const THROUGH = 1;
 
 /* --- dice ------------------------------------------------------------------------ */
 
@@ -643,8 +643,10 @@ export function think(g: Game, side: Side, p: Policy) {
       // (something to stand in front, then something to stand behind it; a big one when it can wait for it)
       if (pressed >= 2 && t.bits < era.units[2].cost) m.want = r < 0.6 ? 0 : 1;
       else if (back > front * 2) m.want = r < 0.55 ? 0 : 2;
-      // (and what they're sending answered: a crowd of small ones with a big one, big ones with things thrown)
+      // (and what they're sending answered: a crowd of small ones with a big one, throwers run down, big ones
+      // thrown at)
       else if (theirs.length >= 3 && of('light') > 0.6) m.want = r < 0.6 ? 2 : r < 0.8 ? 1 : 0;
+      else if (theirs.length >= 3 && of('ranged') > 0.6) m.want = r < 0.6 ? 0 : r < 0.9 ? 2 : 1;
       else if (theirs.length >= 2 && of('heavy') >= 0.4) m.want = front === 0 ? 0 : r < 0.7 ? 1 : r < 0.85 ? 0 : 2;
       else m.want = r < 0.3 ? 0 : r < 0.68 ? 1 : 2;
     }

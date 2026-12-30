@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { writeFileSync } from 'node:fs';
 import { ERAS, type Diff } from '../data';
-import { TICK, newGame, policyFor, step, think, type Game, type Policy } from '../sim';
+import { OVERHEAT, TICK, newGame, policyFor, step, think, type Game, type Policy } from '../sim';
 
 type Played = { winner: number | null; t: number; eras: [number, number]; made: [number, number] };
 
@@ -69,7 +69,7 @@ describe("Moore's War", () => {
     const sum = (k: string) => {
       const ls = lines.filter((l) => l.startsWith(k));
       const ts = ls.map((l) => Number(/in (\d+)s/.exec(l)![1]));
-      return `${k}: wins ${wins[k.replace(' ', '')]}/${ls.length}, mean ${(ts.reduce((a, b) => a + b, 0) / ts.length).toFixed(0)}s, overheated ${ts.filter((t) => t > 840).length}`;
+      return `${k}: wins ${wins[k.replace(' ', '')]}/${ls.length}, mean ${(ts.reduce((a, b) => a + b, 0) / ts.length).toFixed(0)}s, overheated ${ts.filter((t) => t > OVERHEAT).length}`;
     };
     if (process.env.MOORE_OUT) writeFileSync(process.env.MOORE_OUT, lines.join('\n') + '\n' + ['easy', 'normal', 'hard', 'only 0', 'only 1', 'only 2'].map(sum).join('\n'));
     expect(stuck).toEqual([]);
@@ -77,6 +77,6 @@ describe("Moore's War", () => {
     expect(wins.easy).toBeGreaterThanOrEqual(10);
     expect(wins.normal).toBeGreaterThanOrEqual(3);
     expect(wins.hard).toBeLessThanOrEqual(6);
-    for (const only of [0, 1, 2]) expect(wins[`only${only}`], `only ${only}`).toBeLessThanOrEqual(8);
+    for (const only of [0, 1, 2]) expect(wins[`only${only}`], `only ${only}`).toBeLessThanOrEqual(6);
   });
 });
