@@ -212,6 +212,27 @@ export function MusicIcon({ className }: IconProps) {
   );
 }
 
+/* Moore's War — its smallest soldier: a cog on two legs, looking for trouble */
+export function MooreIcon({ className }: IconProps) {
+  return (
+    <svg viewBox="0 0 32 32" className={className}>
+      <path d="M23.4 10.1 L26.7 10.5 L26.7 15.5 L23.4 15.9 L23.3 16.2 L25.3 18.8 L21.8 22.3 L19.2 20.3 L18.9 20.4 L18.5 23.7 L13.5 23.7 L13.1 20.4 L12.8 20.3 L10.2 22.3 L6.7 18.8 L8.7 16.2 L8.6 15.9 L5.3 15.5 L5.3 10.5 L8.6 10.1 L8.7 9.8 L6.7 7.2 L10.2 3.7 L12.8 5.7 L13.1 5.6 L13.5 2.3 L18.5 2.3 L18.9 5.6 L19.2 5.7 L21.8 3.7 L25.3 7.2 L23.3 9.8 Z" fill="#ffffff" stroke="#000000" strokeWidth="2" strokeLinejoin="round" />
+      <g shapeRendering="crispEdges">
+        {/* eyes, and a brow over them */}
+        <rect x="12" y="11" width="3" height="4" fill="#000000" />
+        <rect x="18" y="11" width="3" height="4" fill="#000000" />
+        <rect x="11" y="8" width="5" height="2" fill="#000000" />
+        <rect x="17" y="8" width="5" height="2" fill="#000000" />
+        {/* legs and feet */}
+        <rect x="11" y="23" width="2" height="5" fill="#000000" />
+        <rect x="19" y="23" width="2" height="5" fill="#000000" />
+        <rect x="10" y="28" width="6" height="2" fill="#000000" />
+        <rect x="18" y="28" width="6" height="2" fill="#000000" />
+      </g>
+    </svg>
+  );
+}
+
 /* Asteroids — a planet ringed by an orbit with a tumbling rock on it */
 export function AsteroidsIcon({ className }: IconProps) {
   return (

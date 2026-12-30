@@ -26,6 +26,7 @@ export type StaticWindowId =
   | 'calc'
   | 'puzzle'
   | 'asteroids'
+  | 'moore'
   | 'terminal'
   | 'aboutmac'
   | 'trash'
@@ -63,12 +64,14 @@ export const WINDOW_META: Record<StaticWindowId, WindowMeta> = {
   // Tall enough for two rows of essays without a few-pixel scrollbar
   writings: { title: 'Writings', w: 640, h: 440 },
   music: { title: 'AndyMusic', w: 780, h: 620 },
-  // Two rows of three: every app that isn't on the desktop
-  apps: { title: 'Apps', w: 460, h: 440 },
+  // Two rows, of four and three: every app that isn't on the desktop
+  apps: { title: 'Apps', w: 580, h: 340 },
   puzzle: { title: 'Puzzle', w: 320, h: 430 },
   // Tall enough for the keypad and the hint under it, with no scrollbar
   calc: { title: 'Calculator', w: 252, h: 410 },
   asteroids: { title: 'Asteroids', w: 720, h: 700 },
+  // The battlefield, with its buttons under it and nothing to scroll
+  moore: { title: 'Moore’s War', w: 780, h: 640 },
   terminal: { title: 'MacTerminal', w: 680, h: 520 },
   aboutmac: { title: 'About This Macintosh', w: 475, h: 300 },
   trash: { title: 'Trash', w: 560, h: 420 },
@@ -88,6 +91,7 @@ export const APPS_FOLDER: StaticWindowId[] = [
   'andywrite',
   'asteroids',
   'terminal',
+  'moore',
   'paint',
   'settings',
 ];
@@ -176,6 +180,7 @@ const ROUTE_FOR_STATIC_WINDOW: Partial<Record<StaticWindowId, string>> = {
   calc: '/calc',
   puzzle: '/puzzle',
   asteroids: '/asteroids',
+  moore: '/moore',
   terminal: '/terminal',
   settings: '/settings',
   campus: '/cmu',

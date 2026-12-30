@@ -6,6 +6,7 @@
 import {
   AndyWriteIcon,
   AsteroidsIcon,
+  MooreIcon,
   MusicIcon,
   PaintIcon,
   SettingsIcon,
@@ -29,6 +30,7 @@ const APP_ICONS: Partial<Record<StaticWindowId, React.ReactNode>> = {
   music: <MusicIcon className="folder-app-glyph" />,
   andywrite: <AndyWriteIcon className="folder-app-glyph" />,
   asteroids: <AsteroidsIcon className="folder-app-glyph" />,
+  moore: <MooreIcon className="folder-app-glyph" />,
   terminal: <TerminalIcon className="folder-app-glyph" />,
   paint: <PaintIcon className="folder-app-glyph" />,
   settings: <SettingsIcon className="folder-app-glyph" />,

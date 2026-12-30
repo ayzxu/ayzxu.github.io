@@ -32,6 +32,7 @@ export type ModernIconId =
   | 'music'
   | 'terminal'
   | 'asteroids'
+  | 'moore'
   | 'calc'
   | 'paint'
   | 'andywrite'
@@ -706,6 +707,37 @@ const ART: Record<ModernIconId, (props: ArtProps) => ReactNode> = {
       <rect x="24.8" y="25.2" width="8.2" height="2.4" rx="0.8" fill="#f2f2f4" />
       {/* the stand's shadow line on the bezel */}
       <rect x="10.4" y="52.4" width="43.2" height="0.8" rx="0.4" fill="#000" opacity="0.1" />
+    </Tile>
+  ),
+
+  moore: ({ p }) => (
+    <Tile p={p} from="#ffd772" to="#f08a24">
+      <defs>
+        <Grad id={`${p}-cog`} stops={[[0, '#6aa6ff'], [1, '#2c5fc4']]} />
+        <Grad id={`${p}-foe`} stops={[[0, '#ff8a75'], [1, '#c23c2c']]} />
+      </defs>
+      {/* the desk, and the wire along it */}
+      <rect x="0" y="50" width="64" height="14" fill="#8a4a12" opacity="0.55" />
+      <rect x="0" y="53.5" width="64" height="1.6" fill="#3d2208" opacity="0.7" />
+      {/* theirs, further off */}
+      <g stroke="#1c1e2b" strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round">
+        <path d="M44.5 44 V50 M49.5 44 V50" fill="none" />
+        <path d="M53.5 34.4 L56.6 34.8 L56.6 39.2 L53.5 39.6 L53.4 39.8 L55.3 42.2 L52.2 45.3 L49.8 43.4 L49.6 43.5 L49.2 46.6 L44.8 46.6 L44.4 43.5 L44.2 43.4 L41.8 45.3 L38.7 42.2 L40.6 39.8 L40.5 39.6 L37.4 39.2 L37.4 34.8 L40.5 34.4 L40.6 34.2 L38.7 31.8 L41.8 28.7 L44.2 30.6 L44.4 30.5 L44.8 27.4 L49.2 27.4 L49.6 30.5 L49.8 30.6 L52.2 28.7 L55.3 31.8 L53.4 34.2 Z" fill={ref(p, 'foe')} />
+      </g>
+      <circle cx="44.6" cy="36" r="1.9" fill="#ffffff" />
+      <circle cx="44" cy="36" r="0.9" fill="#1c1e2b" />
+      {/* yours */}
+      <g stroke="#1c1e2b" strokeWidth="2.2" strokeLinejoin="round" strokeLinecap="round">
+        <path d="M22 41 V50 M32 41 V50 M21 50.4 H25.5 M31 50.4 H35.5" fill="none" />
+        <path d="M38.6 24.4 L43.6 25.2 L43.6 32.8 L38.6 33.6 L38.5 34.0 L41.4 38.0 L36.0 43.4 L32.0 40.5 L31.6 40.6 L30.8 45.6 L23.2 45.6 L22.4 40.6 L22.0 40.5 L18.0 43.4 L12.6 38.0 L15.5 34.0 L15.4 33.6 L10.4 32.8 L10.4 25.2 L15.4 24.4 L15.5 24.0 L12.6 20.0 L18.0 14.6 L22.0 17.5 L22.4 17.4 L23.2 12.4 L30.8 12.4 L31.6 17.4 L32.0 17.5 L36.0 14.6 L41.4 20.0 L38.5 24.0 Z" fill={ref(p, 'cog')} />
+      </g>
+      <circle cx="27" cy="29" r="4" fill="#e9b24a" stroke="#1c1e2b" strokeWidth="1.4" opacity="0.35" />
+      <g>
+        <circle cx="25" cy="27" r="3.4" fill="#ffffff" stroke="#1c1e2b" strokeWidth="1" />
+        <circle cx="33.4" cy="27" r="3.4" fill="#ffffff" stroke="#1c1e2b" strokeWidth="1" />
+        <circle cx="26.2" cy="27.2" r="1.5" fill="#1c1e2b" />
+        <circle cx="34.6" cy="27.2" r="1.5" fill="#1c1e2b" />
+      </g>
     </Tile>
   ),
 

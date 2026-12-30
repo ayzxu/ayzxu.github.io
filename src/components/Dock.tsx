@@ -28,6 +28,7 @@ const KEPT_APPS: DockItem[] = [
   { id: 'paint', label: 'Paint' },
   { id: 'terminal', label: 'MacTerminal' },
   { id: 'asteroids', label: 'Asteroids' },
+  { id: 'moore', label: 'Moore’s War' },
   { id: 'settings', label: 'System Settings' },
 ];
 
