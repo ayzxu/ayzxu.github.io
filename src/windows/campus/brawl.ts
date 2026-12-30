@@ -413,7 +413,8 @@ function pickOut(s: PlayerState, m: Moves, way: number | null): Person | null {
     const d = Math.hypot(w.x - s.x, w.z - s.z);
     if (d > (m.air ? AIR_TARGET : TARGET)) continue;
     const to = Math.atan2(-(w.x - s.x), -(w.z - s.z));
-    const aside = d < 0.4 || m.wide < 0 ? 0 : way !== null ? Math.abs(wrap(to - way)) : Math.min(Math.abs(wrap(to - s.yaw)), Math.abs(wrap(to - s.facing)) + 0.25);
+    // (whoever the view's locked on to is who you mean, whichever way you're going round them: lockOn.ts)
+    const aside = d < 0.4 || m.wide < 0 || w === lock.on ? 0 : way !== null ? Math.abs(wrap(to - way)) : Math.min(Math.abs(wrap(to - s.yaw)), Math.abs(wrap(to - s.facing)) + 0.25);
     if (aside > OFF_LINE) continue;
     // (one that's come at you before one who's only stood there; the one you're in the middle of hitting before them; one you've got in the air before any)
     // (and whoever the view's locked on to, before anybody: lockOn.ts)

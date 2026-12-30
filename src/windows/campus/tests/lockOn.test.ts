@@ -126,6 +126,19 @@ describe('locking on', () => {
     expect(Math.abs(wrap(s.yaw - was))).toBeLessThan(1.2);
   });
 
+  it('with nobody in view but somebody squared up to you behind, is them', () => {
+    const { s, them } = ring(4, 2);
+    // (one stood behind you minding their own business, one behind you who's come at you)
+    stand(s, them[0], -2, 1);
+    stand(s, them[1], -4, -1);
+    them[1].scrap = { angry: true } as NonNullable<(typeof them)[1]['scrap']>;
+    askLock();
+    expect(run(s, 1)).toBe(true);
+    expect(lock.on).toBe(them[1]);
+    expect(Math.abs(wrap(wayTo(s, them[1]) - s.yaw))).toBeLessThan(0.02);
+    them[1].scrap = null;
+  });
+
   it('is who you hit, with somebody else nearer the way you’re facing', () => {
     const { s, them } = ring(4, 2);
     stand(s, them[0], 1.3, 0.5);
@@ -134,5 +147,24 @@ describe('locking on', () => {
     askBlow();
     for (let i = 0; i < 20 && !brawl.at; i++) frame(s);
     expect(brawl.at).toBe(them[0]);
+  });
+
+  it('and still is, going round them or backing off as you throw it', () => {
+    for (const key of ['KeyD', 'KeyA', 'KeyS']) {
+      const { s, them } = ring(4, 1);
+      stand(s, them[0], 1.2);
+      lock.on = them[0];
+      s.keys.add(key);
+      askBlow();
+      let landed = 0;
+      for (let i = 0; i < 30; i++) {
+        frame(s);
+        landed = Math.max(landed, brawl.landed);
+      }
+      expect(brawl.at, key).toBe(them[0]);
+      expect(landed, key).toBeGreaterThan(0);
+      dropLock();
+      clearRing();
+    }
   });
 });

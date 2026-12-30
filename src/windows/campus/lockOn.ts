@@ -8,7 +8,8 @@
    it is going to dust, it's the next that's squared up to you, if there's one;
    and too far off, or gone, it's let go of.
 
-   With nobody there to pick out, the view comes round behind you instead.
+   With nobody in view to pick out it's whoever's squared up to you, wherever
+   they are; and nobody at all, the view comes round behind you instead.
 
    On its own, with nothing of a fight in it: brawl.ts asks it who you mean. */
 
@@ -121,7 +122,8 @@ export function stepLock(s: PlayerState, turned: number, dt: number, eyes: boole
     lock.asked = false;
     if (lock.on) dropLock();
     else {
-      lock.on = pick(s);
+      // (nobody in view, but somebody's come at you: them, then, wherever they are)
+      lock.on = pick(s) ?? nextUp(s);
       lock.flick = 0;
       lock.cool = AGAIN;
       // (nobody: round behind you, as you're facing)

@@ -433,7 +433,7 @@ export default function CampusScene({
         <LadderFx />
         <HadoFx />
         <KameFx player={player} />
-        <LockDot />
+        <LockDot modern={modern} />
         <DustFx light={light} />
         <CraterFx light={light} still={reducedMotion} />
         <Trial />
@@ -2992,6 +2992,8 @@ function Walker({ player, graphics, spec: garageSpec, reducedMotion, onPlace, on
       }
     }
     if (photo.on) {
+      // (and nobody's picked out in a photograph)
+      dropLock();
       flyPhoto(s, cam, Math.min(delta, 0.1), graphics.distance);
       flowCamera(over.current, cam, 'photo', 0, { cut: true, fits: () => true });
       return;
@@ -3008,7 +3010,8 @@ function Walker({ player, graphics, spec: garageSpec, reducedMotion, onPlace, on
     // (on foot, and free to fight: and to keep the view on somebody, lockOn.ts)
     const canFight = s.mode === 'walk' && !arena.on && !s.seat && !s.swim && !s.thrown && !s.glide.on && !topple.on && !aboard() && !photo.on && fieldGoal.phase === 'off';
     stepBrawl(s, dt, canFight);
-    if (!canFight) dropLock();
+    // (nor with the garage or the closet open, which have the view to themselves)
+    if (!canFight || s.showroom || dressingNow(s)) dropLock();
     /** degrees to widen the view by, for speed */
     let kick = 0;
     // the wings fold away off your feet, or with the jetpack off
