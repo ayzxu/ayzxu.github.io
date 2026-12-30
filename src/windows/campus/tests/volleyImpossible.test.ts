@@ -10,11 +10,11 @@ afterAll(() => {
   vi.unstubAllGlobals();
 });
 
-type How = { blocks?: 0 | 1 | 2 | 3; hammers?: boolean; slips?: number };
+type How = { blocks?: 0 | 1 | 2 | 3 | 4; hammers?: boolean; slips?: number; sees?: number };
 /** A few matches of it, played by the bot as it's told: who won them, the points, how many of theirs were hammered, and what became of those */
 function matches(level: 0 | 1 | 2, how: How, seeds: number[]) {
   setLevel('volley', level);
-  const out = { wins: 0, us: 0, them: 0, hammered: 0, roofed: 0, mine: 0, passed: 0, mates: 0, beat: [] as (string | null)[] };
+  const out = { wins: 0, us: 0, them: 0, hammered: 0, roofed: 0, mine: 0, passed: 0, dug: 0, mates: 0, beat: [] as (string | null)[] };
   for (const seed of seeds) {
     let gen = -1;
     let hot = -1;
@@ -27,7 +27,9 @@ function matches(level: 0 | 1 | 2, how: How, seeds: number[]) {
         // (whatever's touched one of theirs that was hammered, the touch after it)
         if (hot === gen) {
           if (f.kind === 'block' && f.by === volleyInside.you()) out.roofed++;
-          else if (f.by === volleyInside.you()) out.passed++;
+          // (got under: not a serve, which is the next thing you touch if theirs was out or in the net)
+          else if (f.by === volleyInside.you() && f.kind !== 'serve') out.passed++;
+          else if (f.by < 2 && f.kind !== 'serve') out.dug++;
         }
         gen = f.gen;
         hot = -1;
@@ -95,9 +97,11 @@ const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 const usual = matches(0, {}, [1, 2, 3]);
 const hard = matches(1, {}, [1, 2, 3]);
 const plain = matches(2, {}, SEEDS);
-const late = matches(2, { blocks: 3, hammers: true }, SEEDS);
+// (by eye, the way anybody would: at the net in front of whoever's coming in to hit it, and off the ground a beat after they are)
+const late = matches(2, { blocks: 4, sees: 0.3, hammers: true }, SEEDS);
+// (and one that's told where it's going and when, but is late for half of them)
 const sloppy = matches(2, { blocks: 1, hammers: true, slips: 0.5 }, SEEDS);
-const exact = matches(2, { blocks: 1, hammers: true }, SEEDS);
+const exact = matches(2, { blocks: 4, sees: 0.2, hammers: true }, SEEDS);
 
 describe('impossible volleyball', () => {
   it('is the only one where they hammer it', () => {
@@ -110,8 +114,12 @@ describe('impossible volleyball', () => {
     expect(plain.mates + exact.mates).toBeGreaterThan(0);
   });
 
-  it('has one of theirs that’s hammered stopped by nothing but a block: never got under, and never by hands that are late', () => {
-    for (const m of [plain, late, sloppy, exact]) expect(m.passed).toBe(0);
+  it('has one of theirs that’s hammered stopped by nothing but your block: never got under, and never by hands that are late', () => {
+    for (const m of [plain, late, sloppy, exact]) {
+      expect(m.passed).toBe(0);
+      // (nor by your partner)
+      expect(m.dug).toBe(0);
+    }
     expect(plain.roofed).toBe(0);
     expect(late.hammered).toBeGreaterThan(SEEDS.length * 4);
     expect(late.roofed).toBe(0);
@@ -122,8 +130,9 @@ describe('impossible volleyball', () => {
 
   it('isn’t won by anybody who doesn’t stop them, or stops half of them', () => {
     console.log(
-      `impossible volley, ${SEEDS.length} matches each: no blocks ${plain.wins} won (${(plain.share * 100).toFixed(0)}% of the points); late for all ${late.wins} (${(late.share * 100).toFixed(0)}%); late for half ${sloppy.wins} (${(sloppy.share * 100).toFixed(0)}%); every one ${exact.wins} (${(exact.share * 100).toFixed(0)}%, ${exact.roofed} of ${exact.hammered} roofed)`,
+      `impossible volley, ${SEEDS.length} matches each: no blocks ${plain.wins} won (${(plain.share * 100).toFixed(0)}% of the points); a beat too late every time ${late.wins} (${(late.share * 100).toFixed(0)}%); late for half ${sloppy.wins} (${(sloppy.share * 100).toFixed(0)}%); on time ${exact.wins} (${(exact.share * 100).toFixed(0)}%, ${exact.roofed} of ${exact.hammered} roofed)`,
     );
+    console.log(`  theirs hammered: ${plain.hammered}, ${late.hammered}, ${sloppy.hammered}, ${exact.hammered}; roofed: ${plain.roofed}, ${late.roofed}, ${sloppy.roofed}, ${exact.roofed}; your partner's: ${plain.mates}, ${exact.mates}; hard ${(hard.share * 100).toFixed(0)}%, usual ${(usual.share * 100).toFixed(0)}%`);
     expect(plain.wins).toBeLessThanOrEqual(1);
     expect(late.wins).toBeLessThanOrEqual(1);
     expect(plain.share).toBeLessThan(0.43);

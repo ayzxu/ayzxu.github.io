@@ -496,15 +496,15 @@ export const SWING = 0.05;
 const SWING_RATE = 0.5;
 const SLAM_HOLD = 0.07;
 const SLAM_DIG = 0.4;
-/** in impossible mode: how much less often the two across the net dig one of yours that's hammered, and your partner one of theirs */
+/** in impossible mode: how much less often the two across the net dig one of yours that's hammered, and your partner one of theirs (never: it's stopped at the net, by you, or it's down) */
 const ACE_SLAM = 0.8;
-const MATE_SLAM = 0.12;
+const MATE_SLAM = 0;
 /** and how often they dig one you've roofed */
 const ACE_ROOF = 0.6;
 /** To block one of theirs that's hammered (impossible mode): how square to it your hands have to be (1 dead in
     front of it, 0 off their edge: this is a hand's breadth either way), and how far off the grass you have to be (m: all but the top of your jump) */
 const BLOCK_SQUARE = 0.6;
-const BLOCK_HIGH = 0.9;
+const BLOCK_HIGH = 0.8;
 /** how high a set has to be met for one of them to hammer it (m), how near the net, and how far either side of them it may go */
 const HAMMER_H = 2.6;
 const HAMMER_U = 2.4;
@@ -1333,7 +1333,7 @@ export function startVolley(x: number, z: number, as = -1) {
   beat();
   placeCamera(yu, yv, 0, 0);
   yourLook(false);
-  say(`Grass doubles with ${volley.mate} · first to ${VOLLEY_TO}`, 'info');
+  say(volley.impossible ? `Impossible, with ${volley.mate} · block their hammered ones or they’re down` : `Grass doubles with ${volley.mate} · first to ${VOLLEY_TO}`, 'info');
 }
 
 /** You leave: the one watching comes back in, and the four carry on */
@@ -1392,14 +1392,13 @@ export function rematchVolley() {
   newMatch(1);
   volley.winner = null;
   beat();
-  say('New match', 'info');
+  say(volley.impossible ? 'New match · block their hammered ones or they’re down' : 'New match', 'info');
 }
 
 function newMatch(serveTeam: Team) {
   // (as you've asked for it; with other people, everyone's the same)
   volley.hard = volley.on && !net && isHard('volley');
   volley.impossible = volley.hard && levelOf('volley') === 2;
-  if (volley.impossible) say('Impossible: a hammered one stops only at a perfect block', 'info');
   for (const [i, sl] of S.slots.entries()) if (sl.w?.play) sl.w.play.spring = pro(i) ? 1 + PRO_UP / (SPIKE_UP * sl.w.look.size) : undefined;
   volley.beat = null;
   S.score = [0, 0];
