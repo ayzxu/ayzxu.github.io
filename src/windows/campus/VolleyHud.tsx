@@ -45,7 +45,7 @@ export function VolleyHud({ touch, onRematch, onAgain, asked, onLeave, onOver }:
         </div>
         <div className="campus-hoops-mid">
           <small>{phase === 'over' ? `to ${to}` : serveLine}</small>
-          {phase !== 'rally' && <HardTag on={volley.hard} />}
+          {phase !== 'rally' && <HardTag on={volley.hard} top={volley.impossible} />}
           {phase === 'rally' && (
             <small aria-label={`${touches} of 3 touches used`} style={{ letterSpacing: '0.2em' }}>
               {[0, 1, 2].map((i) => (i < touches ? '●' : '○')).join('')}
@@ -91,7 +91,7 @@ export function VolleyHud({ touch, onRematch, onAgain, asked, onLeave, onOver }:
               ))}
             </ul>
           )}
-          <HardWon beat={volley.beat} />
+          <HardWon beat={volley.beat} top={volley.impossible} />
           <div className="campus-race-buttons">
             <button type="button" className="mac-button default" aria-disabled={(together && asked) || undefined} onClick={together ? onAgain : onRematch}>
               {together && asked ? 'Waiting for the others…' : 'Rematch'}

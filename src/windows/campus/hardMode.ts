@@ -8,18 +8,23 @@
    and the chess's andyBot.worker.ts); here's only whether it's on, for which, and
    whether you've ever beaten it. It's read as a match begins and kept to the end of it.
    With other people in a game it's off: whoever's page plays the computer's, everyone's got to
-   have the same. */
+   have the same.
+
+   And past hard, where a game has it (the volleyball, so far), impossible: there they are
+   better than you're allowed to be, and nothing but getting it exactly right gets by them. */
 
 export type HardGame = 'hoops' | 'volley' | 'tennis' | 'spike' | 'penalty' | 'chess' | 'fight';
 export const HARD_GAMES: readonly HardGame[] = ['hoops', 'volley', 'tennis', 'spike', 'penalty', 'chess', 'fight'];
 
 const KEY = 'andyos-campus-hard-v1';
 
-type Kept = { on: Record<HardGame, boolean>; beat: Record<HardGame, number> };
-const none = (): Kept => ({
-  on: { hoops: false, volley: false, tennis: false, spike: false, penalty: false, chess: false, fight: false },
-  beat: { hoops: 0, volley: 0, tennis: 0, spike: 0, penalty: 0, chess: 0, fight: 0 },
-});
+/** The games with an impossible mode past the hard one */
+export const TOP_GAMES: readonly HardGame[] = ['volley'];
+
+/** (`top`: it's the impossible one that's on; `topBeat`: how many times that's been beaten) */
+type Kept = { on: Record<HardGame, boolean>; beat: Record<HardGame, number>; top: Record<HardGame, boolean>; topBeat: Record<HardGame, number> };
+const each = <T,>(v: T): Record<HardGame, T> => ({ hoops: v, volley: v, tennis: v, spike: v, penalty: v, chess: v, fight: v });
+const none = (): Kept => ({ on: each(false), beat: each(0), top: each(false), topBeat: each(0) });
 
 /** What was kept, whatever state it's in */
 export function readHard(raw: string | null): Kept {
@@ -28,8 +33,11 @@ export function readHard(raw: string | null): Kept {
     const got = JSON.parse(raw ?? '{}') as Partial<Record<keyof Kept, Partial<Record<HardGame, unknown>>>> | null;
     for (const k of HARD_GAMES) {
       if (typeof got?.on?.[k] === 'boolean') out.on[k] = got.on[k] as boolean;
-      const n = got?.beat?.[k];
-      if (typeof n === 'number' && Number.isFinite(n) && n > 0) out.beat[k] = Math.floor(n);
+      if (TOP_GAMES.includes(k) && got?.top?.[k] === true && out.on[k]) out.top[k] = true;
+      for (const which of ['beat', 'topBeat'] as const) {
+        const n = got?.[which]?.[k];
+        if (typeof n === 'number' && Number.isFinite(n) && n > 0) out[which][k] = Math.floor(n);
+      }
     }
   } catch {
     // (not ours, or cut short: as if there were nothing)
@@ -64,13 +72,24 @@ function changed() {
   listeners.forEach((f) => f());
 }
 
-/** Whether the next one of these is to be a hard one */
+/** Whether the next one of these is to be a hard one (or harder) */
 export const isHard = (game: HardGame) => kept.on[game];
 export function setHard(game: HardGame, on: boolean) {
-  if (kept.on[game] === on) return;
-  kept.on[game] = on;
+  setLevel(game, on ? 1 : 0);
+}
+
+/** How hard the next one's to be: 0 as it comes, 1 hard, 2 impossible (where there is one) */
+export type Level = 0 | 1 | 2;
+export const levelOf = (game: HardGame): Level => (!kept.on[game] ? 0 : kept.top[game] ? 2 : 1);
+export function setLevel(game: HardGame, level: Level) {
+  const to: Level = level === 2 && !TOP_GAMES.includes(game) ? 1 : level;
+  if (levelOf(game) === to) return;
+  kept.on[game] = to > 0;
+  kept.top[game] = to === 2;
   changed();
 }
+/** The next one up, and round again: off, hard, impossible (where there is one), off */
+export const nextLevel = (game: HardGame): Level => (((levelOf(game) + 1) % (TOP_GAMES.includes(game) ? 3 : 2)) as Level);
 
 /** How many times you've beaten it */
 export const hardWins = (game: HardGame) => kept.beat[game];
@@ -79,4 +98,13 @@ export function beatHard(game: HardGame): boolean {
   kept.beat[game]++;
   changed();
   return kept.beat[game] === 1;
+}
+
+/** How many times you've beaten the impossible one */
+export const topWins = (game: HardGame) => kept.topBeat[game];
+/** You have, again. (True: for the first time) */
+export function beatTop(game: HardGame): boolean {
+  kept.topBeat[game]++;
+  changed();
+  return kept.topBeat[game] === 1;
 }

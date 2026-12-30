@@ -59,7 +59,7 @@ import { HardToggle } from './HardToggle';
 import { snowOut } from './snowy';
 import { askDodge } from './brawl';
 import { squared, subscribeSquared } from './scrapList';
-import { hardVersion, isHard, setHard, subscribeHard } from './hardMode';
+import { hardVersion, isHard, levelOf, nextLevel, setHard, setLevel, subscribeHard } from './hardMode';
 import { courtNear, endMatch, match, matchInput, rematch, startMatch, subscribeMatch } from './hoopsGame';
 import { HoopsHud } from './HoopsHud';
 import { endTennis, rematchTennis, startTennis, subscribeTennis, tennis, tennisCourtNear, tennisInput } from './tennisGame';
@@ -670,7 +670,10 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: Win
   /** where you'd be in line for a game with whoever's here: the court you're by, or the chess table */
   const courtHere: Court | null = nearCourt ?? (nearChess ? 'chess' : null);
   useSyncExternalStore(subscribeHard, hardVersion);
-  const hardHere = !!courtHere && isHard(courtHere);
+  /** (what X does next there, and what it's on now: a game with an impossible mode goes round all three) */
+  const levelHere = courtHere ? levelOf(courtHere) : 0;
+  const onHard = levelHere === 2 ? ' on impossible' : levelHere === 1 ? ' on hard' : '';
+  const xDoes = !courtHere ? '' : ['X hard mode on', nextLevel(courtHere) === 2 ? 'X impossible mode' : 'X hard mode off', 'X impossible off'][levelHere];
   const hooping = useSyncExternalStore(subscribeMatch, () => match.on);
   const playingTennis = useSyncExternalStore(subscribeTennis, () => tennis.on);
   const toppling = useSyncExternalStore(subscribeTopple, () => topple.on);
@@ -2210,7 +2213,7 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: Win
       case 'KeyX':
         if (!e.repeat && guide.on) endGuide();
         // (by a court: how good the ones you'll play are)
-        else if (!e.repeat && courtHere && !inGame && mode === 'walk') setHard(courtHere, !isHard(courtHere));
+        else if (!e.repeat && courtHere && !inGame && mode === 'walk') setLevel(courtHere, nextLevel(courtHere));
         else if (!e.repeat && nearRing && !inGame && mode === 'walk') setHard('fight', !isHard('fight'));
         return;
     }
@@ -2407,11 +2410,11 @@ export default function CampusWindow({ onOpenWindow }: { onOpenWindow?: (id: Win
             jetOn && !inGame ? 'Shift in the air to glide' : '',
             facedOff && !inGame ? 'Q dodge' : '',
             inGame ? 'B leave the game' : nearCourt === 'hoops' && race === 'off' && !nearChess ? 'C dunk contest' : '',
-            !inGame && nearCourt && race === 'off' ? `B play ${COURT_NAME[nearCourt]}${hardHere ? ' on hard' : ''} · X hard mode ${hardHere ? 'off' : 'on'}${hasLine(nearCourt) ? ` · N got next` : ''}` : '',
+            !inGame && nearCourt && race === 'off' ? `B play ${COURT_NAME[nearCourt]}${onHard} · ${xDoes}${hasLine(nearCourt) ? ` · N got next` : ''}` : '',
             nearRing && !nearCourt && !inGame && race === 'off' ? `B fight in the octagon${isHard('fight') ? ' on hard' : ''} · X hard mode ${isHard('fight') ? 'off' : 'on'}` : '',
             nearField && kicking === 'off' && race === 'off' && !inGame ? 'K kick a field goal' : '',
             nearTrack && !toppling && race === 'off' && !inGame ? `${keyLabel(TOPPLE_KEY)} run Tartan Topple` : '',
-            nearChess && !inGame ? `C play chess${!nearCourt ? `${hardHere ? ' on hard' : ''} · X hard mode ${hardHere ? 'off' : 'on'}${hasLine('chess') ? ' · N got next' : ''}` : ''}` : '',
+            nearChess && !inGame ? `C play chess${!nearCourt ? `${onHard} · ${xDoes}${hasLine('chess') ? ' · N got next' : ''}` : ''}` : '',
             loose,
             helpKey,
             esc,

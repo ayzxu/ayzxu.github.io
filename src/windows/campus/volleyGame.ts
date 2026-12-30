@@ -53,7 +53,7 @@ import { isSeat, within } from './duelProtocol';
 import { SPIKE_AIR, SPIKE_HIT, SPIKE_UP } from './lawnBody';
 import { openTo, smooth01, turnBody, type Turning } from './volleyBits';
 import { free, holdAt, LIFE_T, player, setMove, yawTo, type Move } from './fieldPlay';
-import { beatHard, isHard } from './hardMode';
+import { beatHard, beatTop, isHard, levelOf } from './hardMode';
 import { LAWN_END, LAWN_LEAD } from './lawnMoves';
 import { FLOORED, SPRAWL_REACH, SPRAWL_RUN } from './sprawl';
 import { arena, leaveArena, setPose, touchYou, type ArenaPose } from './arena';
@@ -341,7 +341,7 @@ type Plan = {
   jumped: boolean;
   done: boolean;
   /** hard mode: where it's going, settled as they leave the ground (and they turn to it: watch their shoulders) */
-  shot?: { u: number; v: number; tip: boolean; spd: number };
+  shot?: { u: number; v: number; tip: boolean; spd: number; /** hammered: straight down, just over the net (impossible mode) */ slam?: boolean };
 };
 
 type Slot = {
@@ -395,6 +395,8 @@ type Skill = {
   dive: number;
   /** how often they toss it up high and go up after it, to serve */
   leap: number;
+  /** how often, with a set they can get on top of, they hammer it (impossible mode: nobody else can) */
+  hammer?: number;
 };
 /** your partner: always good, never perfect */
 const MATE: Skill = { pass: 0.32, shank: 0.02, set: 0.18, badSet: 0.02, miss: 0.06, spike: [15, 18.5], dig: [0.9, 0.06, 0.3], fault: 0.05, block: 0.15, tip: 0.1, leave: 0.95, stuff: [0.35, 0.55], dive: 0.85, leap: 0.25 };
@@ -405,6 +407,16 @@ const THEM: Skill = { pass: 0.6, shank: 0.07, set: 0.35, badSet: 0.06, miss: 0.0
     most of what isn't hit well, and there's nearly always somebody up in front of you. (A hammered spike,
     a tip in behind the block, a ball off the edge of their hands, and a long rally still get the better of them) */
 const PRO: Skill = { pass: 0.24, shank: 0.012, set: 0.13, badSet: 0.006, miss: 0.03, spike: [23, 28], dig: [1.95, 0.05, 0.7], fault: 0.03, block: 0.95, tip: 0.2, leave: 0.98, stuff: [0.5, 0.42], dive: 0.95, leap: 0.65 };
+/** your partner in hard mode: as good as the two across the net, so it's you that decides it */
+const MATE_PRO: Skill = { pass: 0.22, shank: 0.012, set: 0.13, badSet: 0.008, miss: 0.03, spike: [20, 25], dig: [1.9, 0.05, 0.65], fault: 0.03, block: 0.7, tip: 0.12, leave: 0.98, stuff: [0.48, 0.44], dive: 0.95, leap: 0.4 };
+/** Impossible mode (hardMode.ts): they don't give one away. Everything's passed to the setter's hands and set on
+    the hitter's, nothing that isn't hammered gets by them, there's always a block up, and with a set they can
+    get on top of they hammer it themselves, more often than not: straight down just over the net, too quick to
+    get under. Only hands up in front of it, square and at the top of your jump, stop that (tryBlock). */
+const ACE: Skill = { pass: 0.12, shank: 0.003, set: 0.07, badSet: 0.002, miss: 0.006, spike: [26, 30], dig: [2.6, 0.04, 0.93], fault: 0.008, block: 1, tip: 0.15, leave: 1, stuff: [0.62, 0.34], dive: 1, leap: 0.9, hammer: 0.85 };
+/** and your partner there: the best there is short of them, and can hammer one too. (They don't go up to block:
+    one of theirs that's hammered goes through any hands but yours, so the net's left to you, and they're back for what isn't) */
+const MATE_ACE: Skill = { pass: 0.16, shank: 0.006, set: 0.09, badSet: 0.004, miss: 0.015, spike: [23, 28], dig: [2.2, 0.05, 0.8], fault: 0.02, block: 0, tip: 0.12, leave: 0.99, stuff: [0.55, 0.4], dive: 1, leap: 0.5, hammer: 0.35 };
 /** the four on their own: a fair pickup game */
 const PICKUP: Skill = { pass: 0.5, shank: 0.06, set: 0.3, badSet: 0.05, miss: 0.12, spike: [13, 17], dig: [0.95, 0.06, 0.25], fault: 0.07, block: 0.35, tip: 0.15, leave: 0.9, stuff: [0.3, 0.55], dive: 0.7, leap: 0.3 };
 
@@ -484,6 +496,19 @@ export const SWING = 0.05;
 const SWING_RATE = 0.5;
 const SLAM_HOLD = 0.07;
 const SLAM_DIG = 0.4;
+/** in impossible mode: how much less often the two across the net dig one of yours that's hammered, and your partner one of theirs */
+const ACE_SLAM = 0.8;
+const MATE_SLAM = 0.12;
+/** and how often they dig one you've roofed */
+const ACE_ROOF = 0.6;
+/** To block one of theirs that's hammered (impossible mode): how square to it your hands have to be (1 dead in
+    front of it, 0 off their edge: this is a hand's breadth either way), and how far off the grass you have to be (m: all but the top of your jump) */
+const BLOCK_SQUARE = 0.6;
+const BLOCK_HIGH = 0.9;
+/** how high a set has to be met for one of them to hammer it (m), how near the net, and how far either side of them it may go */
+const HAMMER_H = 2.6;
+const HAMMER_U = 2.4;
+const HAMMER_WIDE = 0.12;
 const SLAM_STUFF = 0.4;
 /** the setter's spot off the net, and the hitter's */
 const SET_SPOT = 1.6;
@@ -522,6 +547,8 @@ type Volley = {
   /** with other people (volleyNet.ts) */
   /** the two across from you know what they're doing (hardMode.ts), and that's you having beaten them (for the first time?) */
   hard: boolean;
+  /** …and more than that: impossible mode (hard's on with it) */
+  impossible: boolean;
   beat: 'first' | 'again' | null;
   together: boolean;
   /** where the ball will come down (or be best met) and whose it is: a
@@ -566,6 +593,7 @@ export const volley: Volley = {
   them: '',
   placeYou: null,
   hard: false,
+  impossible: false,
   beat: null,
   together: false,
   cue: null,
@@ -664,6 +692,8 @@ const S = {
   diveT: 0,
   /** a hammered spike's slow motion: real seconds since it was struck (−1: none); and how slow it's to be (−1: it's on its way back) */
   slamT: -1,
+  /** the ball (its `gen`) that's gone through your hands at the net, so it's only said once */
+  through: -1,
   slowed: -1,
   /** how long you've been running flat out for (s) */
   ran: 0,
@@ -826,7 +856,7 @@ export function startVolleyNet(n: VolleyNet, g: number, game: number) {
   called();
   dressed();
   volley.together = true;
-  volley.hard = false;
+  volley.hard = volley.impossible = false;
   const [sx, sz] = toWorld(-5.4, S.slots[k].lane * 2);
   volley.placeYou = { x: sx, z: sz };
   volleyMatch(game);
@@ -1133,7 +1163,8 @@ function grade(text: string, tone: 'good' | 'info' | 'bad') {
   changed();
 }
 
-const skillOf = (i: number): Skill => (!volley.on ? PICKUP : S.slots[i].team === 0 ? MATE : volley.hard ? PRO : THEM);
+const skillOf = (i: number): Skill =>
+  !volley.on ? PICKUP : S.slots[i].team === 0 ? (volley.impossible ? MATE_ACE : volley.hard ? MATE_PRO : MATE) : volley.impossible ? ACE : volley.hard ? PRO : THEM;
 /** One of the two across from you, in hard mode */
 const pro = (i: number) => volley.on && volley.hard && S.slots[i].team === 1;
 const partner = (i: number) => (i < 2 ? 1 - i : 5 - i);
@@ -1367,6 +1398,8 @@ export function rematchVolley() {
 function newMatch(serveTeam: Team) {
   // (as you've asked for it; with other people, everyone's the same)
   volley.hard = volley.on && !net && isHard('volley');
+  volley.impossible = volley.hard && levelOf('volley') === 2;
+  if (volley.impossible) say('Impossible: a hammered one stops only at a perfect block', 'info');
   for (const [i, sl] of S.slots.entries()) if (sl.w?.play) sl.w.play.spring = pro(i) ? 1 + PRO_UP / (SPIKE_UP * sl.w.look.size) : undefined;
   volley.beat = null;
   S.score = [0, 0];
@@ -1665,7 +1698,7 @@ export function stepVolley(dt: number, you: LawnYou) {
           volley.phase = 'over';
           S.t = 0;
           volley.winner = S.winner === 0 ? 'us' : 'them';
-          if (volley.hard && S.winner === 0) volley.beat = beatHard('volley') ? 'first' : 'again';
+          if (volley.hard && S.winner === 0) volley.beat = (volley.impossible ? beatTop('volley') : beatHard('volley')) ? 'first' : 'again';
           const b = volley.ball!;
           sfx('buzzer', b.x, b.y + 2, b.z);
           sfx('cheer', b.x, b.y + 2, b.z, 1.3);
@@ -3375,6 +3408,24 @@ function tryBlock(bl: Hands): boolean {
   const d = side(team);
   const a = -d;
   const slam = f.slam;
+  // One of theirs that's hammered (impossible mode): there's no luck in it. Hands square in front of it, at the
+  // top of your jump, and it's roofed; anything less and it's through them, as yours is through theirs.
+  const square = 1 - Math.abs(f.v - bl.v) / bl.rv;
+  const high = S.me?.up ?? 0;
+  /** (yours, in impossible mode, and as good as a block gets) */
+  const exact = bl.i === S.you && volley.impossible && square >= BLOCK_SQUARE && high >= BLOCK_HIGH;
+  const sure = bl.i === S.you && slam && volley.impossible;
+  if (sure) {
+    if (!exact) {
+      if (S.through !== f.gen) {
+        S.through = f.gen;
+        say(square < BLOCK_SQUARE ? 'Through your hands! Get square to it' : high < BLOCK_HIGH && S.youVy > 0 ? 'Through your hands! Up sooner' : 'Through your hands! Up later', 'bad');
+      }
+      return false;
+    }
+  }
+  // (and it's through your partner's too, every time: that one's yours to stop)
+  if (slam && volley.impossible && team === 0 && bl.i !== S.you) return false;
   touchBy(bl.i, 'block');
   f.kind = 'block';
   volleyStats.blocks++;
@@ -3388,8 +3439,9 @@ function tryBlock(bl: Hands): boolean {
   if (bl.i === S.you) {
     // (yours: stuffed only with your hands well in front of it; off their edge it's softened, or out)
     const q = 1 - Math.abs(f.v - bl.v) / bl.rv;
-    stuff = 0.24 + 0.4 * q;
-    soft = 1 - stuff - 0.08;
+    // (in impossible mode nothing of theirs is stuffed by hands that aren't square to it at the top of your jump: it's off them, and as often as not out)
+    stuff = sure ? 1 : volley.impossible ? (exact ? 0.9 : 0.04) : 0.24 + 0.4 * q;
+    soft = sure ? 0 : volley.impossible ? (exact ? 0.1 : 0.36) : 1 - stuff - 0.08;
     S.press = null;
     S.myT = 0;
     // (hands up and over it: already there if you'd pressed in time)
@@ -3437,7 +3489,7 @@ function tryBlock(bl: Hands): boolean {
       S.hitT = S.clock;
       S.replayAt = -1;
     }
-    say(bl.i === S.you ? 'STUFFED! Roofed it!' : `Blocked by ${nameOf(bl.i)}`, team === 0 ? 'good' : 'bad');
+    say(sure ? 'PERFECT BLOCK! Roofed it!' : bl.i === S.you ? 'STUFFED! Roofed it!' : `Blocked by ${nameOf(bl.i)}`, team === 0 ? 'good' : 'bad');
   } else if (roll < stuff + soft) send(d * rand(1.5, 3.5), clamp(f.v + rand(-1, 1), -HV + 0.5, HV - 0.5), 2, { top: f.h + rand(0.7, 1.5) });
   else send(d * rand(2, 7), Math.sign(f.v || 1) * (HV + rand(1, 3)), R, { T: rand(0.6, 0.9) });
   f.kind = 'block';
@@ -3640,7 +3692,8 @@ function replan() {
     let dive = miss && kind === 'pass' && c.r.short < DIVE && Math.random() < K.dive;
     if (dive) miss = false;
     if (kind === 'pass' && hard) {
-      const p = f.kind === 'block' ? 0.3 : clamp(K.dig[0] - (f.speed - 10) * K.dig[1], K.dig[2], 0.95) * (f.slam ? (pro(who) ? PRO_SLAM : SLAM_DIG) : 1);
+      // (one that's been roofed is on them before they've seen it, as a rule. In impossible mode they've half seen it coming)
+      const p = f.kind === 'block' ? (volley.impossible && S.slots[who].team === 1 ? ACE_ROOF : 0.3) : clamp(K.dig[0] - (f.speed - 10) * K.dig[1], K.dig[2], 0.95) * (f.slam ? slamDig(who) : 1);
       if (Math.random() > p) miss = true;
       // (hammered, and too quick for them: caught standing there, and about to be put on their back)
       if (miss && f.slam) dive = false;
@@ -3879,6 +3932,8 @@ const SLIDE = 3;
 /** how fast the good ones run (m/s: you go at 6.2), and how much of their chance they keep of a hammered one */
 const PRO_RUN = 6;
 const PRO_SLAM = 0.85;
+/** How much less often one that's hammered is dug, by whom */
+const slamDig = (who: number) => (volley.impossible ? (S.slots[who].team === 1 ? ACE_SLAM : MATE_SLAM) : pro(who) ? PRO_SLAM : SLAM_DIG);
 
 /** Which part of them meets the ball, for each touch */
 const ARMS_FOR: Record<Touch, TouchKind> = { pass: 'forearms', set: 'fingers', spike: 'palm', tip: 'fingers', over: 'forearms', serve: 'palm', block: 'palm' };
@@ -3992,6 +4047,12 @@ function stepNpcs(dt: number) {
       p.jumped = true;
       // (and your partner's as good at picking one, against them: they'd be hitting it into that block all day)
       if (volley.on && volley.hard) p.shot = pickShot(sl.team, rand(...skillOf(i).spike), p);
+      // (impossible mode: a set they can get on top of is hammered, as yours is, timed just right. It's settled
+      // here, as they leave the ground, and they turn to it: straight down, a little to one side of them or the other)
+      if (volley.impossible && p.shot && p.h >= HAMMER_H && Math.abs(p.u) < HAMMER_U && Math.random() < (skillOf(i).hammer ?? 0)) {
+        const v = clamp(p.v + rand(-HAMMER_WIDE, HAMMER_WIDE), -3.3, 3.3);
+        p.shot = { u: steepestFrom(p, -s, v).u, v, tip: false, spd: SLAM_SPEED, slam: true };
+      }
       if (w.play!.move !== 'spike') setMove(w, 'spike');
       sfx('jump', w.x, w.y, w.z, 0.6);
     }
@@ -4185,7 +4246,7 @@ function touchMove(w: Person, m: Move) {
     theirs goes where it's meant (so no rally goes on for ever: counted in
     trips over the net alone, one with its shanks dug out and its spikes
     blocked ran past a minute and a half) */
-const tired = () => Math.max(0, S.long - 12) * 0.03 + Math.max(0, S.t - 30) * 0.03;
+const tired = () => (Math.max(0, S.long - 12) * 0.03 + Math.max(0, S.t - 30) * 0.03) * (volley.impossible ? 0.3 : 1);
 
 function npcTouch(i: number, kind: Touch) {
   const f = S.f!;
@@ -4230,7 +4291,17 @@ function npcTouch(i: number, kind: Touch) {
     const spd = shot?.spd ?? rand(K.spike[0], K.spike[1]);
     const [ou, ov] = shot ? [shot.u, shot.v] : openSpot(sl.team, true);
     if (f.h < 2.4) over(sl.team, 0.5);
-    else if (shot ? shot.tip : Math.random() < K.tip) {
+    else if (shot?.slam && f.h >= HAMMER_H - 0.25) {
+      // hammered: a straight line down, just the other side of the net
+      const { u, T } = steepestFrom(f, a, shot.v);
+      send(u, shot.v, R, { T, clear: STEEP_CLEAR * 0.5 });
+      f.kind = 'spike';
+      f.slam = true;
+      f.speed = Math.max(f.speed, SLAM_SPEED - 2);
+      volley.fx.hot = 1;
+      volley.fx.boom = null;
+      arena.shake = Math.max(arena.shake, 0.45);
+    } else if (shot ? shot.tip : Math.random() < K.tip) {
       if (shot) send(ou, clamp(ov, -3.6, 3.6), R, { T: POKE, clear: 0.15 });
       else send(a * rand(1.4, 3), clamp(ov, -3, 3), R, { top: f.h + 0.5, clear: 0.15 });
       f.kind = 'tip';
@@ -4263,6 +4334,11 @@ function over(team: Team, err: number) {
 
 function stepYou(you: LawnYou) {
   const f = S.f!;
+  // (one of theirs that's hammered, in impossible mode: there's no getting under it. It's stopped at the net or it's down)
+  if (volley.impossible && f.live && f.slam && f.kind === 'spike' && S.lastTeam === 1) {
+    S.meet = null;
+    return;
+  }
   if (S.dive > 0) {
     if (S.diveTo.at >= 0 && f.live) stepDive(you);
     return;
@@ -5167,17 +5243,20 @@ function yourOver(you: LawnYou, how: 'bump' | 'set', pose: 'bump' | 'set' = how)
  * net it's met, the steeper it is.
  */
 function steepest(tv: number): { u: number; T: number } {
-  const f = S.f!;
+  return steepestFrom(S.f!, 1, tv);
+}
+/** The same from anywhere, by anyone: from `f`, over to the half that's `a` side of the net (1: theirs, −1: yours) */
+function steepestFrom(f: Spot, a: number, tv: number): { u: number; T: number } {
   let u = 0.9;
   let T = 0;
   for (; u < HU - 0.6; u += 0.05) {
-    const dh = down(u, tv) - f.h;
-    T = Math.hypot(u - f.u, tv - f.v, dh) / SLAM_SPEED;
-    const [vu, vv, vh] = velocityFor(u - f.u, tv - f.v, dh, T);
+    const dh = down(a * u, tv) - f.h;
+    T = Math.hypot(a * u - f.u, tv - f.v, dh) / SLAM_SPEED;
+    const [vu, vv, vh] = velocityFor(a * u - f.u, tv - f.v, dh, T);
     const tn = netTime(f.u, vu);
     if (tn < 0 || rise(f.h, vh, tn) > netTop(f.v + (vv * decay(tn)) / DRAG) + R + STEEP_CLEAR) break;
   }
-  return { u, T };
+  return { u: a * u, T };
 }
 
 /**
@@ -5849,6 +5928,22 @@ export const volleyInside = {
   groundY: () => court.y,
   watcher: () => S.watcher,
   you: () => S.you,
+  /** what a slot's about to play: the touch, where and how high, how long till it's met, and (a spike, off the ground) where it's going */
+  plan: (i: number) => {
+    const p = S.slots[i].plan;
+    return p && S.f ? { kind: p.kind, u: p.u, v: p.v, h: p.h, left: p.at - S.f.t, jumped: p.jumped, shot: p.shot ?? null } : null;
+  },
+  /** how well a spike of yours would be met, pressed now (over 0.9: hammered) */
+  swing: (you: LawnYou) => {
+    const f = S.f;
+    if (!f) return 0;
+    const [yu, yv] = toLocal(you.x, you.z);
+    const [nu, nv] = toLocal(you.x + you.vx * SWING, you.z + you.vz * SWING);
+    const soon = Math.hypot(f.u + f.vu * SWING - nu, f.v + f.vv * SWING - nv);
+    const relSoon = court.y + f.h - you.y + (f.vh - S.youVy) * SWING;
+    if (Math.hypot(f.u - yu, f.v - yv) > REACH + 0.2 || soon > REACH || relSoon < 0.35 || relSoon > REACH_UP + 0.2) return 0;
+    return spikeQuality(relSoon, you.up + S.youVy * SWING, clamp((soon - 0.6) / (REACH - 0.6), 0, 1));
+  },
   poss: () => ({ team: S.poss, touches: S.touches, last: S.last }),
   server: () => S.server,
   /** your dive: seconds till you're up again */

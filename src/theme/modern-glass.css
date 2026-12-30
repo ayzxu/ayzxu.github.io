@@ -1626,6 +1626,12 @@
   color: #ffffff;
 }
 
+:root[data-theme="modern"] .campus-content .campus-hard.is-top[aria-pressed="true"],
+:root[data-theme="modern"] .mac-button.campus-hard.is-top[aria-pressed="true"] {
+  background: #16161a;
+  color: #ff6b7d;
+}
+
 :root[data-theme="modern"] .campus-hard-tag,
 :root[data-theme="modern"] .campus-hard-won {
   border-radius: 5px;
