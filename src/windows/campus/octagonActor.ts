@@ -57,6 +57,8 @@ const CLOSEST = 0.5;
     instep, the further off they are */
 const GLOVE = 0.012;
 const SHIN = 0.042;
+/** How far out from the middle of them their side is, where a shin is laid on it (of a leg) */
+const FLANK = 0.135;
 const DOWN_SHIN = { leg: 0.62, body: 0.68, head: 0.9 };
 const INSTEP = 1.13;
 
@@ -67,6 +69,8 @@ const ring: Around = { floor: () => 0, wall: (x, y, z) => y < CAGE.fence && outs
 const STOOD = { r: 0.17, top: 1.5, soft: 0.06 };
 /** And the shins of them, from the ankle up */
 const SHINS = { r: 0.08, top: 0.5, soft: 0.3 };
+/** And their feet, under that */
+const FEET = { r: 0.14, top: 0.2, soft: 0.2 };
 /** Their ankles, as the ragdoll has them (ragdoll.ts's spots) */
 const [ANKLE_L, ANKLE_R] = [11, 13];
 /** The furthest anybody's knocked off where the fight has them stood (m) */
@@ -102,6 +106,40 @@ function roundThem(out: THREE.Vector3, a: THREE.Vector3, b: THREE.Vector3, k: nu
   return out.addScaledVector(r2, (Math.min(want / is, OUT) - 1) * w);
 }
 const OUT = 2;
+/** How near a glove of theirs, coming through, one of their own is let be (of a leg: two gloves, near enough); how much of the way
+    it gives is out to its own side; and how fast it gives (1/s) */
+const GLOVES = 0.105;
+const ASIDE = 0.8;
+const GIVES_WAY = 16;
+/** How fast a foot that's coming back down off them goes out round them, and comes back in (1/s); and how soon after it's landed (s) */
+const ROUND_THEM = 30;
+const BACK_IN = 8;
+const COMES_OFF = 0.06;
+/** How far off them it's kept, going by: it's started out round them that much before it's on them (m) */
+const WELL_OFF = 0.07;
+/** Into `to` (it's along `way`, level, and only ever made longer): how far that way something this big at `p` is to go to be
+    out of their head, their chest and their belly, as octagonLook.ts has them: or, for a kick at a leg, out of that leg */
+function roundTrunk(to: THREE.Vector3, way: THREE.Vector3, p: THREE.Vector3, them: Body, r: number, which: -1 | 0 | 1) {
+  const k = them.leg;
+  const leg = (which < 0 ? 0 : which) as 0 | 1;
+  const head = f1.set(0, 0.13 * k, 0.025 * k).applyQuaternion(them.qHead).add(them.neck);
+  const chest = f2.addVectors(them.shoulder[0], them.shoulder[1]).multiplyScalar(0.5).lerp(them.waist, 0.3);
+  const low = f3.copy(them.waist).lerp(chest, 0.35);
+  let far = to.dot(way);
+  const all = which < 0 ? ([[head, head, 0.095], [chest, low, 0.125], [them.waist, them.hips, 0.115]] as const) : ([[them.hip[leg], them.knee[leg], 0.068], [them.knee[leg], them.ankle[leg], 0.045]] as const);
+  for (const [a, b, wide] of all) {
+    f4.subVectors(b, a);
+    const along = clamp(f5.subVectors(p, a).dot(f4) / Math.max(1e-6, f4.lengthSq()), 0, 1);
+    f5.addScaledVector(f4, -along);
+    const [least, on] = [wide * k + r, f5.dot(way)];
+    const in2 = least * least - f5.lengthSq();
+    if (in2 > 0) far = Math.max(far, Math.sqrt(on * on + in2) - on);
+  }
+  to.copy(way).multiplyScalar(far);
+}
+const [f1, f2, f3, f4, f5] = [v3(), v3(), v3(), v3(), v3()];
+/** The nearest its own shoulder a hand's sent by what's left of what it was bent by (of a forearm) */
+const OFF_SHOULDER = 0.4;
 const r1 = v3();
 const r2 = v3();
 const t1 = v3();
@@ -123,9 +161,13 @@ export class Actor {
   private rocked = 0;
   private bodied = 0;
   private buckled = 0;
+  /** Which leg's the sore one, come to: 1 the front one, −1 the back; and how sore it is, for how hurt it is */
+  private lameFront = NaN;
+  private soreLeg = 0;
   private spent = 0;
   private low = 0;
   private check = 0;
+  private checkV = 0;
   private moving = 0;
   /** Which way they're leant, going somewhere: ahead and across (−1 … 1) */
   private leanZ = 0;
@@ -165,6 +207,8 @@ export class Actor {
   private readonly held = drive();
   private readonly blows: [part: number, x: number, y: number, z: number][] = [];
   private slack = 0;
+  /** and how much of them is the loose one's by now, of that */
+  private loosed = 0;
   private readonly limpArm = [0, 0];
   private readonly limpV = [0, 0];
   private jarred = 0;
@@ -375,6 +419,7 @@ export class Actor {
     this.key = '';
     this.aim.n = -1;
     this.rocked = this.bodied = this.buckled = 0;
+    this.lameFront = NaN;
     this.soft = null;
     this.blows.length = 0;
     this.slack = this.jarred = this.reel.vx = this.reel.vz = 0;
@@ -426,6 +471,11 @@ export class Actor {
     this.rocked = to(this.rocked, standing ? clamp(f.rocked / 1.3, 0, 1) : 0, 9, 3);
     this.bodied = to(this.bodied, standing ? clamp(f.bodied / 1.1, 0, 1) : 0, 10, 3);
     this.buckled = to(this.buckled, standing ? clamp(f.buckled / 1.1, 0, 1) : 0, 12, 2.5);
+    const lameFront = f.lame === f.lead ? 1 : -1;
+    const soreLeg = 0.4 * smooth(45, 12, f.lame === 1 ? f.health.left : f.health.right);
+    if (Number.isNaN(this.lameFront)) [this.lameFront, this.soreLeg] = [lameFront, soreLeg];
+    this.lameFront = clamp(to(this.lameFront, lameFront, LAME_GOES, LAME_GOES), -1, 1);
+    this.soreLeg = to(this.soreLeg, soreLeg, LAME_GOES, LAME_GOES);
     this.spent = to(this.spent, standing ? smooth(45, 12, f.wind) : 0, 1.5, 0.8);
     this.low = to(this.low, f.low ? 1 : 0, 16, 16);
     this.moving = to(this.moving, clamp(Math.hypot(f.vx, f.vz) / 1.6, 0, 1), 8, 5);
@@ -436,7 +486,15 @@ export class Actor {
     const st = foe ? fight.fighters[f.who ? 0 : 1].strike : null;
     const m = st ? STRIKES[st.id] : null;
     const coming = !!st && !!m && m.zone === 'leg' && !st.feint && st.landed !== 'missed' && f.block > 0.4 && f.low && st.t > m.hit * 0.25 && st.t < m.hit + 0.14;
-    this.check = to(this.check, coming ? 1 : 0, 24, 9);
+    // (up, and down again, the way a leg is: got going and brought to rest, and not at full pace from the off. Let go of as it's on
+    // its way up, for something of their own, it's not going up in one frame and coming down in the next)
+    for (let n = Math.max(1, Math.ceil(dt / 0.008)), h = dt / n, k = 0; k < n; k++) {
+      const w = coming ? CHECK_SPRING.up : CHECK_SPRING.down;
+      this.checkV += (w * w * ((coming ? 1 : 0) - this.check) - 2 * w * this.checkV) * h;
+      this.check = clamp(this.check + this.checkV * h, 0, 1);
+    }
+    if (this.check <= 0 || this.check >= 1) this.checkV = 0;
+    this.body.checking = this.check;
     // how loose they are: rocked, or just caught with something, or with nothing left
     this.jarred *= Math.exp(-dt * 2.6);
     const striking = f.act === 'strike' && !f.strike?.feint;
@@ -522,6 +580,7 @@ export class Actor {
       this.soft = null;
       this.blows.length = 0;
       body.loose.much = 0;
+      this.loosed = 0;
       return;
     }
     stanceOfRig(rig, kin);
@@ -536,7 +595,10 @@ export class Actor {
     const d = this.soft;
     // (it's begun as they were, but stood still: it's a moment before it's going the way they are, and it's not theirs till then)
     this.softFor += dt;
-    const much = slack * smooth(0, 0.14, this.softFor);
+    // (and hit again with a little of the last one still in them, they're not that much looser all at once: what's hanging is nowhere
+    // near what's held by then, and a third of the way to it in a frame is a hand dropped a foot)
+    const much = Math.min(slack * smooth(0, 0.14, this.softFor), this.loosed + (dt > 0 ? dt * LOOSENS : Infinity));
+    this.loosed = much;
     held.held = { x: kin.x, y: kin.y, z: kin.z, q: [kin.turns[0], kin.turns[1], kin.turns[2], kin.turns[3]] };
     held.turns.set(kin.turns);
     // (how hard they're held to it: hardly at all, with their legs gone, and the arms least of all)
@@ -597,6 +659,8 @@ export class Actor {
           const most = OFF_HEAD * dt;
           off.addScaledVector(r2, far > most ? most / far : 1);
         }
+        // (and what it's given way to one of theirs by, coming through it: `land` has that for as much of it as is held)
+        t2.addScaledVector(this.shove[i], k);
         t2.add(off);
         body.armAt(i, roundThem(t1, kept[i][0], hung[i][0], k, body), t2, this.softFor <= dt);
         if (again) break;
@@ -795,20 +859,26 @@ export class Actor {
       want[C.PZ] -= b * 0.03;
     }
     // the leg that's been kicked: it goes, under them; and after that they're careful with it
-    const front = f.lame === f.lead;
-    const sore = Math.max(l, 0.4 * smooth(45, 12, f.lame === 1 ? f.health.left : f.health.right)) * (alert ? 1 : 0);
+    // (which one it is comes over from the one to the other, and so does how sore it is: checked twice, it's the leg they kicked with
+    // that goes, and that can be the other one from the one that was. They're not over the one and then, a frame on, over the other)
+    const side = this.lameFront;
+    const [wf, wb] = [(1 + side) / 2, (1 - side) / 2];
+    const sore = Math.max(l, this.soreLeg) * (alert ? 1 : 0);
     if (sore > 0.004) {
       const give = l * (0.75 + 0.25 * s(1.5));
       const limp = sore * this.moving * Math.max(0, s(1.45));
       want[C.PD] += 0.15 * give + 0.05 * limp;
-      want[C.PX] += (front ? 1 : -1) * (0.05 * give - 0.05 * sore);
-      want[C.PZ] += (front ? -1 : 1) * 0.06 * sore;
-      want[C.PRoll] += (front ? 1 : -1) * (0.16 * give + 0.08 * limp);
-      want[C.CRoll] += (front ? 1 : -1) * (0.2 * give + 0.08 * limp);
+      want[C.PX] += side * (0.05 * give - 0.05 * sore);
+      want[C.PZ] -= side * 0.06 * sore;
+      want[C.PRoll] += side * (0.16 * give + 0.08 * limp);
+      want[C.CRoll] += side * (0.2 * give + 0.08 * limp);
       want[C.CPitch] += 0.18 * give;
-      want[front ? C.FKnee : C.BKnee] += (front ? -1 : 1) * 0.9 * give;
-      want[front ? C.FHeel : C.BHeel] += 0.35 * sore;
-      want[front ? C.LY : C.RY] -= 0.18 * give;
+      want[C.FKnee] -= wf * 0.9 * give;
+      want[C.BKnee] += wb * 0.9 * give;
+      want[C.FHeel] += wf * 0.35 * sore;
+      want[C.BHeel] += wb * 0.35 * sore;
+      want[C.LY] -= wf * 0.18 * give;
+      want[C.RY] -= wb * 0.18 * give;
     }
     if (key !== this.key) {
       // (snapped to, for one to the head or the body. A kicked leg gives under them: that's let go into, and not sprung to)
@@ -1010,6 +1080,11 @@ export class Actor {
       aim.off.set(0, 0, 0);
     }
     if (!st) aim.n = -1;
+    // (a leg that's landed on something and is held there's left as it landed: its knee's not turned about under it)
+    const kick = st && STRIKES[st.id].limb === 'leg' ? STRIKES[st.id] : null;
+    body.landedLeg = kick ? aim.limb : -1;
+    // (and on its way there, over the last of it: drawn up at the start of one, the knee's still its own to turn)
+    body.landedBy = !st || !kick ? 0 : st.landed === 'clean' || st.landed === 'blocked' || st.landed === 'checked' ? 1 : smooth(kick.hit * KNEE_OWN, kick.hit * KNEE_SET, st.t) * (1 - smooth(kick.hit, kick.hit + KNEE_BACK, st.t));
     if (!st || !foe) {
       const k = Math.exp(-dt * 7);
       body.goX *= k;
@@ -1027,7 +1102,7 @@ export class Actor {
     aim.block += ((block ? 1 : 0) - aim.block) * (1 - Math.exp(-dt * (st.landed ? 60 : 34)));
     // off the line of it already: it goes where they were
     // (and nobody's leg follows them down to the floor)
-    const gone = fo.act === 'down' || fo.act === 'out' || fo.act === 'folded' || ((fo.act === 'slip' || fo.act === 'duck' || fo.act === 'pull') && m.zone === 'head' && st.landed !== 'clean');
+    const gone = fo.act === 'down' || fo.act === 'out' || fo.act === 'folded' || ((fo.act === 'slip' || fo.act === 'duck' || fo.act === 'pull') && m.zone === 'head' && st.landed !== 'clean' && (st.landed !== null || will !== 'clean'));
     if (!gone && st.landed !== 'slipped' && st.landed !== 'missed') {
       this.mark(foe, st.landed, t1);
       // (a guard that's only just come up is nearer than where it was going, and it's past there by now: it comes back off that,
@@ -1180,7 +1255,13 @@ export class Actor {
       const k = b.leg;
       if (m.path === 'round') to.set(theirs * 0.135, m.limb === 'leg' ? 0.2 : 0.17, m.limb === 'leg' ? 0.035 : 0.055);
       else to.set(0, aim.id === 'teep' ? 0.1 : m.path === 'spin' ? 0.13 : 0.17, 0.1);
-      to.multiplyScalar(k).applyQuaternion(b.qChest).add(b.waist);
+      if (m.path === 'round' && m.limb === 'leg') {
+        // (a shin's laid along their side from where it's kicked from, and not along whichever way their chest is turned: on the
+        // side they've turned away, the end of it was 6 to 9 cm into their ribs)
+        to.x = 0;
+        to.multiplyScalar(k).applyQuaternion(b.qChest).add(b.waist);
+        to.addScaledVector(side.set(Math.cos(body.yaw) * mine, 0, -Math.sin(body.yaw) * mine), FLANK * k);
+      } else to.multiplyScalar(k).applyQuaternion(b.qChest).add(b.waist);
     } else {
       // (whichever's the nearer: and not one and then the other, with the two of them as near)
       // (nor, once it's on one, the other for that one having been kicked out from under them)
@@ -1226,6 +1307,13 @@ export class Actor {
   /** Where a hand landed, from their own chest, and how much it's kept there after: jammed up against somebody, see `bend` */
   private readonly jammed = { n: -1, at: v3(), much: 0 };
   private readonly left = [v3(), v3(), v3(), v3()];
+  /** How far each glove's given way to one of theirs coming through it */
+  private readonly shove = [v3(), v3()];
+  /** How far out round them each foot's gone, coming back down off them: see `land` */
+  private readonly wide = [v3(), v3()];
+  /** Each arm's elbow and fist: where they'll be this time, going on as they were last drawn; and where they were then */
+  readonly drawn = [[v3(), v3()], [v3(), v3()]];
+  readonly drawnAt = [[v3(), v3()], [v3(), v3()]];
   private readonly leftV = [v3(), v3(), v3(), v3()];
   private readonly bentV = [v3(), v3(), v3(), v3()];
   private landing = -1;
@@ -1236,6 +1324,7 @@ export class Actor {
     const { body, aim } = this;
     if (this.doll) {
       for (let q = 0; q < 4; q++) for (const v of [this.bent[q], this.left[q], this.leftV[q], this.bentV[q]]) v.set(0, 0, 0);
+      for (const v of [...this.shove, ...this.wide]) v.set(0, 0, 0);
       return;
     }
     body.solve();
@@ -1263,18 +1352,86 @@ export class Actor {
           v[c] = (v[c] - LETS_GO * j * dt) * e;
         }
       }
+      // (and a glove that's where a punch is coming through gives way to it: out to its own side, and round it. One that's landed
+      // clean on them has got past their hands, and it was through one of them to do it: a glove in a glove, most of the frames
+      // one lands. Not one that's for their guard, though: that's where it's stopped)
+      const push = q < 2 ? this.shove[i] : NONE;
+      if (q < 2 && dt > 0) {
+        t6.set(0, 0, 0);
+        const theirs = foe?.aim;
+        if (foe && theirs && theirs.n >= 0 && q !== limb && STRIKES[theirs.id].limb === 'hand') {
+          const least = (GLOVES * (body.leg + foe.body.leg)) / 2;
+          // (the whole of the arm it's on the end of, as it was last drawn: bent to where it's going, that is)
+          const [el, fi] = foe.drawn[theirs.limb];
+          t4.subVectors(fi, el);
+          const along = clamp(t5.subVectors(body.fist[i], el).dot(t4) / Math.max(1e-6, t4.lengthSq()), 0.25, 1);
+          t5.addScaledVector(t4, -along);
+          const d = t5.length();
+          if (d < least) {
+            const mine = i ? -1 : 1;
+            t4.copy(t5);
+            if (d > 1e-4) t5.divideScalar(d);
+            t5.x += Math.cos(body.yaw) * mine * ASIDE;
+            t5.z -= Math.sin(body.yaw) * mine * ASIDE;
+            // (as far that way as has it clear: which is further than it's in by, going out to the side and not straight off it)
+            const on = t4.dot(t5.normalize());
+            t6.copy(t5).multiplyScalar((Math.sqrt(on * on + least * least - d * d) - on) * (1 - smooth(0.1, 0.5, theirs.block)));
+          }
+        }
+        push.lerp(t6, 1 - Math.exp(-dt * (t6.lengthSq() > push.lengthSq() ? GIVES_WAY : 9)));
+        if (push.lengthSq() < 1e-8) push.set(0, 0, 0);
+      }
       // (working out how far it's to be bent's moved it: it's put back, or on to there, either way)
-      if (q !== limb && was.lengthSq() + left.lengthSq() < 1e-10) continue;
+      if (q !== limb && was.lengthSq() + left.lengthSq() + push.lengthSq() + (q < 2 ? 0 : this.wide[i].lengthSq()) < 1e-10) continue;
       if (q < 2) {
         body.handAt(i, t1, t2);
         body.clearOf(t1, i);
+        t3.copy(t1);
         t1.add(was).add(left);
+        if (push.lengthSq() > 0) body.clearOfHead(t1.add(push), i);
         body.shoulderBack(i);
+        // (what's left of what the last one was bent by is where they were then: and brought home through it, hit, the hand's been
+        // sent to its own shoulder, to the centimetre. There's no arm that goes there: the elbow was anywhere, a different way every
+        // frame, and the forearm through their ribs. It's no nearer the shoulder than that, out the way it is from there, or, right
+        // on it, the way it'd be with nothing left over. Not by much, and no further than the pose has it: a guard held up's a hand
+        // by its own shoulder, and at most of a forearm it was pushed 11 cm out of one, and back the frame a jab was thrown from it)
+        {
+          const S = body.shoulder[i];
+          const least = Math.min(OFF_SHOULDER * body.fore, t3.distanceTo(S));
+          const d = t1.distanceTo(S);
+          if (d < least) {
+            t4.subVectors(t3, S);
+            if (t4.lengthSq() > 1e-8) t4.normalize();
+            else t4.set(0, -1, 0);
+            t5.subVectors(t1, S).divideScalar(least).addScaledVector(t4, 2 * (1 - d / least));
+            if (t5.lengthSq() < 1e-6) t5.copy(t4);
+            t1.copy(S).addScaledVector(t5.normalize(), least);
+          }
+        }
         body.reach(i, t1, t2);
       } else {
         const air = body.foot(i, t1, t2);
         t1.add(was).add(left);
         t1.y = Math.max(t1.y, Math.min(0.07, t1.y - was.y - left.y));
+        // (and a kick that's come round onto them comes back off them the way it went: out round the side of them it landed on. Let
+        // go of from there it's drawn straight to where it'd be by now, and from close in that's down through their neck and their
+        // chest, the foot having been round the back of them: 6 to 14 cm into them, on its way)
+        const round = this.wide[i];
+        if (dt > 0) {
+          t6.set(0, 0, 0);
+          if (q === limb && foe && STRIKES[st!.id].path === 'round' && st!.landed === 'clean') {
+            const mine = aim.limb === 0 ? 1 : -1;
+            side.set(Math.cos(body.yaw) * mine, 0, -Math.sin(body.yaw) * mine);
+            const leg = STRIKES[st!.id].zone === 'leg' ? aim.leg : -1;
+            roundTrunk(t6, side, t1, foe.body, 0.045 * body.leg + WELL_OFF, leg);
+            roundTrunk(t6, side, t5.set(0, -0.045, 0.14).multiplyScalar(body.leg).applyQuaternion(body.footTurn(i)).add(t1), foe.body, 0.032 * body.leg + WELL_OFF, leg);
+            roundTrunk(t6, side, t5.set(0, -0.045, -0.04).multiplyScalar(body.leg).applyQuaternion(body.footTurn(i)).add(t1), foe.body, 0.032 * body.leg + WELL_OFF, leg);
+            t6.multiplyScalar(smooth(0, COMES_OFF, st!.t - STRIKES[st!.id].hit));
+          }
+          round.lerp(t6, 1 - Math.exp(-dt * (t6.lengthSq() > round.lengthSq() ? ROUND_THEM : BACK_IN)));
+          if (round.lengthSq() < 1e-8) round.set(0, 0, 0);
+        }
+        t1.add(round);
         body.offTrunk(t1, air);
         body.stretch(i, t1, t2, air);
       }
@@ -1309,6 +1466,13 @@ export class Actor {
         t3.set((then[k] - now[k]) * body.lead, then[k + 1] - now[k + 1], then[k + 2] - now[k + 2]).multiplyScalar(m.path === 'spin' ? 0 : body.arm);
         t3.applyAxisAngle(UP, body.yaw + body.lead * body.at[C.Turn]).add(t1);
         aim.off.subVectors(aim.at, t3);
+        // (one thrown straight, that is: a hook's drawn back before it's swung, and is all of the way out in the last few frames)
+        // (and it's bent there as the arm goes out, not as the time does: right on top of them what it's for is a hand's breadth from
+        // their own chin, most of an arm short of where it's drawn going, and half of that taken off a hand that's not left yet is
+        // a fist behind their own neck with the forearm through their chest)
+        const [gx, gy, gz] = [then[k] - GUARD[k], then[k + 1] - GUARD[k + 1], then[k + 2] - GUARD[k + 2]];
+        const all = gx * gx + gy * gy + gz * gz;
+        this.gone = all < 0.01 ? 1 : clamp(((now[k] - GUARD[k]) * gx + (now[k + 1] - GUARD[k + 1]) * gy + (now[k + 2] - GUARD[k + 2]) * gz) / all, 0, 1);
       } else if (landed) {
         // (it stays on what it landed on: but landed right up by its own shoulder, with the two of them on top of each other, what it
         // landed on's as likely to fall in through that shoulder, and a hand asked to be there has its elbow anywhere at all, and
@@ -1328,6 +1492,13 @@ export class Actor {
       if (past < 0 || landed) {
         // (the ankle that has what they're hitting with on it)
         if (past < 0) t3.set((then[c + 1] - now[c + 1]) * body.lead, then[c + 2] - now[c + 2], then[c + 3] - now[c + 3]).multiplyScalar(body.leg).applyAxisAngle(UP, body.yaw).add(t1);
+        if (past < 0) {
+          // (and a foot that's come round with them, the same: from right up by them, it's pulled back to what it's for through the thigh
+          // they're stood on, still chambered. One swung straight up is steered round that leg by being bent early, and is left as it was)
+          const [gx, gy, gz] = [then[c + 1] - GUARD[c + 1], then[c + 2] - GUARD[c + 2], then[c + 3] - GUARD[c + 3]];
+          const all = gx * gx + gy * gy + gz * gz;
+          this.gone = all < 0.01 ? 1 : clamp(((now[c + 1] - GUARD[c + 1]) * gx + (now[c + 2] - GUARD[c + 2]) * gy + (now[c + 3] - GUARD[c + 3]) * gz) / all, 0, 1);
+        }
         else t3.copy(t1);
         t4.copy(t3);
         for (let n = 0; n < 4; n++) {
@@ -1355,8 +1526,11 @@ export class Actor {
     }
     this.aimed.n = st.n;
     this.aimed.off.copy(aim.off);
-    return out.copy(aim.off).multiplyScalar(much);
+    out.copy(aim.off).multiplyScalar(past < 0 && (m.path === 'straight' || m.path === 'spin') ? Math.min(much, m.path === 'spin' && m.limb === 'hand' ? SPUN_EARLY + (1 - SPUN_EARLY) * this.gone : this.gone) : much);
+    return out;
   }
+  /** How much of the way out a hand or a foot that's being thrown is drawn, yet */
+  private gone = 1;
   private readonly aimed = { n: -1, off: v3() };
 
   /** What they're hitting with, as it's drawn, and where it's meant to be (null: they're not hitting anything) */
@@ -1460,7 +1634,12 @@ export class Actor {
     if (foe && !foe.doll) {
       others.push({ x: foe.body.hips.x, z: foe.body.hips.z, ...STOOD });
       // (and their legs, that are out from under that with their feet apart: whoever goes down at their feet isn't sat in their shins)
-      for (const i of [0, 1] as const) others.push({ x: foe.body.ankle[i].x, z: foe.body.ankle[i].z, ...SHINS }, { x: foe.body.ball[i].x, z: foe.body.ball[i].z, ...SHINS, top: 0.2 });
+      // (and all of the foot, wide enough that a forearm can't lie across it with its two ends either side: 5 to 6 cm into it, lain
+      // there for a second, by somebody put down by a kick at their leg)
+      for (const i of [0, 1] as const) {
+        const [an, ba] = [foe.body.ankle[i], foe.body.ball[i]];
+        others.push({ x: an.x, z: an.z, ...SHINS }, { x: an.x, z: an.z, ...FEET }, { x: (an.x + ba.x) / 2, z: (an.z + ba.z) / 2, ...FEET }, { x: ba.x, z: ba.z, ...FEET });
+      }
     }
     if (f.act !== 'rise') others.push({ x: fight.ref.x, z: fight.ref.z, ...STOOD });
     if (dt > 0) stepRagdoll(d, dt, ring);
@@ -1578,6 +1757,16 @@ export function drawPair(actors: readonly [Actor, Actor], dt: number) {
   actors[1].think(b, dt, actors[0]);
   between(actors, dt, a.act === 'strike' || b.act === 'strike');
   // (arms and legs where they'd be, both of them, before either's put anywhere on the other; and whoever's hitting goes last)
+  for (const one of actors)
+    for (const i of [0, 1] as const) {
+      // (and where they'll be by the time they're drawn again, going on as they are: a punch is a hand's breadth on in a frame)
+      for (const [k, now] of [[0, one.body.elbow[i]], [1, one.body.fist[i]]] as const) {
+        const [next, was] = [one.drawn[i][k], one.drawnAt[i][k]];
+        if (dt > 0 && was.lengthSq() > 0 && now.distanceToSquared(was) < 0.09) next.copy(now).multiplyScalar(2).sub(was);
+        else next.copy(now);
+        was.copy(now);
+      }
+    }
   actors[0].body.solve();
   actors[1].body.solve();
   for (const i of a.act === 'strike' && b.act !== 'strike' ? [1, 0] : [0, 1]) actors[i].land(fight.fighters[i], actors[i ? 0 : 1], dt);
@@ -1664,6 +1853,21 @@ const COMES_BACK = { hand: 30, leg: 14 };
 /** How near its own shoulder a hand lands, of the arm's length, for it to be left where it landed and not taken after them: all of it, to none */
 const JAMMED = [0.24, 0.5];
 /** How fast what a blow's bent by, to land, can change (m/s): a leg's not flicked from their belt up onto a guard that's only just come up in a frame */
+/** How far through a kick's way out its knee stops being turned out of the way of their other leg, and is all the kick's (of its hit) */
+/** How much of the way a spinning backfist's bent to what it's for before the arm's out at all: it's all of the way out in its last
+    few frames, and bent there only as it goes it's a fist thrown a foot in one of them */
+const SPUN_EARLY = 0.3;
+/** How fast they're any looser than they were (1/s) */
+const LOOSENS = 4;
+const KNEE_OWN = 0.45;
+const KNEE_SET = 0.8;
+/** and how long after one that's hit nothing it's turned out of the way again (s). One that's landed is left be all the way back:
+ * turned out on its way down from there, its thigh's put into the shin they're stood on, 8.8 cm */
+const KNEE_BACK = 0.12;
+/** How fast a leg comes up to check a kick, and goes back down: a spring's own pace, and it never overshoots (rad/s) */
+const CHECK_SPRING = { up: 34, down: 16 };
+/** How fast being lame comes over from one leg to the other (1/s) */
+const LAME_GOES = 7;
 const CHASES = { hand: 14, leg: 8 };
 /** How quickly it comes round to where it's to be bent to, on its way there (1/s) */
 const SETTLES = 36;

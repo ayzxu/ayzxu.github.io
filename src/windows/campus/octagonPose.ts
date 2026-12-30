@@ -322,7 +322,8 @@ const STRIKE_KEYS: Record<StrikeId, Key[]> = {
   /* the knee up to the chest, and the ball of the foot pushed out through them: a shove as much as a kick */
   teep: [
     [0.14, { [C.BZ]: -0.1 }],
-    [0.5, { [C.PX]: -0.06, [C.PZ]: -0.05, [C.PD]: 0.05, [C.PPitch]: -0.1, [C.CPitch]: 0.06, [C.FAir]: 1, [C.FAx]: 0.02, [C.FAy]: -0.34, [C.FAz]: 0.2, [C.FKx]: 0.1, [C.FKy]: 0.9, [C.FKz]: 1, [C.FToe]: -0.25, [C.BHeel]: 0.2, [C.PYaw]: -0.4 }],
+    // (the hand on that side goes out before it goes down: straight down to where it's swung to was through the knee coming up, 7 cm)
+    [0.5, { [C.LX]: 0.28, [C.LY]: -0.06, [C.LZ]: 0.3, [C.PX]: -0.06, [C.PZ]: -0.05, [C.PD]: 0.05, [C.PPitch]: -0.1, [C.CPitch]: 0.06, [C.FAir]: 1, [C.FAx]: 0.02, [C.FAy]: -0.34, [C.FAz]: 0.2, [C.FKx]: 0.1, [C.FKy]: 0.9, [C.FKz]: 1, [C.FToe]: -0.25, [C.BHeel]: 0.2, [C.PYaw]: -0.4 }],
     [1, { [C.PX]: -0.05, [C.PZ]: 0.07, [C.BZ]: -0.1, [C.PD]: 0.03, [C.PYaw]: -0.36, [C.PPitch]: -0.3, [C.CPitch]: -0.32, [C.CYaw]: -0.62, [C.HPitch]: 0.16, [C.FAir]: 1, [C.FAx]: -0.02, [C.FAy]: 0.02, [C.FAz]: 0.8, [C.FKx]: 0.1, [C.FKy]: 1, [C.FKz]: 0.1, [C.FToe]: 0.3, [C.BHeel]: 0.42, [C.LX]: 0.24, [C.LY]: -0.28, [C.LZ]: 0.24, [C.RX]: -0.06, [C.RY]: 0.05, [C.RZ]: 0.22 }],
     [1.14, { [C.FAz]: 0.82, [C.FAy]: 0, [C.PZ]: 0.1, [C.BHeel]: 0.5 }],
     [1.48, { [C.FAir]: 1, [C.FAx]: 0.02, [C.FAy]: -0.42, [C.FAz]: 0.3, [C.FKx]: 0.1, [C.FKy]: 0.8, [C.FKz]: 1, [C.PPitch]: -0.06, [C.CPitch]: 0.02, [C.PZ]: 0.02, [C.FToe]: 0.1 }],
@@ -342,12 +343,17 @@ const STRIKE_KEYS: Record<StrikeId, Key[]> = {
   /* the back to them, a look over the shoulder, and the heel straight out behind like a mule */
   spinBackKick: [
     [0.3, { [C.Turn]: -0.9, [C.PD]: 0.12, [C.FYaw]: -1.5, [C.FHeel]: 0.42, [C.HYaw]: 0.3, [C.BAir]: 0.35, [C.BAx]: 0.08, [C.BAy]: -0.74, [C.BAz]: -0.2, [C.PZ]: 0.06 }],
-    [0.64, { [C.Turn]: -2.35, [C.PD]: 0.08, [C.PZ]: 0.14, [C.FYaw]: -2.8, [C.FHeel]: 0.34, [C.HYaw]: -1.2, [C.CPitch]: 0.1, [C.BAir]: 1, [C.BAx]: 0.18, [C.BAy]: -0.42, [C.BAz]: 0.04, [C.BKx]: 0.1, [C.BKy]: 0.2, [C.BKz]: -1, [C.BToe]: -0.1, [C.RX]: -0.1, [C.RY]: -0.06, [C.RZ]: 0.2 }],
+    [0.64, { [C.Turn]: -2.35, [C.PD]: 0.08, [C.PZ]: 0.14, [C.FYaw]: -2.8, [C.FHeel]: 0.34, [C.HYaw]: -1.2, [C.CPitch]: 0.1, [C.BAir]: 1, [C.BAx]: 0.18, [C.BAy]: -0.42, [C.BAz]: 0.04, [C.BKx]: 0.1, [C.BKy]: -0.5, [C.BKz]: -1, [C.BToe]: -0.1, [C.RX]: -0.1, [C.RY]: -0.06, [C.RZ]: 0.2 }],
     [1, { [C.Turn]: -2.66, [C.PD]: 0.05, [C.PZ]: 0.16, [C.PPitch]: -0.5, [C.CPitch]: -0.72, [C.PRoll]: 0.05, [C.CRoll]: 0.1, [C.FYaw]: -3.05, [C.FHeel]: 0.3, [C.HYaw]: -1.25, [C.HPitch]: -0.3, [C.BAir]: 1, [C.BAx]: 0.02, [C.BAy]: 0.06, [C.BAz]: 0.8, [C.BKx]: -0.2, [C.BKy]: -1, [C.BKz]: -0.2, [C.BToe]: -0.3, [C.RX]: -0.17, [C.RY]: -0.22, [C.RZ]: 0.18, [C.LX]: 0, [C.LY]: 0, [C.LZ]: 0.3 }],
-    [1.1, { [C.BAz]: 0.83 }],
-    [1.4, { [C.Turn]: -3.5, [C.PPitch]: -0.05, [C.CPitch]: 0, [C.PRoll]: 0, [C.HYaw]: -1, [C.HPitch]: 0.1, [C.BAir]: 1, [C.BAx]: -0.3, [C.BAy]: -0.5, [C.BAz]: 0.34, [C.BKx]: -0.4, [C.BKy]: -0.2, [C.BKz]: 0.4, [C.FYaw]: -3.9, [C.PZ]: 0.2 }],
-    [1.62, { [C.Turn]: -4.9, [C.HYaw]: -0.4, [C.BAir]: 0, [C.BAx]: -0.24, [C.BAy]: -0.78, [C.BAz]: 0.2, [C.BX]: -0.42, [C.BZ]: 0.25, [C.BYaw]: -5.2, [C.FYaw]: -5, [C.FAir]: 0.1, [C.BKx]: 0, [C.BKy]: 0, [C.BKz]: 1 }],
-    [1.84, { [C.Turn]: -Math.PI * 2 + 0.1, [C.FAir]: 0.6, [C.FAx]: 0.08, [C.FAy]: -0.76, [C.FAz]: 0.2, [C.FYaw]: -6.2, [C.BYaw]: -6.8 }],
+    [1.1, { [C.BAz]: 0.83, [C.BKx]: 0, [C.BKy]: 0.6, [C.BKz]: 0.5 }],
+    // (pulled back with its knee over the line from its hip to its foot, and it's put there while the leg's still straight and there's
+    // nowhere for it to go: said to be out toward who it kicked, as it was, that was as good as along the leg by the time it was
+    // bent, and which side of it the knee was changed from one frame to the next)
+    [1.4, { [C.Turn]: -3.5, [C.PPitch]: -0.05, [C.CPitch]: 0, [C.PRoll]: 0, [C.HYaw]: -1, [C.HPitch]: 0.1, [C.BAir]: 1, [C.BAx]: -0.3, [C.BAy]: -0.5, [C.BAz]: 0.34, [C.BKx]: 0, [C.BKy]: 0.7, [C.BKz]: 0.7, [C.FYaw]: -3.9, [C.PZ]: 0.2 }],
+    // (and round the rest of the way on the foot they're stood on, the one that kicked carried low under its own hip till their hips
+    // are square again: put down any sooner it's on the far side of the leg they're stood on from the hip it hangs off, and the two cross)
+    [1.62, { [C.Turn]: -4.9, [C.HYaw]: -0.4, [C.BAir]: 0.85, [C.BAx]: -0.16, [C.BAy]: -0.7, [C.BAz]: 0.04, [C.BToe]: -0.8, [C.BYaw]: -5.2, [C.FYaw]: -5, [C.BKx]: 0, [C.BKy]: 0, [C.BKz]: 1 }],
+    [1.84, { [C.Turn]: -Math.PI * 2 + 0.1, [C.BAir]: 0.5, [C.BAx]: -0.1, [C.BAy]: -0.76, [C.BAz]: -0.12, [C.BToe]: -0.8, [C.BKx]: -0.2, [C.BKy]: 0, [C.BKz]: 1, [C.FYaw]: -6.2, [C.BYaw]: -6.8 }],
     [2, { [C.Turn]: -Math.PI * 2, [C.FAir]: 0, [C.FYaw]: -0.28 - Math.PI * 2, [C.BYaw]: -0.92 - Math.PI * 2 }],
   ],
 };

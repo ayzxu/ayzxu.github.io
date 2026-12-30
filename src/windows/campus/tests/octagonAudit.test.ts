@@ -161,10 +161,14 @@ describe.skipIf(!process.env.OCTAGON_AUDIT)('a look at them', () => {
     scene('folded', 'rearBodyHook', ({ them }, t) => t === 0 && Object.assign(them, { act: 'folded', t: 0 }) && void 0, 2.4, 0.15);
   });
 
-  /** One of them thrown, and how it went: eight pictures of it, from as it starts to just after they're back on guard */
-  const thrown = (id: StrikeId, how: 'clean' | 'blocked' | 'missed', power = 0.6, times = [0.3, 0.62, 0.85, 1, 1.12, 1.3, 1.62, 2.05]): Still[] => {
+  /** One of them thrown, and how it went: eight pictures of it, from as it starts to just after they're back on guard
+      (OCTAGON_TIMES=1.3,1.4,…: eight other times to look at, 1 as it lands and 2 as it's over) */
+  /** OCTAGON_FAR=0.95: how far apart they are for what lands or is blocked (m), not as far as it's thrown from by rights */
+  const FAR = Number(process.env.OCTAGON_FAR ?? 0);
+  const TIMES = process.env.OCTAGON_TIMES?.split(',').map(Number) ?? [0.3, 0.62, 0.85, 1, 1.12, 1.3, 1.62, 2.05];
+  const thrown = (id: StrikeId, how: 'clean' | 'blocked' | 'missed', power = 0.6, times = TIMES, back?: { theirs: StrikeId; power: number; late: number }): Still[] => {
     const m = STRIKES[id];
-    const b = pair(how === 'missed' ? m.reach * 1.22 : Math.max(m.near + 0.1, m.reach * 0.82));
+    const b = pair(how === 'missed' ? m.reach * 1.22 : FAR || Math.max(m.near + 0.1, m.reach * 0.82));
     const { you, them, step, actors } = b;
     if (how === 'blocked') Object.assign(them, { block: 1, low: m.zone !== 'head' });
     for (let i = 0; i < 20; i++) step();
@@ -180,6 +184,12 @@ describe.skipIf(!process.env.OCTAGON_AUDIT)('a look at them', () => {
         say({ kind: 'land', by: 0, on: 1, strike: id, zone: m.zone, landed: how, power });
         if (how === 'clean') Object.assign(them, { act: 'hit', t: 0 });
       } else step();
+      // (and hit back, that many frames after theirs got there)
+      if (back && you.strike && done && you.strike.t >= m.hit + back.late * DT) {
+        Object.assign(you, { act: 'hit', t: 0, strike: null });
+        say({ kind: 'land', by: 1, on: 0, strike: back.theirs, zone: STRIKES[back.theirs].zone, landed: 'clean', power: back.power });
+      }
+      if (you.act === 'hit' && you.t > 0.32) Object.assign(you, { act: 'guard', t: 0 });
       if (them.act === 'hit' && them.t > 0.32) Object.assign(them, { act: 'guard', t: 0 });
       if (you.strike && you.strike.t >= m.end) Object.assign(you, { act: 'guard', t: 0, strike: null });
       // (thick about when it lands: that's where there's most to see)
@@ -205,6 +215,13 @@ describe.skipIf(!process.env.OCTAGON_AUDIT)('a look at them', () => {
     const AFTER = [0.9, 1, 1.1, 1.25, 1.45, 1.7, 2, 2.3];
     for (const id of ['jab', 'leadHook', 'rearUpper', 'overhand', 'bodyCross', 'leadBodyHook', 'rearBodyKick', 'rearLegKick', 'rearHeadKick', 'teep'] as StrikeId[]) {
       writeFileSync(join(OUT, `took-${id}.png`), strip([0.2, 0.55, 0.95].flatMap((p) => thrown(id, 'clean', p, AFTER)), 8, SCALE));
+    }
+  }, 120000);
+
+  it('hit as their own lands: by a jab, and by a cross', () => {
+    const AFTER = [0.95, 1.04, 1.1, 1.16, 1.24, 1.34, 1.5, 1.8];
+    for (const id of ['cross', 'leadHook', 'leadUpper', 'rearBodyHook'] as StrikeId[]) {
+      writeFileSync(join(OUT, `back-${id}.png`), strip([...thrown(id, 'clean', 0.6, AFTER, { theirs: 'jab', power: 0.35, late: 1 }), ...thrown(id, 'clean', 0.6, AFTER, { theirs: 'cross', power: 0.9, late: 1 }), ...thrown(id, 'missed', 0.6, AFTER, { theirs: 'cross', power: 0.9, late: 4 })], 8, SCALE));
     }
   }, 120000);
 
@@ -285,6 +302,11 @@ describe.skipIf(!process.env.OCTAGON_AUDIT)('a look at them', () => {
             note(`floor ${f.act}`, inFloor(rods[w]), what, 0.02);
             note(`self ${f.act}${f.act === 'strike' ? ' ' + f.strike!.id : ''}`, inSelf(rods[w]), what, 0.03);
             if (w === 0) note(`other ${f.act}/${o.act}`, inOther(rods[0], rods[1]), what, 0.04);
+            // (and what's thrown, by what it is and how far through: into whoever it's thrown at, or they into it)
+            if (f.act === 'strike' && f.strike && !f.strike.feint) {
+              const m = STRIKES[f.strike.id];
+              note(`into ${f.strike.id} ${f.strike.t < m.hit - 0.03 ? 'on its way' : f.strike.t < m.hit + 0.12 ? 'landing' : 'coming back'}${f.strike.landed ? ' ' + f.strike.landed : ''}`, inOther(rods[w], rods[w ? 0 : 1]), what, 0.04);
+            }
             if (w === 0) note(`trunks ${f.act}/${o.act}`, inOther(rods[0], rods[1], isTrunk), what, 0.04);
             if (w === 0 && fight.phase === 'fight') note('trunks, all the fight', inOther(rods[0], rods[1], isTrunk), what, 0.04);
             if (f.act === 'down' || f.act === 'out' || f.act === 'rise') note(`hover ${f.act}`, { by: Math.max(0, overFloor(rods[w])), what: '' }, what, 0.03);
