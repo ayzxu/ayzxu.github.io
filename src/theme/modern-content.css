@@ -202,74 +202,52 @@
   line-height: var(--m-content-read-lh);
 }
 
-/* Photo first, then the greeting */
-:root[data-theme="modern"] .readme-intro {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
+:root[data-theme="modern"] .readme-campus { border: none; }
+:root[data-theme="modern"] .readme-campus img { filter: none; }
+:root[data-theme="modern"] .readme-campus > span {
+  font: 600 13px/1.2 var(--m-font);
+  padding: 8px 13px;
+  border: none;
+  border-radius: 24px;
+  background: rgba(255,255,255,.94);
+  box-shadow: var(--m-shadow-control);
 }
 
-:root[data-theme="modern"] .readme-content .win-h {
-  font-size: 28px;
-  text-align: left;
-  margin: 16px 0 8px;
-}
-
-/* A round contact photo */
 :root[data-theme="modern"] .readme-portrait {
-  order: -1;
-  width: 88px;
-  height: 88px;
-  aspect-ratio: 1;
-  margin: 4px 0 0;
-  border: 0;
+  border: none;
   border-radius: 50%;
-  object-fit: cover;
-  object-position: 50% 28%;
-  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.12);
+  filter: none;
+}
+
+:root[data-theme="modern"] .readme-hello .win-h {
+  font-size: clamp(21px, 3.8cqw, 28px);
+  margin: 0;
+  line-height: 1.15;
 }
 
 :root[data-theme="modern"] .readme-intro p {
-  margin: 0;
-  color: var(--m-label);
+  font-size: 16px;
+  line-height: 1.5;
+  margin: 4px 0 20px;
 }
 
-@container (min-width: 600px) {
-  :root[data-theme="modern"] .readme-columns {
-    gap: 32px;
-  }
-
-  :root[data-theme="modern"] .readme-tour-pane {
-    border-left: 1px solid var(--m-separator);
-    padding-left: 28px;
-  }
-}
-
+:root[data-theme="modern"] .readme-tour-pane { border-color: var(--m-separator); }
 :root[data-theme="modern"] .readme-tour-pane .win-sub {
-  font-size: var(--m-text-title3);
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  margin-top: 6px;
+  font-size: var(--m-text-title2);
+  margin: 0;
 }
-
 :root[data-theme="modern"] .readme-tour-count {
-  opacity: 1;
-  font-weight: 400;
+  font-weight: 500;
   font-size: var(--m-text-body);
   color: var(--m-label-2);
   font-variant-numeric: tabular-nums;
 }
 
-:root[data-theme="modern"] .readme-tour {
-  margin-top: 8px;
-}
-
 :root[data-theme="modern"] .tour-item {
   position: relative;
   gap: 12px;
-  min-height: 36px;
+  min-height: 46px;
+  width: calc(100% + 16px);
   padding: 6px 8px;
   margin: 0 -8px;
   border-radius: var(--m-radius-control);
@@ -284,7 +262,7 @@
   content: "";
   position: absolute;
   top: 0;
-  left: 38px;
+  left: 47px;
   right: 8px;
   height: 1px;
   background: var(--m-separator);
@@ -330,28 +308,9 @@
   color: var(--m-label-2);
 }
 
-/* Résumé button, then the social links as plain accent links */
-:root[data-theme="modern"] .readme-links-row {
-  gap: 12px 24px;
-  margin-top: 0;
-}
-
-:root[data-theme="modern"] .readme-links-row > p {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 20px;
-  /* hides the "•" separators between the links */
-  font-size: 0;
-}
-
-:root[data-theme="modern"] .readme-links-row > p a {
+:root[data-theme="modern"] .readme-links-row a {
   font-size: var(--m-text-callout);
   font-weight: 500;
-}
-
-:root[data-theme="modern"] .readme-content > .win-meta:last-child {
-  margin-top: 16px !important;
-  font-size: var(--m-text-footnote);
 }
 
 /* ==========================================================================

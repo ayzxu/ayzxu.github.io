@@ -937,35 +937,6 @@
   filter: grayscale(1) contrast(1.1);
 }
 
-.readme-portrait {
-  width: clamp(130px, 26cqw, 240px);
-  height: auto;
-  aspect-ratio: 168 / 138;
-  object-fit: cover;
-  border: 2px solid #000000;
-  display: block;
-  margin: 10px auto 12px;
-}
-
-/* Intro ("Read Me") window: larger, more welcoming type than other windows */
-.readme-content {
-  font-size: clamp(20px, 2.6vw, 25px);
-  line-height: 1.3;
-}
-
-.readme-content .win-h {
-  font-size: clamp(14px, 2vw, 18px);
-  text-align: center;
-}
-
-.readme-content .win-sub {
-  font-size: clamp(11px, 1.6vw, 13px);
-}
-
-.readme-content .win-meta {
-  font-size: clamp(17px, 2.3vw, 21px);
-}
-
 /* The window is sized from its image in Lightbox.tsx */
 .lightbox-image {
   display: block;
@@ -980,14 +951,7 @@
   text-overflow: ellipsis;
 }
 
-@media (max-width: 519px) {
-  .readme-portrait {
-    float: none;
-    display: block;
-    width: min(168px, 70%);
-    margin: 0 auto 12px;
-  }
-}
+
 
 /* Phone-sized screens (mirrors isCompactIcons in windowBounds.ts): the
    File/Edit/View menus don't earn their space — apps open from the icon
@@ -1679,95 +1643,145 @@ button.chess-move-san.current {
   box-shadow: 2px 2px 0 #000000;
 }
 
-/* --- Read Me "check these out" tour ----------------------------------------- */
-/* Wide windows: intro on the left, checklist on the right. The window body is
-   a size container, so this reacts to the *window* width, not the viewport —
-   narrow/resized windows keep the stacked layout. */
-@container (min-width: 600px) {
-  .readme-columns {
-    display: flex;
-    align-items: flex-start;
-    gap: 22px;
-  }
-
-  .readme-intro {
-    flex: 1.15;
-    min-width: 0;
-  }
-
-  .readme-tour-pane {
-    flex: 1;
-    min-width: 0;
-    border-left: 1px solid rgba(0, 0, 0, 0.35);
-    padding-left: 20px;
-  }
-
-  /* the stacked layout's separator above the checklist is redundant here */
-  .readme-tour-rule {
-    display: none;
-  }
+/* Read Me — the landscape doubles as the entrance to the campus. */
+.readme-content {
+  font-size: clamp(20px, 3.1cqw, 22px);
+  line-height: 1.13;
 }
 
-.readme-tour-count {
-  opacity: 0.55;
+.readme-campus {
+  display: block;
+  position: relative;
+  overflow: hidden;
+  width: calc(100% + 2 * var(--win-pad-x));
+  height: clamp(110px, 23cqw, 210px);
+  margin: calc(-1 * var(--win-pad-y)) calc(-1 * var(--win-pad-x)) 0;
+  border-bottom: 2px solid;
+  cursor: pointer;
+  background: #dadada;
 }
 
-/* Bottom row: Résumé button alongside the social links */
-.readme-links-row {
+.readme-campus img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: grayscale(1) contrast(1.3);
+}
+
+.readme-campus > span {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  padding: 3px 9px;
+  color: black;
+  background: white;
+  border: 2px solid;
+  box-shadow: 2px 2px black;
+  font: 18px/1.1 "VT323", monospace;
+}
+
+.readme-campus:focus-visible > span { outline: 3px solid; outline-offset: 2px; }
+
+@media (prefers-reduced-motion: no-preference) and (hover: hover) {
+  .readme-campus img { transition: transform .35s ease-out; }
+  .readme-campus:hover img { transform: scale(1.045); }
+}
+
+.readme-hello {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 10px 18px;
-  margin-top: 8px;
+  gap: 16px;
+  padding: 12px 0;
 }
 
-.readme-tour {
-  margin-top: 8px;
+.readme-portrait {
+  position: relative;
+  flex: none;
+  width: 88px;
+  height: 88px;
+  margin-top: -40px;
+  object-fit: cover;
+  border: 2px solid;
+  box-shadow: 0 0 0 4px white;
+  pointer-events: none;
+}
+
+.readme-hello .win-h {
+  margin: 0;
+  font-size: clamp(13px, 2.1cqw, 15px);
+  line-height: 1.45;
+  text-wrap: balance;
+}
+
+.readme-intro p { margin: 0 0 22px; }
+.readme-links-row {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
+  gap: 0 18px;
+  margin-top: 14px;
+}
+.readme-links-row a { display: inline-flex; align-items: center; min-height: 32px; }
+.readme-tour-pane { border-top: 1px solid; padding-top: 16px; margin-top: 12px; }
+.readme-tour-pane .win-sub {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+  font-size: 13px;
 }
 
+@container (min-width: 600px) {
+  .readme-columns { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
+  .readme-tour-pane {
+    margin-top: 24px;
+    padding: 0 0 0 22px;
+    border-top: none;
+    border-left: 1px solid #888;
+  }
+}
+
+.readme-tour-count { font-size: 11px; }
+.readme-tour { margin-top: 8px; }
 .tour-item {
+  width: 100%;
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 3px 4px;
-  background: none;
-  border: none;
+  min-height: 45px;
+  padding: 5px 0;
   cursor: pointer;
   font: inherit;
-  color: #000000;
   text-align: left;
 }
-
-.tour-item:hover .tour-label {
-  background: #000000;
-  color: #ffffff;
-}
-
+.tour-icon { width: 27px; flex: none; }
+.tour-icon svg { width: 100%; }
+.tour-label { padding: 0 2px; }
+.tour-item:hover .tour-label { background: black; color: white; }
 .tour-box {
-  width: 14px;
-  height: 14px;
-  flex-shrink: 0;
-  border: 2px solid #000000;
-  background-color: #ffffff;
+  margin-left: auto;
+  width: 15px;
+  height: 15px;
+  flex: none;
+  border: 2px solid;
 }
-
-/* The X is drawn as two diagonal stripes over the box itself, so it's
-   always perfectly centred — no font metrics involved. */
 .tour-box.checked {
   background-image:
-    linear-gradient(45deg, transparent 41%, #000000 41%, #000000 59%, transparent 59%),
-    linear-gradient(-45deg, transparent 41%, #000000 41%, #000000 59%, transparent 59%);
+    linear-gradient(45deg, transparent 41%, black 41%, black 59%, transparent 59%),
+    linear-gradient(-45deg, transparent 41%, black 41%, black 59%, transparent 59%);
+}
+.tour-item.done .tour-label { text-decoration: line-through; }
+
+@container (max-width: 335px) {
+  .readme-portrait { width: 70px; height: 70px; margin-top: -20px; }
+  .tour-item { font-size: 19px; gap: 6px; }
 }
 
-.tour-item.done .tour-label {
-  text-decoration: line-through;
-  opacity: 0.6;
-}
-
-.tour-label {
-  padding: 0 3px;
+@media (min-width: 768px) and (max-height: 710px) {
+  .readme-campus { height: 108px; }
+  .readme-campus img { object-position: 50% 33%; }
+  .readme-intro p { margin-bottom: 14px; }
+  .readme-links-row { margin-top: 8px; }
 }
 
 /* --- Paint window ---------------------------------------------------------- */
@@ -3576,6 +3590,28 @@ button.chess-move-san.current {
 .intro-title span {
   display: block;
   white-space: nowrap;
+}
+
+.intro-skip {
+  position: absolute;
+  z-index: 10;
+  right: max(18px, env(safe-area-inset-right));
+  bottom: max(18px, env(safe-area-inset-bottom));
+  min-height: 44px;
+  padding: 0 18px;
+  color: white;
+  background: rgba(16, 16, 18, .82);
+  border: 1px solid #888;
+  border-radius: 24px;
+  font: 500 14px system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.intro-skip span { margin-left: 6px; }
+.intro-skip:hover, .intro-skip:focus-visible {
+  color: black;
+  background: white;
+  outline: 2px solid black;
 }
 
 /* --- Orbit -------------------------------------------------------------------
@@ -8125,7 +8161,7 @@ button.chess-move-san.current {
   }
 }
 
-/* Down the side (Feed.tsx): what's been said, who's come and gone, and who's
+/* Down the side (CampusFeed.tsx): what's been said, who's come and gone, and who's
    waiting for a game. Over the map in the corner, the latest at the foot;
    older lines go up out of it, and fade where they are */
 .campus-feed {

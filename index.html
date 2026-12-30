@@ -3,6 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/png" href="/favicon.png" />
+    <link rel="preload" href="/node_modules/@fontsource-variable/geist/files/geist-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#000000" />
     <!-- Black from the very first frame: the intro fades up out of the dark,
@@ -65,6 +66,15 @@
     <meta name="twitter:image" content="https://andyxu.dev/og-image.png" />
   </head>
   <body>
+    <noscript>
+      <main style="max-width:36rem;margin:10vh auto;padding:1rem;color:white;font:18px/1.5 system-ui">
+        <h1>Andy Xu</h1>
+        <p>I work on applied AI at Mercor and graduated from Carnegie Mellon in 2026.</p>
+        <p>Turn on JavaScript to use my interactive desktop, play my chess bot or explore campus.</p>
+        <a style="color:white" href="https://github.com/ayzxu">GitHub</a> ·
+        <a style="color:white" href="https://www.linkedin.com/in/ayzxu/">LinkedIn</a>
+      </main>
+    </noscript>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="176" viewBox="0 0 400 88" shape-rendering="crispEdges">
+  <title>Carnegie Mellon in late afternoon</title>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#569adf"/><stop offset=".48" stop-color="#a7def5"/><stop offset=".8" stop-color="#ffe4ac"/>
+    </linearGradient>
+    <pattern id="panes" width="6" height="9" patternUnits="userSpaceOnUse">
+      <path fill="#ffdfa5" d="M0 0h6v9H0z"/>
+      <path fill="#bc895e" d="M0 0h6v1H0zM4 1h1v8H4z"/>
+      <path fill="#424360" d="M1 2h3v6H1z"/><path fill="#7190a5" d="M1 3h2v2H1zM1 6h2v2H1z"/>
+    </pattern>
+    <g id="cloud">
+      <path fill="#e6f6ff" d="M0 9h6V7h5V4h7V2h4V0h11v2h3v5h8v2h9v2H0z"/>
+      <path fill="#fffbe5" d="M9 7h3V4h6V2h4V0h11v2H23v2h-4v2h-6v1zM36 5h5v2h-5z"/>
+      <path fill="#c2ddf3" d="M16 10h8V8h6V6h7v2h6v2h14v2H16z"/>
+    </g>
+    <path id="bird" d="M0 0h2v1h1v1h1V1h1V0h2v1H6v1H5v1H2V2H1V1H0z" fill="#36455c"/>
+    <g id="tree">
+      <path fill="#273f49" d="M-2 0v-9h-6v-2h-4v-5h-2v-7h3v-6h5v-4h10v2h5v5h3v6h2v6h-3v4H6v2H2v8z"/>
+      <path fill="#277060" d="M-13-16v-8h3v-5h4v-4h10v3h5v6h3v6H9v3H5v-3H1v4h-7v-2z"/>
+      <path fill="#6ea34e" d="M-13-20v-5h3v-5h4v-4h10v3h3v4H2v3h-5v-2h-3v5h-4v4h-2v-3zM-2-18v-3h4v2h3v2zM7-24h3v3H7z"/>
+      <path fill="#b3ce56" d="M-10-28v-3h4v-3h9v2h-7v3h-3v1zM-11-25h3v2h-3zM0-30h3v2H0z"/>
+    </g>
+    <g id="copse">
+      <use href="#tree" transform="translate(2 0) scale(.7)"/>
+      <use href="#tree" transform="translate(17 1) scale(1.06)"/>
+      <use href="#tree" transform="translate(29 1) scale(.58)"/>
+    </g>
+    <g id="wing">
+      <path fill="#833e40" d="M0 0l7-8h76l7 8z"/>
+      <path fill="#db6a42" d="M0 0l7-8h73l-5 8z"/>
+      <path fill="#ff9a5c" d="M6-7h75v1H6z"/>
+      <path fill="url(#panes)" d="M2 1h86v27H2z"/>
+      <path fill="#6f4846" d="M0 0h90v2H0zM1 26h88v2H1z"/>
+      <path fill="#ffe2ac" d="M0-1h90v1H0z"/>
+      <path fill="#8b5643" d="M14-11h4v7h-4zM66-11h4v7h-4z"/>
+      <path fill="#ffd38d" d="M14-11h2v7h-2zM66-11h2v7h-2z"/>
+    </g>
+    <g id="lamp">
+      <path fill="#273442" d="M0 0v-2h1v-13h-1v-4h-1v-1h2v-2h1v2h2v1H3v4H2v13h1v2z"/>
+      <path fill="#fff0b8" d="M0-19h3v3H0z"/>
+    </g>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h400v88H0z"/>
+  <use href="#cloud" x="-13" y="16"/><use href="#cloud" x="38" y="21"/>
+  <use href="#cloud" transform="translate(117 9) scale(.6)"/>
+  <use href="#cloud" transform="translate(255 22) scale(.7)"/>
+  <use href="#cloud" transform="translate(328 7) scale(1.3)"/>
+  <path fill="#fffae0" d="M38 17h17v1H38zM95 28h26v1H95zM142 18h14v1h-14zM300 23h36v1h-36z"/>
+  <use href="#bird" x="165" y="19"/><use href="#bird" x="176" y="14"/>
+  <use href="#bird" transform="translate(163 11) scale(.65)"/>
+  <path fill="#7998b3" d="M0 29h23v5h20v3h30v-4h16v5h23v3h60v5h75v-6h20v-4h16v-3h21v4h22v-6h10v-4h20v-3h44v40H0z"/>
+  <!-- Pittsburgh's stepped Cathedral of Learning on the horizon -->
+  <path fill="#747b95" d="M87 50V30h3V19h2v-6h2v-3h3v4h3v9h2v8h3v19z"/>
+  <path fill="#e6bd94" d="M87 47V30h3V19h2v-6h2v-3h2v25h-2V21h-2v16h-2v10z"/>
+  <path fill="#416966" d="M0 39h17v-3h26v4h36v3h47v-4h17v4h103v-3h37v-3h17v4h28v-8h27v-3h45v36H0z"/>
+  <use href="#wing" x="34" y="46"/><use href="#wing" x="282" y="45"/>
+  <use href="#copse" x="85" y="66"/><use href="#copse" x="276" y="65"/>
+  <use href="#wing" x="104" y="39"/><use href="#wing" x="209" y="39"/>
+  <!-- The rotunda, columns, and copper cupola -->
+  <path fill="#9d604f" d="M179 33h42v34h-42z"/>
+  <path fill="#ffd996" d="M181 33h36v34h-36z"/>
+  <path fill="#3a445a" d="M183 40h34v23h-34z"/>
+  <path fill="#fff2c4" d="M183 40h3v23h-3zM189 40h3v23h-3zM195 40h3v23h-3zM202 40h3v23h-3zM208 40h3v23h-3zM214 40h3v23h-3z"/>
+  <path fill="#b6805d" d="M179 36h42v4h-42zM178 62h44v5h-44z"/>
+  <path fill="#fff0bf" d="M176 35h48v2h-48zM180 61h40v2h-40zM178 64h44v1h-44z"/>
+  <path fill="#3c595e" d="M177 35v-4h3v-5h3v-4h4v-3h6v-2h4v-6h1V9h2V5h1v4h2v2h1v6h4v2h5v3h4v4h3v5h3v4z"/>
+  <path fill="#4c9286" d="M178 33v-2h3v-5h3v-4h4v-3h6v-2h10v3h4v3h3v5h2v5z"/>
+  <path fill="#9cc69c" d="M181 31v-5h3v-4h4v-3h6v-2h5v2h-4v2h-4v3h-3v3h-3v4zM197 22h2v8h-2z"/>
+  <path fill="#ffdda0" d="M197 12h7v5h-7zM176 33h48v1h-48z"/>
+  <path fill="#475460" d="M199 12h1v4h-1zM202 12h1v4h-1z"/>
+  <!-- Lawn, paths and pools of shade -->
+  <path fill="#95bd53" d="M0 67h400v21H0z"/>
+  <path fill="#51794d" d="M0 66h177v2h-37v2H93v4h33v2H0zM223 66h177v12H291v-2h-36v-2h52v-2h-46v-3h-38z"/>
+  <path fill="#c4d964" d="M127 73h43v1h-43zM94 81h39v1H94zM226 70h25v1h-25zM245 81h57v1h-57zM140 78h10v1h-10z"/>
+  <path fill="#ffe2ae" d="M191 67h18l29 21h-76zM0 69h400v2H0z"/>
+  <path fill="#cc9b79" d="M191 67l-26 21h-6zM209 67l26 21h6zM174 82h52v1h-52zM182 76h36v1h-36z"/>
+  <use href="#copse" x="120" y="68"/><use href="#copse" x="248" y="68"/>
+  <use href="#tree" transform="translate(74 73) scale(1.3)"/><use href="#tree" transform="translate(326 73) scale(1.45)"/>
+  <use href="#copse" transform="translate(4 76) scale(1.7)"/><use href="#copse" transform="translate(354 76) scale(1.55)"/>
+  <use href="#lamp" x="157" y="72"/><use href="#lamp" x="240" y="72"/>
+  <use href="#lamp" transform="translate(101 84) scale(1.5)"/><use href="#lamp" transform="translate(294 84) scale(1.5)"/>
+  <path fill="#244740" d="M0 73h48v3h29v2h-9v3h27v3h40v2h-23v2H0zM400 72h-47v6h-32v2h13v2h-50v2h-23v2h36v2h103z"/>
+  <use href="#tree" transform="translate(5 85) scale(2.4)"/><use href="#tree" transform="translate(398 83) scale(2.5)"/>
+</svg>

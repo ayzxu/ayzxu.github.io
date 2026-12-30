@@ -91,7 +91,7 @@ import { chat, onMet, openChat } from './chat';
 import { onSent, pickUp, quitMatch } from './friend';
 import { callNext, hasLine, lineAt, neverMind, nextVersion, subscribeNext, yourCourt } from './gotNext';
 import { offered } from './feed';
-import { Feed } from './Feed';
+import { Feed } from './CampusFeed';
 import type { Court } from './onlineProtocol';
 import { endVolley, rematchVolley, startVolley, subscribeVolley, volley, volleyNear } from './volleyGame';
 import { VolleyHud } from './VolleyHud';

@@ -4,7 +4,7 @@
    Each line's there for as long as it's news and fades; with the box you
    write in open, what's been lately is all there again. Nothing's kept past
    that, here or anywhere else. What of it you want to see is a setting
-   (graphics.ts, `feed`); the lines themselves are drawn by Feed.tsx. */
+   (graphics.ts, `feed`); the lines themselves are drawn by CampusFeed.tsx. */
 
 import { ghostOf } from './ghosts';
 import { campusRoom, COURT_LABEL, hasLine, lineAt, onPeople, subscribeNext } from './gotNext';

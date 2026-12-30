@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "prebuild": "node tools/asteroids/snapshot.mjs",
     "build": "tsc -b && vite build",
     "typecheck": "tsc -b",
     "postbuild": "node copy-404.js",

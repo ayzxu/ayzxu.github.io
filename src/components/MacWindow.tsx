@@ -92,6 +92,7 @@ export default function MacWindow({
     return (
       <div
         className={`mac-window mac-window--full${closing ? ' mac-window--closing' : ''}`}
+        inert={!active || closing}
         role="dialog"
         aria-label={title}
         style={

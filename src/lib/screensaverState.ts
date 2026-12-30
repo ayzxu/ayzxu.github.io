@@ -1,6 +1,6 @@
 /* screensaverState — whether the screensaver is covering the screen. While it
    is, nothing under it can be seen, so what draws itself every frame (the 3D
-   windows, see campus/FrameCap.tsx) can stop until it goes. */
+   windows, see campus/FrameLimiter.tsx) can stop until it goes. */
 
 import { useSyncExternalStore } from 'react';
 

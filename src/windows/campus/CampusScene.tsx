@@ -219,7 +219,7 @@ import { worldAt } from './outskirts';
 import { ModernEffects, OneBitEffects } from './Effects';
 import { NightSky } from './NightSkyScene';
 import { softSky } from './softSky';
-import { FrameCap } from './FrameCap';
+import { FrameCap } from './FrameLimiter';
 import { InTurn } from './InTurn';
 import { capFor } from './frameCap';
 import { useHdrCan } from './hdr';

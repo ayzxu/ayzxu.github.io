@@ -44,6 +44,7 @@ export type PhoneLayout = {
   widget: Rect | null;
   /** The dock's glass, in icon-layer coordinates */
   dock: Rect;
+  dockLabels: boolean;
   /** Top-left of each icon's 108×88 box (centred on its tile) */
   positions: IconPositions;
   /** Where each tile's centre is, in icon-layer coordinates */
@@ -82,7 +83,9 @@ export function phoneLayout(viewport: Viewport): PhoneLayout {
   const rowH = Math.round(tile + label + 26);
 
   // Dock: one row of tiles on frosted glass along the bottom
-  const dockH = tile + DOCK_PAD * 2 + 4;
+  const dockLabels = !landscape && h >= 480;
+  const extra = dockLabels ? label + 14 : 0;
+  const dockH = tile + DOCK_PAD * 2 + 4 + extra;
   const dockW = Math.min(inner + 8, DOCK_IDS.length * cell + 8);
   const dock: Rect = {
     x: Math.round((w - dockW) / 2),
@@ -116,8 +119,8 @@ export function phoneLayout(viewport: Viewport): PhoneLayout {
 
   const dockCell = (dock.w - 8) / DOCK_IDS.length;
   DOCK_IDS.forEach((id, i) => {
-    place(id, dock.x + 4 + dockCell * (i + 0.5), dock.y + dock.h / 2);
+    place(id, dock.x + 4 + dockCell * (i + 0.5), dock.y + (dock.h - extra) / 2);
   });
 
-  return { margin, cell, tile, label, cols, widget, dock, positions, centres };
+  return { margin, cell, tile, label, cols, widget, dock, dockLabels, positions, centres };
 }

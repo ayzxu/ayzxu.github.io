@@ -62,7 +62,7 @@ export default function PhoneHome({ layout, apps, theme, pressed, checklist, onO
         key={id}
         id={id}
         label={app.label}
-        showLabel={!inDock}
+        showLabel={!inDock || layout.dockLabels}
         pressed={pressed.has(id)}
         style={{
           left: c.x - layout.cell / 2,
@@ -98,7 +98,6 @@ export default function PhoneHome({ layout, apps, theme, pressed, checklist, onO
             height: layout.widget.h,
           }}
           onClick={(e) => onOpen('readme', centreOf(e.currentTarget))}
-          aria-label={`${intro.heading} Open the Read Me`}
         >
           <MacImg
             src={intro.portrait}
@@ -108,9 +107,9 @@ export default function PhoneHome({ layout, apps, theme, pressed, checklist, onO
           />
           <span className="phone-widget-text">
             <span className="phone-widget-heading">{intro.heading}</span>
-            <span className="phone-widget-body">{intro.body}</span>
+            <span className="phone-widget-body">Applied AI at Mercor<br />Carnegie Mellon ’26</span>
             <span className="phone-widget-meta">
-              Things to check out · {checklist.done}/{checklist.total}
+              Read Me · {checklist.done}/{checklist.total}
             </span>
           </span>
         </button>

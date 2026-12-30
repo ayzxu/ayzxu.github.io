@@ -1,5 +1,5 @@
 /* AsteroidsWindow — a System 1 orrery of the asteroids making a close
-   approach to Earth today, pulled live from NASA's NeoWs feed.
+   approach to Earth today, from NASA's NeoWs feed.
 
    Unlike the usual decorative starfield, the orbits here are real: each
    object's osculating Keplerian elements are fetched from JPL's small-body
@@ -1141,7 +1141,7 @@ export default function AsteroidsWindow() {
             <span className="win-meta">
               {objects.length} tracked · {hazardCount} hazardous ·{' '}
               {viewMode === 'classic'
-                ? `updated ${state.fetchedAt.toLocaleTimeString([], {
+                ? `loaded ${state.fetchedAt.toLocaleTimeString([], {
                     hour: 'numeric',
                     minute: '2-digit',
                   })}`
