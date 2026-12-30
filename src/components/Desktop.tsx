@@ -92,6 +92,7 @@ const LOADERS = {
   CalculatorWindow: () => import('../windows/CalculatorWindow'),
   AppsWindow: () => import('../windows/AppsWindow'),
   AsteroidsWindow: () => import('../windows/AsteroidsWindow'),
+  MooreWindow: () => import('../windows/moore/MooreWindow'),
   TrashWindow: () => import('../windows/TrashWindow'),
   SettingsWindow: () => import('../windows/SettingsWindow'),
 };
@@ -111,6 +112,7 @@ const PuzzleWindow = lazy(LOADERS.PuzzleWindow);
 const CalculatorWindow = lazy(LOADERS.CalculatorWindow);
 const AppsWindow = lazy(LOADERS.AppsWindow);
 const AsteroidsWindow = lazy(LOADERS.AsteroidsWindow);
+const MooreWindow = lazy(LOADERS.MooreWindow);
 const TrashWindow = lazy(LOADERS.TrashWindow);
 const SettingsWindow = lazy(LOADERS.SettingsWindow);
 /* (the people's files start with the code, not after it: your own body is
@@ -976,6 +978,8 @@ function renderWindow(
       return <AppsWindow onOpenWindow={onOpenWindow} />;
     case 'asteroids':
       return <AsteroidsWindow />;
+    case 'moore':
+      return <MooreWindow />;
     case 'campus':
       return (
         <CampusBoot>

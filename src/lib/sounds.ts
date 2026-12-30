@@ -291,6 +291,82 @@ export function playTileSlide(): void {
   });
 }
 
+/* --- Moore's War ---------------------------------------------------------- */
+
+export type MooreSound = 'spawn' | 'hit' | 'die' | 'base' | 'buy' | 'deny' | 'era' | 'special' | 'boom' | 'win' | 'lose';
+
+/** The game's noises: all of them a tone or two, or a puff of noise */
+export function playMooreSound(name: MooreSound): void {
+  withAudio((ctx, t, level, out) => {
+    const tone = (type: OscillatorType, from: number, to: number, at: number, dur: number, vol: number) => {
+      const osc = ctx.createOscillator();
+      osc.type = type;
+      osc.frequency.setValueAtTime(from, t + at);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + at + dur);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, t + at);
+      gain.gain.exponentialRampToValueAtTime(vol * level, t + at + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0004, t + at + dur);
+      osc.connect(gain).connect(out);
+      osc.start(t + at);
+      osc.stop(t + at + dur + 0.02);
+    };
+    const puff = (freq: number, dur: number, vol: number, kind: BiquadFilterType = 'bandpass') => {
+      const src = ctx.createBufferSource();
+      src.buffer = noise(ctx);
+      src.loop = true;
+      const f = ctx.createBiquadFilter();
+      f.type = kind;
+      f.frequency.setValueAtTime(freq, t);
+      f.frequency.exponentialRampToValueAtTime(freq * 0.4, t + dur);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(vol * level, t);
+      gain.gain.exponentialRampToValueAtTime(0.0004, t + dur);
+      src.connect(f).connect(gain).connect(out);
+      src.start(t);
+      src.stop(t + dur + 0.02);
+    };
+    const run = (notes: number[], step: number, type: OscillatorType, vol: number) => notes.forEach((n, i) => tone(type, n, n, i * step, step * 1.6, vol));
+    switch (name) {
+      case 'spawn':
+        tone('square', 300, 520, 0, 0.06, 0.05);
+        break;
+      case 'hit':
+        puff(1800, 0.03, 0.07);
+        break;
+      case 'die':
+        tone('square', 380, 110, 0, 0.13, 0.06);
+        puff(700, 0.09, 0.06);
+        break;
+      case 'base':
+        tone('sine', 110, 48, 0, 0.16, 0.22);
+        break;
+      case 'buy':
+        run([660, 880], 0.05, 'square', 0.05);
+        break;
+      case 'deny':
+        tone('sawtooth', 150, 120, 0, 0.09, 0.07);
+        break;
+      case 'era':
+        run([392, 494, 587, 784, 988], 0.07, 'triangle', 0.14);
+        break;
+      case 'special':
+        tone('sawtooth', 180, 900, 0, 0.3, 0.07);
+        break;
+      case 'boom':
+        puff(500, 0.4, 0.3, 'lowpass');
+        tone('sine', 90, 36, 0, 0.35, 0.3);
+        break;
+      case 'win':
+        run([523, 659, 784, 1047, 1319], 0.1, 'triangle', 0.16);
+        break;
+      case 'lose':
+        run([392, 330, 262, 196], 0.14, 'triangle', 0.16);
+        break;
+    }
+  });
+}
+
 /* --- Chess (Andy Chess Bot) ---------------------------------------------- */
 
 const CHESS_SOUNDS = {

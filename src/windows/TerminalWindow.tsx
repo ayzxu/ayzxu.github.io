@@ -61,6 +61,8 @@ const OPENABLE: Partial<Record<string, StaticWindowId>> = {
   puzzle: 'puzzle',
   apps: 'apps',
   asteroids: 'asteroids',
+  moore: 'moore',
+  war: 'moore',
   terminal: 'terminal',
   macterminal: 'terminal',
   settings: 'settings',
