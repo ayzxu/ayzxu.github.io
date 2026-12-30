@@ -37,6 +37,12 @@ const FASTEST = 7;
 const FOLLOWS = 0.25;
 /** A step (s), how high it is (m), and how far a foot's left behind before it takes one */
 const STEP = 0.15;
+/** How near the ankle they're stood on a foot that's carried is let, on the level; and how high it's carried, at the most, for
+    that to be in its way (of a leg) */
+const BY_FOOT = 0.2;
+const FOOT_LOW = 0.5;
+/** and how fast it's put by it, and let back (1/s) */
+const FOOT_ROUND = 22;
 const LIFT = 0.06;
 /** How far over the foot that's down their hips go as the other steps, and how far down (of a leg) */
 const WEIGHT = 0.034;
@@ -65,6 +71,8 @@ export class Foot {
   fz = 0;
   fyaw = 0;
   fup = 0;
+  /** which side of their other foot a step's going by, if it goes by it (0: not said yet) */
+  by: -1 | 0 | 1 = 0;
   /** and where to: it's settled on more and more, the nearer down it is */
   tx = 0;
   tz = 0;
@@ -108,12 +116,16 @@ export class Body {
   /** how far off what it's told it still is, and that's speed; and how fast that dies away (per second) */
   private readonly off: Pose = new Float64Array(CHANNELS);
   private readonly offV: Pose = new Float64Array(CHANNELS);
+  /** and what of it is too far to be knocked out of them at once: that comes off in its own time */
+  private readonly offSlow: Pose = new Float64Array(CHANNELS);
   /** how long since they were last told to do something else (s) */
   private since = 0;
   /** whether it's something that's happened to them, and not something they're doing: the middle of them and their head go with it at once */
   private sharp = false;
   private quick = 14;
   private quickLegs = 14;
+  /** and for which way they're turned: the further round they are, the longer it is coming back */
+  private quickTurn = 14;
   private readonly jolt = new Float64Array(SPRINGS.length);
   private readonly joltV = new Float64Array(SPRINGS.length);
 
@@ -245,8 +257,8 @@ export class Body {
     this.offV.fill(0);
     this.jolt.fill(0);
     this.joltV.fill(0);
-    for (const s of [...this.sideOf.elbow, ...this.sideOf.knee, ...this.aside, ...this.legAside, ...this.legOut]) s.set(0, 0, 0);
-    this.swung[0] = this.swung[1] = 0;
+    for (const s of [...this.sideOf.elbow, ...this.sideOf.knee, ...this.aside, ...this.legAside, ...this.legOut, ...this.kneeAside, ...this.kneeOut, ...this.footAside, ...this.footOut]) s.set(0, 0, 0);
+    this.swung[0] = this.swung[1] = this.swungFrom[0] = this.swungFrom[1] = 0;
     this.splay[0] = this.splay[1] = this.splayed[0] = this.splayed[1] = 0;
     for (const i of [0, 1] as const) this.plant(i);
   }
@@ -264,11 +276,15 @@ export class Body {
     // (a leg that's up in the air takes a moment to come down, whatever the rest of them's doing)
     const up = Math.max(this.told[C.FAir], this.told[C.BAir], 0);
     this.quickLegs = 5.2 / Math.max(over, 0.2 + 0.18 * Math.min(1, up));
+    // (and half way round a spin, they're a moment unwinding: all of them is on the end of that, and in a frame or two it's their head
+    // a foot from where it was)
+    this.quickTurn = 5.2 / Math.max(over, TURN_BASE + TURN_PER * Math.min(Math.PI, Math.abs(this.told[C.Turn])));
     this.since = 0;
     for (let c = 0; c < CHANNELS; c++) {
       // (measured against what they're told next, in `pose`)
       this.off[c] = NaN;
       this.offV[c] = this.going[c];
+      this.offSlow[c] = 0;
     }
   }
 
@@ -280,6 +296,7 @@ export class Body {
     swapped(this.going);
     swapped(this.off);
     swapped(this.offV);
+    swapped(this.offSlow);
     swapped(this.at);
     // (and what they were stood on's turned with them)
     for (const i of [0, 1] as const) this.feet[i].drawn = this.at[this.yawOf(i)];
@@ -295,29 +312,38 @@ export class Body {
   /** Told what to look like now, `dt` on */
   pose(target: Pose, dt: number) {
     this.round = dt;
+    this.swungFrom[0] = this.swung[0];
+    this.swungFrom[1] = this.swung[1];
     // (as the legs were last put, the frame before)
     this.legsApart();
     for (const i of [0, 1] as const) this.splayed[i] += (this.splay[i] - this.splayed[i]) * (1 - Math.exp(-dt * 10));
     const { told, going, off, offV, at } = this;
     this.since += dt;
     for (let c = 0; c < CHANNELS; c++) {
-      const quick = c < C.FX ? this.quick : this.quickLegs;
+      const quick = c === C.Turn ? this.quickTurn : c < C.FX ? this.quick : this.quickLegs;
       if (Number.isNaN(off[c])) {
         off[c] = told[c] - target[c];
         // (gone right round, or on to something that has: the short way, there's nothing to undo)
         if (ROUND.includes(c)) off[c] -= Math.PI * 2 * Math.round(off[c] / (Math.PI * 2));
+        // (a blow knocks so much of a lean out of them, and no more: bent double over a spinning kick, the rest is theirs to come up from)
+        if (this.sharp && c <= C.HRoll && c !== C.Turn) {
+          const most = c <= C.PZ ? SHARP_FAR : SHARP_ROUND;
+          this.offSlow[c] = off[c] - clamp(off[c], -most, most);
+          off[c] -= this.offSlow[c];
+        }
       }
       // (eased off it, and not sprung: a spring's at its hardest the moment it's let go, and from half a metre off that's the hand
       // a hand's breadth from where it was going in the one frame. This starts as it was going, and is there, still, by the end)
       // (but hit, it's not theirs to ease into: the head and the middle of them are off at once, as hard as they're ever going, and
       // that's sprung. It's the arms, half a metre from where they're going, that this would throw about)
       let now: number;
-      if (this.sharp && c <= C.HRoll) {
+      if (this.sharp && c <= C.HRoll && c !== C.Turn) {
         const e = Math.exp(-quick * dt);
         const j = offV[c] + quick * off[c];
         off[c] = (off[c] + j * dt) * e;
         offV[c] = (offV[c] - quick * j * dt) * e;
-        now = target[c] + off[c];
+        const s = this.since / SHARP_REST;
+        now = target[c] + off[c] + (s < 1 ? this.offSlow[c] * (1 - s * s * s * (10 - s * (15 - 6 * s))) : 0);
       } else {
         const T = 5.2 / quick;
         const s = this.since / T;
@@ -385,12 +411,28 @@ export class Body {
   }
 
   /** Off it goes, over to where it's wanted */
+  /** Where a foot's stepping to, off their own other foot: round out of a spin that one's still where it was left, and where this
+      one's wanted is under it */
+  private offOwn(i: 0 | 1, w: [number, number, number]) {
+    const o = this.feet[i ? 0 : 1];
+    const [dx, dz] = [w[0] - o.x, w[1] - o.z];
+    const d = Math.hypot(dx, dz);
+    const least = OWN_FEET * this.leg;
+    if (d >= least) return w;
+    // (out the way it is from it; or, right on it, out to its own side)
+    const mine = i ? -1 : 1;
+    const [ux, uz] = d > 0.02 ? [dx / d, dz / d] : [Math.cos(this.yaw) * mine, -Math.sin(this.yaw) * mine];
+    w[0] += ux * (least - d);
+    w[1] += uz * (least - d);
+    return w;
+  }
+
   stepNow(i: 0 | 1, T = STEP) {
     const f = this.feet[i];
-    const w = this.wanted(i, T);
+    const w = this.offOwn(i, this.wanted(i, T));
     // (a long way to go isn't gone all at once: a foot left well behind is brought up at a foot's pace, not snatched up under them)
     T = Math.max(T, Math.hypot(w[0] - f.x, w[1] - f.z) / FASTEST);
-    Object.assign(f, { fx: f.x, fz: f.z, fyaw: this.footYaw(i), fup: f.up, k: 0, T, tx: w[0], tz: w[1], tyaw: w[2] });
+    Object.assign(f, { fx: f.x, fz: f.z, fyaw: this.footYaw(i), fup: f.up, k: 0, T, tx: w[0], tz: w[1], tyaw: w[2], by: 0 });
   }
   footYaw(i: 0 | 1) {
     const f = this.feet[i];
@@ -419,7 +461,7 @@ export class Body {
         moving = true;
         f.k = Math.min(1, f.k + dt / f.T);
         this.trod[i] = f.k >= 1;
-        const w = this.wanted(i, (1 - f.k) * f.T);
+        const w = this.offOwn(i, this.wanted(i, (1 - f.k) * f.T));
         const k = glide(f.k);
         const follow = (1 - Math.exp(-dt * 26)) * (1 - f.k) ** FOLLOWS;
         f.tx += (w[0] - f.tx) * follow;
@@ -427,6 +469,27 @@ export class Body {
         f.tyaw += Math.atan2(Math.sin(w[2] - f.tyaw), Math.cos(w[2] - f.tyaw)) * follow;
         f.x = f.fx + (f.tx - f.fx) * k;
         f.z = f.fz + (f.tz - f.fz) * k;
+        // (and round the foot they're stood on, not over it: the straight way from behind them out of a spin to where it's wanted is
+        // through that shin)
+        const o = feet[i ? 0 : 1];
+        const [px, pz] = [f.tx - f.fx, f.tz - f.fz];
+        const far = Math.hypot(px, pz);
+        if (far > 0.05) {
+          const [ox, oz] = [o.x, o.z];
+          const [ax, az] = [px / far, pz / far];
+          const along = (f.x - ox) * ax + (f.z - oz) * az;
+          const beside = (f.fx - ox) * -az + (f.fz - oz) * ax;
+          const least = Math.sqrt(Math.max(0, (OWN_FEET * leg) ** 2 - along * along));
+          // (the side of it it set off to go by, all the way: the other foot's not always still, and with it gone across in front of
+          // this one there'd be the other way round it to go, all at once)
+          if (!f.by) f.by = beside < 0 ? -1 : 1;
+          // (and only round one that's on the canvas: one that's up, kicking, isn't in the way down there)
+          const down = 1 - smooth(0.45, 0.8, at[this.isLead(i ? 0 : 1) ? C.FAir : C.BAir]);
+          // (out and back over the step, and a short one, shuffled up by the other foot, hardly at all)
+          const more = clamp(least - f.by * beside, 0, OWN_FEET * leg) * down * smooth(0, 1, Math.min(1, (f.k * f.T) / BOWS, ((1 - f.k) * f.T) / BOWS)) * Math.min(1, far / (2 * OWN_FEET * leg)) ** 2 * f.by;
+          f.x += -az * more;
+          f.z += ax * more;
+        }
         const turn = Math.atan2(Math.sin(f.tyaw - f.fyaw), Math.cos(f.tyaw - f.fyaw));
         f.yaw = f.fyaw + turn * k;
         f.drawn = at[c];
@@ -491,16 +554,37 @@ export class Body {
     const gone = b6.subVectors(this.ankle[0], this.ankle[1]);
     this.legsPass = Number.isFinite(this.round) && this.round > 1e-4 && this.legsWere.lengthSq() > 0 ? Math.min(20, gone.distanceTo(this.legsWere) / this.round) : 0;
     this.legsWere.copy(gone);
-    for (const i of [0, 1] as const) this.legAside[i].lerp(this.legOut[i], Number.isFinite(this.round) ? 1 - Math.exp(-this.round * (this.legOut[i].lengthSq() > this.legAside[i].lengthSq() ? 30 : 14)) : 1);
+    for (const i of [0, 1] as const) this.footAside[i].lerp(this.footOut[i], Number.isFinite(this.round) ? 1 - Math.exp(-this.round * FOOT_ROUND) : 1);
+    for (const i of [0, 1] as const) this.kneeAside[i].lerp(this.kneeOut[i], Number.isFinite(this.round) ? 1 - Math.exp(-this.round * (this.kneeOut[i].lengthSq() > this.kneeAside[i].lengthSq() ? KNEE_COMES : 10)) : 1);
+    for (const i of [0, 1] as const) this.legAside[i].lerp(this.legOut[i], Number.isFinite(this.round) ? 1 - Math.exp(-this.round * (this.legOut[i].lengthSq() > this.legAside[i].lengthSq() ? 30 + ROUND_QUICKER * this.legsPass * (this.landedLeg === i ? 1 - clamp(this.landedBy, 0, 1) : 1) : 14)) : 1);
   }
   private inLeg(i: 0 | 1, air: number) {
     const o = i ? 0 : 1;
     const other = this.at[this.isLead(o) ? C.FAir : C.BAir];
     const out = this.legOut[i].set(0, 0, 0);
+    const bent = this.kneeOut[i].set(0, 0, 0);
     // (as much as it's up: by how far through being up it's told to be, or, being put back down, by how high the foot of it still is.
     // A kick brought back from in front of them to behind goes by the leg they're stood on at shin height, most of the way down)
     const up = Math.max(smooth(0.25, 0.6, air), air > 0 ? smooth(STILL_UP, STILL_UP + 0.12, (this.ankle[i].y - this.sole) / this.leg) : 0);
     if (up <= 0 || other >= 0.5) return;
+    // (and its knee, that going round with its foot doesn't move: that's turned out from the leg they're stood on, about the line from
+    // its hip to its foot, as far as it'd be in it. Brought back down behind them out of a spin, it's the knees that'd meet)
+    let nearest = KNEES_APART * this.leg * (1 - clamp(this.checking, 0, 1)) * (this.landedLeg === i ? 1 - clamp(this.landedBy, 0, 1) : 1);
+    for (const [from, till] of [[this.hip[o], this.knee[o]], [this.knee[o], this.ankle[o]]] as const) {
+      b5.subVectors(till, from);
+      const k = clamp(b6.subVectors(this.knee[i], from).dot(b5) / Math.max(1e-6, b5.lengthSq()), 0.25, 1);
+      b6.copy(from).addScaledVector(b5, k).sub(this.knee[i]).negate();
+      const far = b6.length();
+      if (far < nearest && far > 1e-4) {
+        nearest = far;
+        // (across the leg it's the knee of: along it, there's nowhere for a knee to go)
+        a5.subVectors(this.ankle[i], this.hip[i]).normalize();
+        bent.copy(b6).addScaledVector(a5, -b6.dot(a5));
+        const flat = bent.length();
+        if (flat > 1e-4) bent.multiplyScalar((Math.min(1, (KNEES_APART * this.leg - far) / (KNEES_APART * this.leg * 0.5)) * up * KNEE_TURNS) / flat);
+        else bent.set(0, 0, 0);
+      }
+    }
     // (which side of the leg they're stood on is its own, and which way's by it)
     // (across the way they're facing, not across their hips: those are turned half round behind a kick)
     const side = a6.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
@@ -535,6 +619,14 @@ export class Body {
   private legsPass = 0;
   private readonly legAside = pair(v3);
   private readonly legOut = pair(v3);
+  /** The leg that's landed a kick and is still on what it landed on, if one is: octagonActor.ts says */
+  landedLeg = -1;
+  /** and how much it's that kick's, 0 to 1 */
+  landedBy = 0;
+  /** How far a leg's up to check a kick, 0 to 1: it's to meet the shin where it is, and its knee's left be */
+  checking = 0;
+  private readonly kneeAside = pair(v3);
+  private readonly kneeOut = pair(v3);
 
   /** The hips, the chest and the head, and what hangs from them */
   trunk() {
@@ -705,7 +797,10 @@ export class Body {
     }
     // (and it's swung there, and back, at a rate: it's one way or another by whole steps, and can be a different one every frame)
     const most = Number.isFinite(this.round) ? SWUNG * this.round : Infinity;
-    this.swung[i] += clamp(at - this.swung[i], -most, most);
+    // (from where it was as this frame began: an arm's put somewhere twice in one, as it's posed and again bent onto what it's hitting,
+    // and the two of them are not always of one mind. One sending it round and the other back, it never got anywhere)
+    const from = this.swungFrom[i];
+    this.swung[i] = from + clamp(at - from, -most, most);
     if (deep > 0.02 || Math.abs(this.swung[i]) > 1e-3) solve(a6.copy(out).applyAxisAngle(a5, this.swung[i]));
     this.bend.roll[i] = this.at[this.isLead(i) ? C.LRoll : C.RRoll] * (i === 0 ? 1 : -1);
   }
@@ -716,6 +811,16 @@ export class Body {
     const S = this.shoulder[i];
     const side = this.looseSide[i];
     if (fresh) side.set(0, 0, 0);
+    // (a hand that was left off where it was to go, for its elbow's sake, see below: it's not all the way back there the moment its
+    // elbow's caught up. It was, and that was a forearm thrown a quarter of a turn about a still elbow in the one frame. A loose arm's
+    // put somewhere twice a frame, octagonActor.ts: so this is mostly the second of those held back toward where the first left it)
+    const lag = this.looseLag[i];
+    if (fresh || !Number.isFinite(this.round)) lag.set(0, 0, 0);
+    else lag.multiplyScalar(Math.exp(-HAND_CATCHES * this.round));
+    const asked = b8.copy(fist);
+    fist = b9.copy(fist).add(lag);
+    // (which is not to leave it in their own head, that it was being got out of)
+    if (lag.lengthSq() > 1e-8) this.clearOfHead(fist, i);
     const was = b6.copy(side).applyQuaternion(this.qChest);
     // (and an elbow that's said to be on the line from the shoulder to the hand, or as good as, is out to the side it was)
     a6.subVectors(elbow, S).addScaledVector(was, 0.06);
@@ -751,13 +856,16 @@ export class Body {
       }
     }
     side.subVectors(this.elbow[i], S).normalize().applyQuaternion(qc);
+    lag.subVectors(this.fist[i], asked).clampLength(0, this.upper + this.fore);
     this.rig.shoulder[i].quaternion.copy(qc).multiply(this.qUpper[i]);
     this.rig.elbow[i].quaternion.setFromAxisAngle(X, -this.bend.elbow[i]).multiply(qb.setFromAxisAngle(Y, this.bend.roll[i]));
   }
   private readonly looseSide = pair(v3);
+  private readonly looseLag = pair(v3);
 
   /** How far round each elbow's swung, out of their ribs (rad) */
   private readonly swung = [0, 0];
+  private readonly swungFrom = [0, 0];
 
   /** How far into their own chest an elbow, or the forearm past it (or, `hand`, the glove on the end of it as well), is (as a part of the way from the skin to the middle; 0, it isn't) */
   inChest(i: 0 | 1, hand = false): number {
@@ -858,17 +966,48 @@ export class Body {
   }
   /** A leg to somewhere (the ankle) */
   stretch(i: 0 | 1, to: THREE.Vector3, out: THREE.Vector3, air: number, plain = false) {
+    this.legGives = 1 - clamp(air * 4, 0, 1);
+    if (!plain) this.byFoot(i, to, air);
     this.reachTo(i, to, out);
     // (as it'd be: and then as it is, out of the other leg. `plain`, it's only being tried, to see where it'd get to)
     if (!plain) {
       this.inLeg(i, air);
-      if (this.legAside[i].lengthSq() > 1e-8) this.reachTo(i, b7.copy(to).add(this.legAside[i]), out);
+      if (this.legAside[i].lengthSq() > 1e-8 || this.kneeAside[i].lengthSq() > 1e-8) this.reachTo(i, b7.copy(to).add(this.legAside[i]), a7.copy(out).add(this.kneeAside[i]));
     }
     this.shod(i, air);
   }
-  private reachTo(i: 0 | 1, to: THREE.Vector3, out: THREE.Vector3) {
-    this.bend.knee[i] = twoBones(this.hip[i], to, out, this.thigh, this.shin, this.knee[i], this.ankle[i], this.qThigh[i], 1, b4.copy(this.sideOf.knee[i]).applyQuaternion(this.qHips), this.round * KNEES, this.kneeSpin[i]);
+  /** A foot that's carried low isn't carried through the ankle they're stood on: it's by it, on the level, the way it is from there
+      or, right over it, to the side its own hip's on. (What keeps a leg out of the other, `inLeg`, goes by which side of them each is
+      on as they face: and side on, coming round out of a spin, there's no saying) */
+  private byFoot(i: 0 | 1, to: THREE.Vector3, air: number) {
+    const o = i ? 0 : 1;
+    const { leg } = this;
+    // (and come to at a rate, as what keeps the rest of the leg out of the other is: `aside` has it, once a frame)
+    const by = this.footOut[i].set(0, 0, 0);
+    to.add(this.footAside[i]);
+    const w = smooth(0.3, 0.7, air) * (1 - smooth(0.2, 0.5, this.at[this.isLead(o) ? C.FAir : C.BAir])) * (1 - smooth(FOOT_LOW * leg, 1.5 * FOOT_LOW * leg, to.y - this.sole));
+    if (w <= 0) return;
+    const A = this.ankle[o];
+    const [dx, dz] = [to.x - this.footAside[i].x - A.x, to.z - this.footAside[i].z - A.z];
+    const d = Math.hypot(dx, dz);
+    const least = BY_FOOT * leg;
+    if (d >= least) return;
+    let [hx, hz] = [this.hip[i].x - this.hip[o].x, this.hip[i].z - this.hip[o].z];
+    const h = Math.hypot(hx, hz) || 1;
+    [hx, hz] = [hx / h, hz / h];
+    let [ux, uz] = [dx / least + hx * 2 * (1 - d / least), dz / least + hz * 2 * (1 - d / least)];
+    const u = Math.hypot(ux, uz);
+    if (u < 1e-3) [ux, uz] = [hx, hz];
+    else [ux, uz] = [ux / u, uz / u];
+    by.set((ux * least - dx) * w, 0, (uz * least - dz) * w);
   }
+  private readonly footOut = pair(v3);
+  private readonly footAside = pair(v3);
+  private reachTo(i: 0 | 1, to: THREE.Vector3, out: THREE.Vector3) {
+    this.bend.knee[i] = twoBones(this.hip[i], to, out, this.thigh, this.shin, this.knee[i], this.ankle[i], this.qThigh[i], 1, b4.copy(this.sideOf.knee[i]).applyQuaternion(this.qHips), this.round * KNEES, this.kneeSpin[i], LEG_GIVES * this.legGives);
+  }
+  /** How much of that give the leg that's being put somewhere has: all of it stood on, none of it up and thrown at something */
+  private legGives = 1;
   /** How far round each knee went, the frame before (rad) */
   private readonly kneeSpin = [{ v: 0 }, { v: 0 }];
   private shod(i: 0 | 1, air: number) {
@@ -877,6 +1016,19 @@ export class Body {
       const toe = this.at[this.isLead(i) ? C.FToe : C.BToe];
       qa.copy(this.qThigh[i]).multiply(qb.setFromAxisAngle(X, this.bend.knee[i] + toe));
       this.qFoot[i].slerp(qa, ease(clamp(air, 0, 1)));
+      // (but not with its toes through the canvas: a kick that's knocked out of them is put down with its toes still pointed, and
+      // a foot that's low is as level as it has to be to be over it)
+      const k = this.leg;
+      const over = (q: THREE.Quaternion) => this.ankle[i].y - FOOT_THICK * k + Math.min(a7.set(0, -FOOT_UNDER * k, FOOT_AHEAD * k).applyQuaternion(q).y, a7.set(0, -FOOT_UNDER * k, -FOOT_BEHIND * k).applyQuaternion(q).y);
+      for (let n = 0; n < 2; n++) {
+        const by = over(this.qFoot[i]);
+        if (by >= 0) break;
+        a7.set(0, 0, 1).applyQuaternion(this.qFoot[i]);
+        qa.setFromAxisAngle(Y, a7.x * a7.x + a7.z * a7.z > 1e-4 ? Math.atan2(a7.x, a7.z) : this.footYaw(i));
+        const level = over(qa);
+        if (level <= by) break;
+        this.qFoot[i].slerp(qa, clamp(-by / (level - by), 0, 1));
+      }
     }
     this.ball[i].set(0, -this.sole * 0.6, BALL * this.leg).applyQuaternion(this.qFoot[i]).add(this.ankle[i]);
   }
@@ -1052,11 +1204,15 @@ const a5 = v3();
 const a6 = v3();
 const b6 = v3();
 const b7 = v3();
+const b8 = v3();
+const b9 = v3();
+const a7 = v3();
 /** How much of the way out of the thigh of a leg they're stood on a hand's kept (of 1, for one that's up) */
 const STOOD = 0.75;
 /** How far round an elbow's tried, to be out of their ribs (rad) */
-/** How fast an elbow's swung round out of their ribs, and back (rad/s) */
-const SWUNG = 9;
+/** How fast an elbow's swung round out of their ribs, and back (rad/s): once a frame. It was 9, twice a frame, an arm being put
+    somewhere twice in one: which was this fast when the two were of one mind, and nowhere when they weren't */
+const SWUNG = 18;
 const SWINGS = [0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.6, -1.6];
 const qa = new THREE.Quaternion();
 const qb = new THREE.Quaternion();
@@ -1086,12 +1242,16 @@ function tipped(q: THREE.Quaternion, round: number, pitch: number, over: number,
  * Two bones and a hinge, from `from` to as near `to` as they reach: the joint in the middle's put to the `out` side. Where it is goes into
  * `mid`, where the end's got to into `end`, how the first bone's turned into `q` (down its own −y, folding `way` about its x: 1 a knee, the
  * shin going back, or −1 an elbow), and how far it's folded comes back. `was`: which way the first bone went last, and `most` how
- * far round from there the joint can be.
+ * far round from there the joint can be. `soft`: how much of their length is eased up to, of it.
  */
-export function twoBones(from: THREE.Vector3, to: THREE.Vector3, out: THREE.Vector3, U: number, F: number, mid: THREE.Vector3, end: THREE.Vector3, q: THREE.Quaternion, way: 1 | -1, was?: THREE.Vector3, most = Infinity, spin?: { v: number }): number {
+export function twoBones(from: THREE.Vector3, to: THREE.Vector3, out: THREE.Vector3, U: number, F: number, mid: THREE.Vector3, end: THREE.Vector3, q: THREE.Quaternion, way: 1 | -1, was?: THREE.Vector3, most = Infinity, spin?: { v: number }, soft = 0): number {
   b1.subVectors(to, from);
   const real = b1.length() || 1e-6;
-  const d = clamp(real, Math.abs(U - F) + 0.03, (U + F) * LONGEST);
+  let d = clamp(real, Math.abs(U - F) + 0.03, (U + F) * LONGEST);
+  // (`soft`: the last of its length is come to slowly, and never quite. Stopped dead at as far as it reaches, the joint's out from
+  // dead straight all at once as what it's reaching for comes back: a knee 20 cm in a frame, for a foot that's moved 7)
+  const give = soft * (U + F) * LONGEST;
+  if (give > 0 && real > (U + F) * LONGEST - give) d = (U + F) * LONGEST - give * Math.exp(-(real - (U + F) * LONGEST + give) / give);
   b1.divideScalar(real);
   // out to the side, square to the line between
   b2.copy(out).addScaledVector(b1, -out.dot(b1));
@@ -1139,6 +1299,13 @@ const EASES = 1.0;
     it's put aside (m) */
 /** A head and a glove, middle to middle, as near as they get (of a leg) */
 const HEAD_AND_GLOVE = 0.128;
+/** A foot, from its ankle: how far under it the sole is, how far ahead its toes and behind its heel, and how thick it is (of a leg) */
+const FOOT_UNDER = 0.045;
+const FOOT_AHEAD = 0.14;
+const FOOT_BEHIND = 0.04;
+const FOOT_THICK = 0.032;
+/** How fast a loose arm's hand comes back to where it's to be, once it's been let off it (1/s) */
+const HAND_CATCHES = 22;
 /** How fast the upper arm of a loose arm's swung round its shoulder (rad/s) */
 const ARM_SWINGS = 12;
 /** How fast one ankle's going by the other for it to be put round it (m/s) */
@@ -1146,7 +1313,28 @@ const PASSING = 1.5;
 const CLEAR = 0;
 const AHEAD = 0.4;
 const GOES_ROUND = 0.28;
+/** and how much sooner it's round it for each m/s it's going by at (1/s per m/s): at a walk there's time, back down out of a kick there's a frame or two */
+const ROUND_QUICKER = 7;
 /** How high a foot being put back down still is (of a leg) for its leg to be kept out of the other yet */
 const STILL_UP = 0.1;
+/** How much of a leg's length is come to slowly as it straightens, and not all at once (of it): one they're stood on, or stepping
+ * with. A kick's as long as the leg is: eased, it's drawn up through the thigh they're stood on, on its way */
+export const LEG_GIVES = 0.025;
+/** How long they are coming back round to face the other one: this (s), and this for each radian they're turned away (s/rad) */
+/** How much of how they were a blow has out of them at once (m, rad), and how long the rest of it is going (s) */
+const SHARP_FAR = 0.1;
+const SHARP_ROUND = 0.3;
+const SHARP_REST = 0.34;
+/** How near their own other foot a foot's put down, at the nearest (of a leg) */
+const OWN_FEET = 0.2;
+/** and how long a step's taken going out round it, and coming back in (s): a quick one hasn't the time, and goes less far round */
+const BOWS = 0.11;
+const TURN_BASE = 0.1;
+const TURN_PER = 0.12;
+/** How near the leg they're stood on the knee of one that's up gets before it's turned out from it (of a leg), and how far (of which way it points) */
+const KNEES_APART = 0.28;
+const KNEE_TURNS = 2.5;
+/** and how quickly it's turned (1/s) */
+const KNEE_COMES = 18;
 /** How quick a hand's out of a leg of their own that's come up into it (per second, on a spring) */
 const ASIDE = 26;
