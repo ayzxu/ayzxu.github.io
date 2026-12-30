@@ -4869,6 +4869,12 @@ button.chess-move-san.current {
   color: #ffcf3a;
 }
 
+.campus-hard.is-top[aria-pressed="true"],
+.campus-hard-tag.is-top {
+  background: #16161a;
+  color: #ff6b7d;
+}
+
 .campus-hard-tag {
   padding: 0 4px;
   background: #c41230;

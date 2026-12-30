@@ -10,11 +10,11 @@ import { mulberry } from './seeded';
 export const TOP = 1.05;
 
 /** You, at the keys: a body that runs and jumps as the scene's would, and a head that reads the ring */
-export type Bot = { facing: number; x: number; z: number; y: number; up: number; vy: number; air: boolean; vx: number; vz: number; tossT: number; rand: () => number; smart: boolean; seen: object | null; react: number; masher: boolean; away: number; cut: boolean; /** it makes its mind up as it goes up for one (as people do), not anew every frame; and what it's settled on */ commits: boolean; aim: [number, number] | null; /** it watches whoever's going up to hit one at it, and goes where their shoulders say */ reads: boolean };
+export type Bot = { facing: number; x: number; z: number; y: number; up: number; vy: number; air: boolean; vx: number; vz: number; tossT: number; rand: () => number; smart: boolean; seen: object | null; react: number; masher: boolean; away: number; cut: boolean; /** it makes its mind up as it goes up for one (as people do), not anew every frame; and what it's settled on */ commits: boolean; aim: [number, number] | null; /** it watches whoever's going up to hit one at it, and goes where their shoulders say */ reads: boolean ; /** goes up to block one of theirs that's hammered: 1 square to it and at the top of the jump, 2 up for it but a step to one side, 3 square to it but late off the ground */ blocks: 0 | 1 | 2 | 3 | 4; /** (4: by eye. In front of whoever's going up to hit it, and off the ground this long after they are, for every spike of theirs) */ sees: number; /** waits for a spike to be one that'll be hammered */ hammers: boolean; /** how often it's late for a block it'd have made (0…1) */ slips: number; held: boolean };
 
 /** `smart`: it aims its spikes away from the two across the net (otherwise anywhere); `masher`: it presses anything, anywhere */
 export function makeBot(x: number, z: number, seed: number, smart = false, masher = false): Bot {
-  return { facing: 0, x, z, y: groundAt(x, z), up: 0, vy: 0, air: false, vx: 0, vz: 0, tossT: -1, rand: mulberry(seed * 31 + 7), smart, seen: null, react: 0, masher, away: 0, cut: false, commits: false, aim: null, reads: false };
+  return { facing: 0, x, z, y: groundAt(x, z), up: 0, vy: 0, air: false, vx: 0, vz: 0, tossT: -1, rand: mulberry(seed * 31 + 7), smart, seen: null, react: 0, masher, away: 0, cut: false, commits: false, aim: null, reads: false, blocks: 0, sees: 0.15, hammers: false, slips: 0, held: false };
 }
 
 /** Where the bot aims: anywhere, or (smart) the emptiest of a few spots on their half */
@@ -84,6 +84,26 @@ export function botFrame(bot: Bot, DT = 1 / 60): LawnYou {
       if (Math.hypot(to[0] - bot.x, to[1] - bot.z) < 3.4) target = to;
     }
   }
+  if (!(volley.phase === 'rally' && volleyInside.next().team === 1)) bot.held = false;
+  // one of theirs about to be hammered: up at the net in front of it, hands up
+  let wall: { left: number } | null = null;
+  if (bot.blocks && volley.phase === 'rally') {
+    const nx = volleyInside.next();
+    const pl = bot.blocks !== 4 && nx.team === 1 && nx.who >= 0 ? volleyInside.plan(nx.who) : null;
+    const up = bot.blocks === 4 && nx.team === 1 && nx.who >= 0 && nx.n >= 2 ? volleyInside.players()[nx.who] : null;
+    if (up?.play) {
+      // by eye: at the net in front of them as they come in to hit it, and up when they've been seen to leave the ground
+      const [, hv] = volleyInside.local(up.x, up.z);
+      if (nx.n === 3 || up.play.move === 'spike') target = volleyInside.world(-0.45, hv);
+      if (up.play.move === 'spike') wall = { left: up.play.t >= bot.sees ? 0 : 1 };
+    }
+    if (pl && pl.kind === 'spike') {
+      // (where it crosses the net: on the line from where they hit it to where it's going, once that's settled; in front of them till then)
+      const cross = pl.shot?.slam ? pl.v + ((pl.shot.v - pl.v) * -pl.u) / (pl.shot.u - pl.u) : pl.v;
+      target = volleyInside.world(-0.45, cross + (bot.blocks === 2 ? 0.55 : 0));
+      if (pl.shot?.slam) wall = { left: pl.left };
+    }
+  }
   if (bot.masher) {
     // anywhere, now and then (and off for a wander once)
     if (r() < 0.02) bot.away = r() < 0.03 ? 4 : 0;
@@ -132,12 +152,23 @@ export function botFrame(bot: Bot, DT = 1 / 60): LawnYou {
       bot.tossT += DT;
       if (bot.tossT > 0.4 + r() * 0.15 && r() < 0.3) hit = true;
     }
+  } else if (wall) {
+    // (off the ground so as to be at the top of it as the ball's there; or, late, a beat after that)
+    const slip = bot.slips > 0 && ((f.gen * 2654435761) >>> 0) / 2 ** 32 < bot.slips;
+    if (!bot.air && wall.left <= (bot.blocks === 3 || slip ? 0.02 : 0.27) && !bot.held) jump = true;
+    // (by eye it's one jump a spike: not up again as it comes down)
+    if (bot.blocks === 4 && jump) bot.held = true;
+    alt = bot.air;
   } else if (mine && f.live) {
     const spike = volley.prompt.includes('spike');
     const left = c!.T - c!.t;
     if (spike) {
       if (!bot.air && left < 0.32 && left > 0.15 && Math.hypot(c!.x - bot.x, c!.z - bot.z) < 1.4) jump = true;
-      if (bot.air && dist < 1.5 && rel > 1.6 && rel < 2.7 && r() < 0.35) hit = true;
+      if (bot.hammers) {
+        // (the one frame it'd be hammered; and if that's not coming, before it's gone by)
+        const me = { x: bot.x, y: bot.y, z: bot.z, vx: bot.vx, vz: bot.vz, up: bot.up, airborne: bot.air } as LawnYou;
+        if (bot.air && (volleyInside.swing(me) > 0.9 || (bot.vy < -1.5 && dist < 1.5 && rel > 1.4 && rel < 2.7))) hit = true;
+      } else if (bot.air && dist < 1.5 && rel > 1.6 && rel < 2.7 && r() < 0.35) hit = true;
     } else if (dist < 1.5 && rel > 0.3 && rel < 2.3 && b.y < bot.y + 2.3 && r() < 0.3) {
       if (volley.touches === 1 && r() < 0.8) alt = true;
       else hit = true;
