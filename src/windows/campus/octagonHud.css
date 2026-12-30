@@ -471,7 +471,9 @@
 .cage-warm {
   position: absolute;
   left: 10px;
-  top: 74px;
+  /* (under your bar, and clear of what the keys do along the foot of it) */
+  top: 46%;
+  transform: translateY(-50%);
   display: grid;
   gap: 6px;
   width: min(31%, 230px);
@@ -903,6 +905,16 @@
 /* (how to get out of it's on a button up there as well: down here it's in the way of the plates) */
 .campus-hud:has(> .cage-hud:is([data-phase="fight"], [data-phase="count"], [data-phase="stopped"])) > .campus-hint {
   display: none;
+}
+
+/* --- the 1984 look: there's no dark to put it on, so each of them has a plate of its own */
+:root:not([data-theme="modern"]) .cage-hud :is(.cage-side, .cage-shout:not(:empty)) {
+  padding: 4px 9px 6px;
+  background: var(--ink);
+}
+
+:root:not([data-theme="modern"]) .cage-hud .cage-shout {
+  text-shadow: none;
 }
 
 /* --- the modern look's lettering and corners */
