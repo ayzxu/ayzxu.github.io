@@ -23,23 +23,31 @@ import { groundAt } from './world';
 /** The ring's colour by who's to play it */
 const WHO = { you: '#ffd23a', mate: '#3d7bd8', them: '#e8253b' } as const;
 
-/** A net's mesh, drawn on a small canvas: dark cord in squares and the gaps
-    nearly clear, so from across the court (where the squares blur together)
-    it reads as a dark see-through band */
+/** A net's mesh, drawn on a small canvas: one 10 cm square of it, knotted
+    cord round the edge and the gap nearly clear. The cord's thin, as it is;
+    what's left in the gap is so that from across the court (where the squares
+    blur together) it still reads as a dark see-through band */
 function netTexture(cells: number, cord: string): THREE.CanvasTexture {
   const c = document.createElement('canvas');
-  c.width = c.height = 32;
+  c.width = c.height = 64;
   const g = c.getContext('2d')!;
-  g.fillStyle = 'rgba(20, 22, 26, 0.12)';
-  g.fillRect(0, 0, 32, 32);
+  g.fillStyle = 'rgba(20, 22, 26, 0.15)';
+  g.fillRect(0, 0, 64, 64);
   g.strokeStyle = cord;
-  g.lineWidth = 5;
-  g.strokeRect(0, 0, 32, 32);
+  g.lineWidth = 4.5;
+  g.strokeRect(0, 0, 64, 64);
+  // (a knot at each crossing)
+  g.fillStyle = cord;
+  for (const [x, y] of [[0, 0], [64, 0], [0, 64], [64, 64]]) {
+    g.beginPath();
+    g.arc(x, y, 5, 0, Math.PI * 2);
+    g.fill();
+  }
   const t = new THREE.CanvasTexture(c);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.repeat.set(cells, cells);
   t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
+  t.anisotropy = 8;
   return t;
 }
 
@@ -110,6 +118,29 @@ function merge(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   return out;
 }
 
+/** The same, each part in a colour of its own (for one material that goes by them) */
+/** The net's bands, antennas and cords, each its own colour: white canvas that still reads white with the sun behind it */
+function canvasMaterial() {
+  const m = new THREE.MeshStandardMaterial({ roughness: 0.85, vertexColors: true, side: THREE.DoubleSide });
+  // (brighter than white under whatever light there is: and so as dark as everything else at night)
+  m.color.setScalar(1.5);
+  return m;
+}
+
+function mergeTinted(parts: [THREE.BufferGeometry, string][]): THREE.BufferGeometry {
+  const counts = parts.map(([g]) => (g.index ? g.index.count : g.getAttribute('position').count));
+  const out = merge(parts.map(([g]) => g));
+  const col = new Float32Array(out.getAttribute('position').count * 3);
+  const c = new THREE.Color();
+  let o = 0;
+  parts.forEach(([, tint], k) => {
+    c.set(tint);
+    for (let i = 0; i < counts[k]; i++, o++) col.set([c.r, c.g, c.b], o * 3);
+  });
+  out.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return out;
+}
+
 /** A soft round glow that fades to nothing at its edge */
 function glowTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
@@ -126,6 +157,19 @@ function glowTexture(): THREE.CanvasTexture {
   return t;
 }
 
+/** A real net's measures (m): how far short of each pole it stops; the white bands sewn along its top and its bottom and up its
+    sides; how far either face of a band stands off the mesh; and how far the antennas go up past the tape */
+const NET_SHORT = 0.22;
+const TOP_BAND = 0.07;
+const BOTTOM_BAND = 0.05;
+const SIDE_BAND = 0.05;
+const BAND_THICK = 0.006;
+const ANTENNA_OVER = 0.8;
+const CANVAS = '#f7f6f1';
+const ANTENNA_RED = '#d3202c';
+const CABLE = '#5d636b';
+const CORD = '#e9e4d6';
+
 /** The volleyball court: its poles, the net between them, the ropes holding
     them up, and the lines round the court */
 function volleyKit(c: LawnCourt) {
@@ -141,6 +185,13 @@ function volleyKit(c: LawnCourt) {
     const pole = new THREE.CylinderGeometry(0.045, 0.05, VOLLEY.net + 0.12, 10);
     pole.translate(foot.x, foot.y + (VOLLEY.net + 0.12) / 2, foot.z);
     poles.push(pole);
+    // (a cap on it, and the winch the cable's wound in by, on the side away from the court)
+    const cap = new THREE.SphereGeometry(0.052, 10, 6);
+    cap.translate(foot.x, foot.y + VOLLEY.net + 0.12, foot.z);
+    const [wx, wz] = pitchWorld(c, 0, s * (span + 0.07));
+    const winch = new THREE.BoxGeometry(0.09, 0.12, 0.09);
+    winch.translate(wx, foot.y + 1.15, wz);
+    poles.push(cap, winch);
     // a guy rope out to a peg, either side of the net's line
     for (const u of [-1.2, 1.2]) {
       const [px, pz] = pitchWorld(c, u, s * (span + 1.6));
@@ -153,14 +204,16 @@ function volleyKit(c: LawnCourt) {
     }
   }
   // the net: a sheet from the tape down a metre, sagging a touch in the middle
-  // (in squares small enough to shake when it's hit: VolleyFx.tsx)
+  // (in squares small enough to shake when it's hit: VolleyFx.tsx). It stops
+  // short of the poles, and is lashed to them
+  const end = span - NET_SHORT;
   const steps = 36;
   const rows = 6;
   const pos: number[] = [];
   const uv: number[] = [];
   const idx: number[] = [];
   for (let i = 0; i <= steps; i++) {
-    const v = -span + (2 * span * i) / steps;
+    const v = -end + (2 * end * i) / steps;
     const [x, z] = pitchWorld(c, 0, v);
     const y = groundAt(x, z);
     const h = volleyNetAt(v);
@@ -179,16 +232,55 @@ function volleyKit(c: LawnCourt) {
   net.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   net.setIndex(idx);
   net.computeVertexNormals();
-  // the white tape along the top
-  const tape: THREE.BufferGeometry[] = [];
-  for (let i = 0; i < steps; i++) {
-    const v0 = -span + (2 * span * i) / steps;
-    const v1 = -span + (2 * span * (i + 1)) / steps;
-    const [x0, z0] = pitchWorld(c, 0, v0);
-    const [x1, z1] = pitchWorld(c, 0, v1);
-    tape.push(rope(new THREE.Vector3(x0, groundAt(x0, z0) + volleyNetAt(v0) - 0.03, z0), new THREE.Vector3(x1, groundAt(x1, z1) + volleyNetAt(v1) - 0.03, z1), 0.03));
-    // and a cord along the bottom
-    tape.push(rope(new THREE.Vector3(x0, groundAt(x0, z0) + volleyNetAt(v0) - VOLLEY.netDepth, z0), new THREE.Vector3(x1, groundAt(x1, z1) + volleyNetAt(v1) - VOLLEY.netDepth, z1), 0.008));
+
+  // what's sewn to it, and what holds it up. A point on the net, `down` from the tape
+  const at = (v: number, down: number, out = 0) => {
+    const [x, z] = pitchWorld(c, out, v);
+    const [x0, z0] = pitchWorld(c, 0, v);
+    return new THREE.Vector3(x, groundAt(x0, z0) + volleyNetAt(v) - down, z);
+  };
+  /** A band of canvas over the mesh, both faces of it: between two lines of points */
+  const band = (a: THREE.Vector3[], b: THREE.Vector3[]): THREE.BufferGeometry => {
+    const p: number[] = [];
+    for (const side of [-1, 1]) {
+      for (let i = 0; i + 1 < a.length; i++) {
+        const quad = [a[i], b[i], a[i + 1], b[i], b[i + 1], a[i + 1]];
+        for (const q of side > 0 ? quad : [...quad].reverse()) {
+          const [ox, oz] = pitchWorld(c, side * BAND_THICK, 0);
+          const [cx, cz] = pitchWorld(c, 0, 0);
+          p.push(q.x + ox - cx, q.y, q.z + oz - cz);
+        }
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+    g.computeVertexNormals();
+    return g;
+  };
+  const along = Array.from({ length: steps + 1 }, (_, i) => -end + (2 * end * i) / steps);
+  const down = Array.from({ length: rows + 1 }, (_, j) => (VOLLEY.netDepth * j) / rows);
+  const tape: [THREE.BufferGeometry, string][] = [
+    // the white band along the top, and the narrower one along the bottom
+    [band(along.map((v) => at(v, 0)), along.map((v) => at(v, TOP_BAND))), CANVAS],
+    [band(along.map((v) => at(v, VOLLEY.netDepth - BOTTOM_BAND)), along.map((v) => at(v, VOLLEY.netDepth))), CANVAS],
+  ];
+  for (const s of [-1, 1]) {
+    // the side bands, straight up from the sidelines, and a hem at each end
+    for (const [v, wide] of [[s * VOLLEY.hv, SIDE_BAND], [s * (end - SIDE_BAND / 4), SIDE_BAND / 2]] as const) {
+      tape.push([band(down.map((d) => at(v - wide / 2, d)), down.map((d) => at(v + wide / 2, d))), CANVAS]);
+    }
+    // the antenna on the outside of each side band: red and white, and 80 cm over the tape
+    const va = s * (VOLLEY.hv + SIDE_BAND / 2 + 0.006);
+    const n = Math.round((VOLLEY.netDepth + ANTENNA_OVER) / 0.1);
+    for (let k = 0; k < n; k++) {
+      const [from, to] = [VOLLEY.netDepth - k * 0.1, VOLLEY.netDepth - (k + 1) * 0.1];
+      tape.push([rope(at(va, from, BAND_THICK * 2), at(va, to, BAND_THICK * 2), 0.007), k % 2 ? CANVAS : ANTENNA_RED]);
+    }
+    // the cable through the top band to the pole, the cord through the bottom one, and the lashings between
+    const pole = (d: number) => at(s * (span - 0.045), d);
+    tape.push([rope(at(s * end, TOP_BAND / 2), pole(-0.02), 0.005), CABLE]);
+    tape.push([rope(at(s * end, VOLLEY.netDepth - BOTTOM_BAND / 2), pole(VOLLEY.netDepth + 0.02), 0.004), CORD]);
+    for (const d of [0.25, 0.5, 0.75]) tape.push([rope(at(s * end, d), pole(d), 0.003), CORD]);
   }
   // the lines: rope pegged round the court (and the centre line under the net)
   const { hu, hv } = VOLLEY;
@@ -205,7 +297,7 @@ function volleyKit(c: LawnCourt) {
     peg.translate(x, groundAt(x, z) + 0.03, z);
     corners.push(peg);
   }
-  return { poles: merge(poles), ropes: merge([...ropes]), tape: merge(tape), net, lines: merge([...lines, ...corners]) };
+  return { poles: merge(poles), ropes: merge([...ropes]), tape: mergeTinted(tape), net, lines: merge([...lines, ...corners]) };
 }
 
 /** The spikeball set: the rim on five legs and the round net in it */
@@ -245,8 +337,8 @@ export function LawnProps() {
     const mats = {
       pole: new THREE.MeshStandardMaterial({ color: '#d8dade', roughness: 0.4, metalness: 0.6 }),
       rope: new THREE.MeshStandardMaterial({ color: '#f2efe6', roughness: 0.9 }),
-      tape: new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.8 }),
-      net: new THREE.MeshStandardMaterial({ map: netTexture(Math.round(VOLLEY.netDepth * 10), '#1d1f24'), color: '#ffffff', roughness: 0.9, transparent: true, depthWrite: false, side: THREE.DoubleSide }),
+      tape: canvasMaterial(),
+      net: new THREE.MeshStandardMaterial({ map: netTexture(Math.round(VOLLEY.netDepth * 10), '#15171b'), color: '#ffffff', roughness: 0.9, transparent: true, depthWrite: false, side: THREE.DoubleSide }),
       line: new THREE.MeshStandardMaterial({ color: '#ffd84a', roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
       rim: new THREE.MeshStandardMaterial({ color: '#f5d10a', roughness: 0.5 }),
       tramp: new THREE.MeshStandardMaterial({ color: '#16171a', roughness: 0.7 }),
@@ -254,7 +346,7 @@ export function LawnProps() {
     };
     // (the net's texture repeats along its length, a square every 10 cm)
     if (v) {
-      const span = 2 * (VOLLEY.hv + VOLLEY.poleOut);
+      const span = 2 * (VOLLEY.hv + VOLLEY.poleOut - NET_SHORT);
       mats.net.map!.repeat.set(Math.round(span * 10), Math.round(VOLLEY.netDepth * 10));
     }
     return { v, s, mats };
