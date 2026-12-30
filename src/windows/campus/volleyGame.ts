@@ -1457,6 +1457,7 @@ function beat(smooth = true) {
   S.press = null;
   S.meet = null;
   S.ant = null;
+  S.up = false;
   S.fetch = -1;
   volley.cue = null;
   volley.touches = 0;
@@ -4408,6 +4409,8 @@ function stepYou(you: LawnYou) {
   if (f.u > 0.3) return;
   // (and one on its way over to your hands at the net is theirs, not a set's, till it's past them)
   if (S.youBlock && S.lastTeam === 1 && f.vu < 0 && f.u > BLOCK_OVER) return;
+  // (and one of theirs that's gone by you, up there at the net, is behind you: there's no playing it till you're down)
+  if (you.airborne && S.atNet && S.lastTeam === 1 && f.u < yu - PAST_YOU) return;
   const rel = court.y + f.h - you.y;
   const dist = Math.hypot(f.u - yu, f.v - yv);
   const air = you.airborne;
@@ -4481,7 +4484,8 @@ function stepYou(you: LawnYou) {
   }
   // pressing nothing: a ball that comes right to you on the first touch goes up anyway, softly
   // (seen a little before it's there, so your arms are)
-  if (n === 1 && S.next.who === S.you && f.vh < 0 && !offBlock) {
+  // (on your feet: up in the air there's no getting your arms under it, least of all one that's gone by behind you)
+  if (n === 1 && S.next.who === S.you && f.vh < 0 && !offBlock && !air) {
     const look = onItsWay(you, true);
     const t = whenToMeet(look, MEET.bump, ARM_ROOM.bump, 0, 0.25, 0, f.t);
     look(t, there);
@@ -4584,6 +4588,8 @@ function onItsWay(you: LawnYou, right = false) {
     out.ok = u <= 0.3 && out.dist <= far && out.rel >= lo && out.rel <= hi && h > floor;
   };
 }
+/** how far behind you one of theirs has to be, up at the net, to have gone by (m) */
+const PAST_YOU = 0.3;
 /** how long after a press it can still be for a ball that's on its way down to you (s) */
 const HANG = 0.48;
 /** a pass higher over your feet than this is made overhead (m); and a set let drop this low isn't one any more */
@@ -4681,7 +4687,8 @@ function anticipate(you: LawnYou, dt: number) {
       // the grass a pass (a set for the second touch, or with Q down)
       let move: 'bump' | 'set' | 'spike' | null = null;
       // (up for the second touch, it's a jump set till you swing at it: no arm drawn back for a hit you're not making)
-      if (you.airborne) move = S.press ? (S.press.alt ? 'set' : 'spike') : S.next.n === 2 ? 'set' : 'spike';
+      // (nor, your hands up over the net this jump, is there any winding up for one on the way down: they come down as they are)
+      if (you.airborne) move = S.press ? (S.press.alt ? 'set' : 'spike') : S.up ? null : S.next.n === 2 ? 'set' : 'spike';
       else if (S.cueKind === 'spike' && !S.press && c && c.who === 'you' && c.T - c.t < LOAD[0] && c.T - c.t > LOAD[1]) {
         // (one to go up for: down into it, the arms thrown back behind, till you go)
         move = 'spike';
@@ -5484,7 +5491,9 @@ function yourFacing(you: LawnYou, dt: number) {
   // so there's no spinning round in the air to look for it)
   const cue = volley.cue;
   const upNext = attacking() && !!cue && cue.who === 'you' && S.cueKind === 'spike' && cue.T - cue.t < SQUARE_UP;
-  if (volley.phase === 'rally' && f.live && ((you.airborne && hitter()) || upNext || (S.myT < 0.6 && arena.pose === 'spike'))) arena.face = arena.yaw;
+  // (and up at the net with your hands up, you come down the way you went up: no turning round in the air after one that's gone by)
+  const blocker = you.airborne && arena.pose === 'block';
+  if (volley.phase === 'rally' && f.live && ((you.airborne && hitter()) || blocker || upNext || (S.myT < 0.6 && arena.pose === 'spike'))) arena.face = arena.yaw;
   else if (volley.phase === 'rally' && f.live && f.u < 1 && Math.hypot(b.x - you.x, b.z - you.z) > 0.4) arena.face = Math.atan2(-(b.x - you.x), -(b.z - you.z));
   else if (volley.phase !== 'rally' && (lead > 2.2 || Math.hypot(you.vx, you.vz) > 3)) arena.face = null;
   else arena.face = arena.yaw;
